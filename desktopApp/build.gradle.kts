@@ -21,6 +21,7 @@ dependencies {
     implementation(projects.core.common)
 
     implementation(compose.desktop.currentOs)
+    implementation(libs.compose.material3)
     implementation(libs.compose.components.resources)
     implementation(libs.compose.ui.tooling)
     implementation(libs.kotlinx.coroutines.swing)
@@ -28,12 +29,7 @@ dependencies {
     implementation(libs.koin.core)
     implementation(libs.filekit.dialogs)
 
-    // Nucleus Tao windowing stack: required to host the native desktop
-    // WebView (dev.nucleusframework:composewebview) used by the article
-    // features on JVM.
     implementation(libs.nucleus.application)
-    implementation(libs.nucleus.decorated.window.tao)
-    implementation(libs.nucleus.core.runtime)
 }
 
 nucleus.application {
@@ -45,7 +41,6 @@ nucleus.application {
 
     jvmArgs(
         "--enable-native-access=ALL-UNNAMED",
-        "--add-exports=java.base/sun.misc=ALL-UNNAMED",
         "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED",
     )
 

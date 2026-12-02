@@ -1,11 +1,15 @@
 package com.github.woodsmarshes.chat.app
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.woodsmarshes.chat.app.session.SessionManager
 import com.github.woodsmarshes.chat.core.datastore.UserSettingDataSource
@@ -23,7 +27,7 @@ import org.koin.compose.koinInject
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun ChatApp() {
+fun ChatApp(windowChrome: (@Composable () -> Unit)? = null) {
     val sessionManager = koinInject<SessionManager>()
     val userSettingDataSource = koinInject<UserSettingDataSource>()
     val serverEndpointProvider = koinInject<ServerEndpointProvider>()
@@ -48,7 +52,16 @@ fun ChatApp() {
             LocalServerBaseUrl provides serverConfig.baseUrl,
         ) {
             AppTheme(themeConfig = themeConfig) {
-                MainApp(sessionManager = sessionManager, snackbarState = snackbarState)
+                if (windowChrome == null) {
+                    MainApp(sessionManager = sessionManager, snackbarState = snackbarState)
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        windowChrome()
+                        Box(Modifier.weight(1f)) {
+                            MainApp(sessionManager = sessionManager, snackbarState = snackbarState)
+                        }
+                    }
+                }
             }
         }
     }

@@ -5,7 +5,7 @@ React component library wrapping the Tiptap 3 editor for every client of this re
 - **UMD bundle** (`npm run build` -> `dist/tiptap-editor-bridge.umd.js`): consumed by
   the Kotlin/JS `web` client, which loads it as a JS module and renders articles.
 - **Self-contained webview pages** (`npm run build:webview:editor|viewer` ->
-  `dist-webview/{editor,viewer}/*.html`): loaded by `ComposeNativeWebView` in
+  `dist-webview/{editor,viewer}/*.html`): loaded by Nucleus `WebView` in
   `features/article` (viewer) and `features/article-editor` (editor) on
   Android/Desktop/wasmJs.
 

@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.github.woodsmarshes.chat.core.common.webview.DesktopWebViewResources
@@ -32,7 +31,6 @@ import dev.nucleusframework.webview.web.WebView
 import dev.nucleusframework.webview.web.WebViewNavigator
 import dev.nucleusframework.webview.web.rememberWebViewNavigator
 import dev.nucleusframework.webview.web.rememberWebViewState
-import dev.nucleusframework.webview.web.windows.WindowsWebView2NativeWebView
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -252,35 +250,13 @@ private fun TiptapViewerWebViewContent(
     }
 
     Box(modifier = modifier) {
-        // Retained 1.0.3 mitigation; two frames do not guarantee transition completion.
-        var nativeViewReady by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            withFrameNanos { }
-            withFrameNanos { }
-            nativeViewReady = true
-        }
+        WebView(
+            state = state,
+            navigator = navigator,
+            webViewJsBridge = jsBridge,
+            modifier = Modifier.fillMaxSize(),
+        )
 
-        if (nativeViewReady) {
-            WebView(
-                state = state,
-                navigator = navigator,
-                webViewJsBridge = jsBridge,
-                // Avoid intentionally tiny native surfaces during initialization.
-                modifier = Modifier.fillMaxSize(),
-            )
-            // Temporary 1.0.3 mitigation for observed Windows residual frames.
-            // Disposal ordering and compositor cleanup are not guaranteed by this workaround.
-            // Remove after an upstream cleanup fix passes create/dispose regression tests.
-            // Capture this instance rather than reading mutable state during disposal.
-            val createdWebView = state.webView
-            DisposableEffect(createdWebView) {
-                onDispose {
-                    (createdWebView?.nativeWebView as? WindowsWebView2NativeWebView)
-                        ?.asPlatformView()
-                        ?.setBounds(30000, 30000, 1, 1)
-                }
-            }
-        }
         if (!isJsReady || completedRequestId != requestId) {
             Box(
                 modifier =

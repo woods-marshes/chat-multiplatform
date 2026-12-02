@@ -2,10 +2,12 @@
 
 Desktop（JVM）平台入口点，遵循 [KMP 官方推荐结构](https://kotlinlang.org/docs/multiplatform/multiplatform-project-recommended-structure.html)从 `:composeApp` 中拆出。
 
-- 仅包含启动代码：`src/main/kotlin/.../Main.kt`（`nucleusApplication(backend = NucleusBackend.Tao)` + `DecoratedWindow` + Koin 初始化）
+- 仅包含启动代码：`src/main/kotlin/.../Main.kt`（`nucleusApplication(args = args)` + `DecoratedWindow` + Koin 初始化）
 - `src/main/resources/logback.xml` 桌面端日志配置
-- 窗口栈使用 **Nucleus Tao** 后端（`dev.nucleusframework` 插件 + `nucleus.application {}` 打包 DSL）：原生 WebView 与 Compose 同窗口栈合成，文章功能的 WebView 浮层（FAB）在桌面正常显示
-- 依赖 `:composeApp`（共享 Compose UI 装配）、`compose.desktop.currentOs` 与 Nucleus 三件套（`nucleus.nucleus-application` / `nucleus.decorated-window-tao` / `nucleus.core-runtime`）
+- 窗口由 Nucleus `window-runtime` 承载（`dev.nucleusframework` 插件 + `nucleus.application {}` 打包 DSL）。文章的 WebView 通过 `NativeView` 嵌入 WebView2、WKWebView 或 WebKit2GTK。
+- 依赖 `:composeApp`（共享 Compose UI 装配）、`compose.desktop.currentOs` 与 `nucleus.nucleus-application`（已传递引入 `nucleus.window-runtime`）。文章模块直接使用同版本的 `nucleus.webview`，无需旧窗口构件或依赖排除。
+
+标题栏使用应用主题的表面色与前景色，随浅色、深色和跟随系统设置更新；关闭按钮保留 Windows 红色悬停样式。
 
 ```bash
 ./gradlew :desktopApp:run                            # 运行

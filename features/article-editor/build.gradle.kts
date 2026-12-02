@@ -33,9 +33,9 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.test)
             }
         }
-        jvmMain.dependencies { implementation(libs.composewebview) }
-        matching { it.name == "androidMain" }.configureEach { dependencies { implementation(libs.composewebview) } }
-        wasmJsMain.dependencies { implementation(libs.composewebview) }
+        jvmMain.dependencies { implementation(libs.nucleus.webview) }
+        matching { it.name == "androidMain" }.configureEach { dependencies { implementation(libs.nucleus.webview) } }
+        wasmJsMain.dependencies { implementation(libs.nucleus.webview) }
     }
 }
 
