@@ -11,7 +11,7 @@ import com.github.woodsmarshes.chat.core.data.repository.UserRepository
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
-import com.github.woodsmarshes.chat.core.network.ktor.ServerEndpointProvider
+import com.github.woodsmarshes.chat.core.network.ktor.parseServerAddress
 import com.github.woodsmarshes.chat.core.ui.resources.getLocaleStrings
 import com.github.woodsmarshes.chat.feature.articleeditor.model.EditorUiState
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -28,7 +28,6 @@ import kotlin.uuid.Uuid
 class ArticleEditorViewModel(
     private val articleRepository: ArticleRepository,
     private val userRepository: UserRepository,
-    private val serverEndpointProvider: ServerEndpointProvider,
     private val authRepository: AuthRepository,
     private val articleId: Uuid? = null,
 ) : ViewModel() {
@@ -74,9 +73,7 @@ class ArticleEditorViewModel(
                                     )
 
                                 val user = userRepository.getMeFlow().first()
-                                val token = authRepository.jwtToken.first()
-
-                                val resolvedCollabUrl = resolveCollabUrl(serverEndpointProvider.current)
+                                val (resolvedCollabUrl, token) = collaborationCredentials()
 
                                 _uiState.update {
                                     it.copy(
@@ -114,9 +111,7 @@ class ArticleEditorViewModel(
                     activeArticleId = blankArticle.id
 
                     val user = userRepository.getMeFlow().first()
-                    val token = authRepository.jwtToken.first()
-
-                    val resolvedCollabUrl = resolveCollabUrl(serverEndpointProvider.current)
+                    val (resolvedCollabUrl, token) = collaborationCredentials()
 
                     _uiState.update {
                         it.copy(
@@ -199,6 +194,13 @@ class ArticleEditorViewModel(
         }
     }
 
+    private suspend fun collaborationCredentials(): Pair<String?, String?> {
+        val session = authRepository.observeAuthSession()?.first() ?: return null to null
+        val endpoint = session.serverBaseUrl?.let { parseServerAddress(it).getOrNull() } ?: return null to null
+        val token = session.jwtToken ?: return null to null
+        return resolveCollabUrl(endpoint) to token
+    }
+
     private fun resolveCollabUrl(networkConfig: NetworkConfig): String {
         val host = networkConfig.hostForUrl
         val isLocal = networkConfig.host == "localhost" || networkConfig.host == "127.0.0.1"
@@ -207,7 +209,7 @@ class ArticleEditorViewModel(
         return if (isLocal) {
             "ws://127.0.0.1:1234"
         } else {
-            val portStr = if (networkConfig.port == 80 || networkConfig.port == 443) "" else ":${networkConfig.port}"
+            val portStr = if (networkConfig.port == if (networkConfig.useTls) 443 else 80) "" else ":${networkConfig.port}"
             "$wsProtocol://$host$portStr/collab"
         }
     }

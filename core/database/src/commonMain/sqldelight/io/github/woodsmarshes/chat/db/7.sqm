@@ -1,0 +1,41 @@
+ALTER TABLE Article RENAME TO LegacyArticle;
+
+CREATE TABLE Article (
+    id BLOB NOT NULL,
+    is_author_copy INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT,
+    author_id BLOB NOT NULL,
+    status TEXT NOT NULL,
+    excerpt TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    published_at INTEGER,
+    cover_image TEXT,
+    deleted_at INTEGER,
+    slug TEXT,
+    stats TEXT,
+    PRIMARY KEY (is_author_copy, id),
+    FOREIGN KEY (author_id) REFERENCES UserEntity(id) ON DELETE RESTRICT
+);
+
+-- Keep known drafts and tombstones; a mixed published row has no reliable provenance.
+INSERT INTO Article (
+    id, is_author_copy, title, content, author_id, status, excerpt,
+    created_at, updated_at, published_at, cover_image, deleted_at, slug, stats
+)
+SELECT id, 1, title, content, author_id, status, excerpt,
+    created_at, updated_at, published_at, cover_image, deleted_at, slug, stats
+FROM LegacyArticle
+WHERE status = 'DRAFT' OR deleted_at IS NOT NULL;
+
+INSERT INTO Article (
+    id, is_author_copy, title, content, author_id, status, excerpt,
+    created_at, updated_at, published_at, cover_image, deleted_at, slug, stats
+)
+SELECT id, 0, title, content, author_id, status, excerpt,
+    created_at, updated_at, published_at, cover_image, deleted_at, slug, stats
+FROM LegacyArticle
+WHERE deleted_at IS NOT NULL;
+
+DROP TABLE LegacyArticle;

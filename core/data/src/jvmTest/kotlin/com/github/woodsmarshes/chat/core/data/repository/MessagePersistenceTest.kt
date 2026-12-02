@@ -53,7 +53,17 @@ class MessagePersistenceTest {
             assertEquals(1L, foreignKeys, "The merge tests must enforce foreign keys")
             db.usersQueries.upsertUser(UserEntity(user, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversation, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                ConversationEntity(
+                    conversation,
+                    ConversationType.PRIVATE,
+                    null,
+                    null,
+                    now,
+                    now,
+                    null,
+                    unread_count = 0,
+                    archived_at = null,
+                ),
             )
             block(MessageDaoImpl({ db }, Dispatchers.Unconfined), db)
         } finally {
@@ -161,7 +171,17 @@ class MessagePersistenceTest {
                     }
                 db.usersQueries.upsertUser(UserEntity(user, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
                 db.conversationsQueries.upsertConversation(
-                    ConversationEntity(conversation, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                    ConversationEntity(
+                        conversation,
+                        ConversationType.PRIVATE,
+                        null,
+                        null,
+                        now,
+                        now,
+                        null,
+                        unread_count = 0,
+                        archived_at = null,
+                    ),
                 )
                 val dao = MessageDaoImpl({ db }, Dispatchers.Unconfined)
                 dao.insertMessage(row(local, MessageStatus.FAILED))
@@ -173,6 +193,9 @@ class MessagePersistenceTest {
                 // v0 shape; 3.sqm's plain ALTERs would otherwise collide.
                 driver.execute(null, "ALTER TABLE MessageEntity DROP COLUMN in_timeline", 0).await()
                 driver.execute(null, "ALTER TABLE ConversationEntity DROP COLUMN unread_count", 0).await()
+                driver.execute(null, "ALTER TABLE ConversationEntity DROP COLUMN archived_at", 0).await()
+                // 1.sqm creates the old cache before 7.sqm partitions it.
+                driver.execute(null, "DROP TABLE Article", 0).await()
                 val schema = io.github.woodsmarshes.chat.db.ChatDatabase.Schema
                 // Single migration pass: the range contains column-adding ALTERs,
                 // which are not idempotent. Real-world replay protection is the

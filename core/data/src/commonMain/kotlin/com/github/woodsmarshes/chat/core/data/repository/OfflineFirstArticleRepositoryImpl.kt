@@ -11,11 +11,9 @@ import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.coroutines.coroutineBinding
 import com.github.woodsmarshes.chat.core.contract.dto.article.UpdateArticleRequest
 import com.github.woodsmarshes.chat.core.data.model.toArticleListUiModel
-import com.github.woodsmarshes.chat.core.data.model.toCoreArticle
 import com.github.woodsmarshes.chat.core.data.model.toDBArticle
 import com.github.woodsmarshes.chat.core.data.paging.ArticleMediatorFactory
 import com.github.woodsmarshes.chat.core.database.dao.ArticleDao
-import com.github.woodsmarshes.chat.core.database.di.BoundDatabaseElement
 import com.github.woodsmarshes.chat.core.database.di.DatabaseHolder
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
@@ -25,17 +23,9 @@ import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
 import com.github.woodsmarshes.chat.core.network.ktor.bindApi
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -63,39 +53,19 @@ class OfflineFirstArticleRepositoryImpl(
     ): Flow<Result<Article?, ArticleError>> =
         sessionFlow {
             flow {
-                var fetchedFromNetwork = false
-
-                articleDao.getByIdWithAuthor(articleId).collect { row ->
-                    if (row?.content != null) {
-                        // DB has content — emit immediately
-                        emit(Ok(row.toCoreArticle()))
-                    } else if (!fetchedFromNetwork) {
-                        // No content cached — emit null, then fetch from network
-                        emit(Ok(null))
-                        fetchedFromNetwork = true
-
-                        try {
-                            val networkArticle =
-                                if (getMyArticle) {
-                                    articleApi.getMyArticle(articleId)
-                                } else {
-                                    articleApi.getArticle(articleId)
-                                }
-                            // Upsert to DB — will trigger re-emit via the collect
-                            articleDao.upsert(networkArticle.toDBArticle())
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            log.error(e) { "Failed to fetch article $articleId: ${e.message}" }
-                            emit(Err(ArticleError.NotFound))
-                        }
-                    }
-                    // else: content is still null after network — stay silent (article doesn't exist)
+                emit(Ok(null))
+                try {
+                    // A draft and its public snapshot share the same article ID.
+                    val article = if (getMyArticle) articleApi.getMyArticle(articleId) else articleApi.getArticle(articleId)
+                    emit(Ok(article))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.error(e) { "Failed to fetch article $articleId: ${e.message}" }
+                    emit(Err(ArticleError.NotFound))
                 }
             }
         }
-//    override val invalidationEvents: Flow<Unit>
-//        get() = _invalidationEvents.asSharedFlow()
 
     @OptIn(ExperimentalPagingApi::class)
     override fun getArticles(
@@ -115,10 +85,7 @@ class OfflineFirstArticleRepositoryImpl(
                 pagingDao.pagingSource(
                     pageSize = limit.toLong(),
                     authorId = authorId,
-                    // The "all" tab mirrors the server, which only publishes PUBLISHED rows.
-                    // Without this filter the locally cached drafts of the signed-in user
-                    // would show up there and take the place of real articles.
-                    status = if (getMyArticle) null else ArticleStatus.PUBLISHED,
+                    isAuthorCopy = getMyArticle,
                 )
             },
         ).flow.map { pagingData ->
@@ -148,7 +115,14 @@ class OfflineFirstArticleRepositoryImpl(
                                 ),
                         )
                     }
-                articleDao.upsert(article.toDBArticle())
+                articleDao.upsertAll(
+                    buildList {
+                        add(article.toDBArticle(isAuthorCopy = true))
+                        if (status == ArticleStatus.PUBLISHED && article.status == ArticleStatus.PUBLISHED) {
+                            add(article.toDBArticle(isAuthorCopy = false))
+                        }
+                    },
+                )
             }
         }
 
@@ -158,7 +132,7 @@ class OfflineFirstArticleRepositoryImpl(
                 bindApi(ArticleError::Unknown) {
                     articleApi.createBlank()
                 }.also {
-                    articleDao.upsert(it.toDBArticle())
+                    articleDao.upsertAll(listOf(it.toDBArticle(isAuthorCopy = true)))
                 }
             }
         }

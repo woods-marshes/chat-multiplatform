@@ -7,7 +7,7 @@ import androidx.paging.RemoteMediator
 import com.github.woodsmarshes.chat.core.common.AppDispatchers
 import com.github.woodsmarshes.chat.core.common.utils.debug
 import com.github.woodsmarshes.chat.core.common.utils.error
-import com.github.woodsmarshes.chat.core.data.model.toArticle
+import com.github.woodsmarshes.chat.core.data.model.toDBArticle
 import com.github.woodsmarshes.chat.core.data.model.toUserEntity
 import com.github.woodsmarshes.chat.core.database.dao.ArticleDao
 import com.github.woodsmarshes.chat.core.database.dao.UserDao
@@ -16,7 +16,7 @@ import com.github.woodsmarshes.chat.core.database.di.DatabaseHolder
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.github.woodsmarshes.chat.db.KeyedArticlesWithAuthor
-import io.github.woodsmarshes.chat.db.ListAllArticlesWithAuthor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -77,7 +77,7 @@ class ArticleRemoteMediator(
                 return MediatorResult.Success(endOfPaginationReached = true)
             }
 
-            val articles = response.map { it.toArticle() }
+            val articles = response.map { it.toDBArticle(isAuthorCopy = getMyArticle) }
             val users =
                 response
                     .map { it.toUserEntity() }
@@ -87,7 +87,13 @@ class ArticleRemoteMediator(
                 val db = checkNotNull(currentCoroutineContext()[BoundDatabaseElement]?.database)
                 db.articleQueries.transaction {
                     userDao.insertUsers(users)
-                    articleDao.upsertAll(articles)
+                    articles.forEach { article ->
+                        runCatching { articleDao.upsert(article) }
+                            .onFailure { error ->
+                                if (error is CancellationException) throw error
+                                log.warn(error) { "Skipping cached article ${article.id}" }
+                            }
+                    }
                 }
             }
 

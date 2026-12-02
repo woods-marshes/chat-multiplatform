@@ -1,30 +1,29 @@
 package com.github.woodsmarshes.chat.core.database.dao
 
 import androidx.paging.PagingSource
+import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.github.woodsmarshes.chat.core.database.di.createDatabase
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.model.UserRole
 import io.github.woodsmarshes.chat.db.Article
+import io.github.woodsmarshes.chat.db.ChatDatabase
 import io.github.woodsmarshes.chat.db.UserEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-/**
- * The paged article list reads from the local cache, which also holds the drafts of the
- * signed-in user. The "all" tab must show what the server publishes, so the status filter has
- * to be part of the paging query, not only of the remote page.
- */
 class ArticleDaoPagingTest {
     private val authorId = Uuid.parse("00000000-0000-0000-0000-0000000000a1")
     private val now = Instant.fromEpochMilliseconds(1_700_000_000_000)
 
     @Test
-    fun publishedFilterExcludesDraftsFromThePagedList() =
+    fun bothPagingViewsKeepTheirOwnVersionOfTheSameId() =
         runBlocking {
             val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
             val database =
@@ -50,28 +49,30 @@ class ArticleDaoPagingTest {
                 ),
             )
             database.articleQueries.upsertArticle(article("000000000001", ArticleStatus.PUBLISHED))
-            database.articleQueries.upsertArticle(article("000000000002", ArticleStatus.DRAFT))
+            database.articleQueries.upsertArticle(article("000000000001", ArticleStatus.DRAFT).copy(title = "Draft title"))
             database.articleQueries.upsertArticle(article("000000000003", ArticleStatus.PUBLISHED))
 
-            val unfiltered = dao.pagingSource(pageSize = 10).loadRefresh()
-            assertEquals(
-                listOf("0003", "0002", "0001"),
-                unfiltered.map { it.id.toString().takeLast(4) },
-                "without a status filter every cached article is paged",
-            )
+            suspend fun feed() = dao.pagingSource(pageSize = 10, isAuthorCopy = false).loadRefresh()
 
-            val published = dao.pagingSource(pageSize = 10, status = ArticleStatus.PUBLISHED).loadRefresh()
-            assertEquals(
-                listOf("0003", "0001"),
-                published.map { it.id.toString().takeLast(4) },
-                "the published list must not contain drafts",
-            )
+            suspend fun mine() = dao.pagingSource(pageSize = 10, isAuthorCopy = true).loadRefresh()
+            assertEquals(listOf("title 000000000003", "title 000000000001"), feed().map { it.title })
+            assertEquals(listOf("Draft title"), mine().map { it.title })
 
+            val republished = article("000000000001", ArticleStatus.PUBLISHED).copy(title = "New version", updated_at = now + 1.seconds)
+            dao.upsertAll(listOf(republished, republished.copy(is_author_copy = 1)))
+            dao.upsertAll(listOf(article("000000000001", ArticleStatus.PUBLISHED)))
+            assertEquals(listOf("title 000000000003", "New version"), feed().map { it.title })
+            assertEquals(listOf("New version"), mine().map { it.title })
+
+            dao.softDelete(republished.id, now + 2.seconds)
+            dao.upsertAll(listOf(republished, republished.copy(is_author_copy = 1)))
+            assertEquals(listOf("title 000000000003"), feed().map { it.title })
+            assertTrue(mine().isEmpty())
             driver.close()
         }
 
     @Test
-    fun authorFilterStillAppliesTogetherWithTheStatusFilter() =
+    fun publicPagingCanStillFilterByAuthor() =
         runBlocking {
             val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
             val database =
@@ -104,11 +105,56 @@ class ArticleDaoPagingTest {
 
             val mine =
                 dao
-                    .pagingSource(pageSize = 10, authorId = authorId, status = ArticleStatus.PUBLISHED)
+                    .pagingSource(pageSize = 10, isAuthorCopy = false, authorId = authorId)
                     .loadRefresh()
 
             assertEquals(listOf("0001"), mine.map { it.id.toString().takeLast(4) })
             driver.close()
+        }
+
+    @Test
+    fun migrationKeepsDraftsAndTombstonesButRefetchesAmbiguousPublicRows() =
+        runBlocking {
+            JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+                val database =
+                    createDatabase { schema ->
+                        schema.create(driver).await()
+                        driver
+                    }
+                val schema = ChatDatabase.Schema
+                assertEquals(8L, schema.version)
+                driver.execute(null, "DROP TABLE Article", 0).await()
+                schema.migrate(driver, 1, 2).await()
+                driver
+                    .execute(
+                        null,
+                        "INSERT INTO UserEntity (id, username, created_at, updated_at, role) VALUES (zeroblob(16), 'legacy', 1, 1, 'MEMBER')",
+                        0,
+                    ).await()
+                driver
+                    .execute(
+                        null,
+                        """
+                        INSERT INTO Article (id, title, author_id, status, created_at, updated_at, deleted_at)
+                        VALUES (x'00000000000000000000000000000001', 'Known draft', zeroblob(16), 'DRAFT', 1, 1, NULL),
+                               (x'00000000000000000000000000000002', 'Ambiguous', zeroblob(16), 'PUBLISHED', 1, 1, NULL),
+                               (x'00000000000000000000000000000003', 'Deleted', zeroblob(16), 'PUBLISHED', 1, 1, 2)
+                        """.trimIndent(),
+                        0,
+                    ).await()
+                schema.migrate(driver, 7, 8).await()
+                val dao = ArticleDaoImpl({ database }, Dispatchers.IO)
+                assertEquals(listOf("Known draft"), dao.pagingSource(10, true).loadRefresh().map { it.title })
+                assertTrue(dao.pagingSource(10, false).loadRefresh().isEmpty())
+                val tombstones =
+                    driver
+                        .executeQuery(null, "SELECT count(*) FROM Article WHERE deleted_at IS NOT NULL", { cursor ->
+                            check(cursor.next().value)
+                            QueryResult.Value(cursor.getLong(0))
+                        }, 0)
+                        .await()
+                assertEquals(2L, tombstones)
+            }
         }
 
     private fun article(
@@ -118,6 +164,7 @@ class ArticleDaoPagingTest {
     ): Article =
         Article(
             id = Uuid.parse("00000000-0000-0000-0000-$idSuffix"),
+            is_author_copy = if (status == ArticleStatus.DRAFT) 1L else 0L,
             title = "title $idSuffix",
             content = null,
             author_id = author,

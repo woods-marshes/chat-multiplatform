@@ -7,7 +7,6 @@ import com.github.michaelbull.result.Result
 import com.github.woodsmarshes.chat.core.data.repository.ArticleRepository
 import com.github.woodsmarshes.chat.core.data.repository.AuthRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
-import com.github.woodsmarshes.chat.core.datastore.ServerConfigStore
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.model.SimpleUser
@@ -20,7 +19,6 @@ import com.github.woodsmarshes.chat.core.model.error.AuthError
 import com.github.woodsmarshes.chat.core.model.error.UserError
 import com.github.woodsmarshes.chat.core.model.presentation.ArticleListUiModel
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
-import com.github.woodsmarshes.chat.core.network.ktor.ServerEndpointProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -135,22 +133,11 @@ class ArticleEditorViewModelTest {
             assertEquals(emptyList(), saved, "a non-object body must never reach the repository")
         }
 
-    private object EmptyServerConfigStore : ServerConfigStore {
-        override suspend fun currentServerBaseUrl(): String? = null
-
-        override suspend fun setServerBaseUrl(url: String) = Unit
-    }
-
     /** [loadResult] null models a load that emits nothing at all. */
     private fun editorViewModel(loadResult: Result<Article?, ArticleError>?) =
         ArticleEditorViewModel(
             articleRepository = FakeArticleRepository(loadResult),
             userRepository = FakeUserRepository(me()),
-            serverEndpointProvider =
-                ServerEndpointProvider(
-                    seed = NetworkConfig(host = "127.0.0.1"),
-                    serverConfigDataSource = EmptyServerConfigStore,
-                ),
             authRepository = FakeAuthRepository(),
             articleId = articleId,
         )
@@ -259,12 +246,14 @@ class ArticleEditorViewModelTest {
         override suspend fun login(
             email: String,
             password: String,
+            endpoint: NetworkConfig,
         ): Result<User, AuthError> = error("not used")
 
         override suspend fun register(
             username: String,
             email: String,
             password: String,
+            endpoint: NetworkConfig,
         ): Result<User, AuthError> = error("not used")
 
         override suspend fun logout() = Unit

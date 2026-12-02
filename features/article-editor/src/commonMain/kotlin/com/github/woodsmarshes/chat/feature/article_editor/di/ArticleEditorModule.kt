@@ -11,7 +11,6 @@ val articleEditorModule =
             ArticleEditorViewModel(
                 articleRepository = get(),
                 userRepository = get(),
-                serverEndpointProvider = get(),
                 authRepository = get(),
                 articleId = articleId,
             )

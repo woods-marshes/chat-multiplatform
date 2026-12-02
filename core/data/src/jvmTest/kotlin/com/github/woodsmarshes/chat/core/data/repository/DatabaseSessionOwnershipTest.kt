@@ -132,7 +132,7 @@ class DatabaseSessionOwnershipTest {
                 val collector = launch { staleFlow.collect { values++ } }
                 runCurrent()
                 assertTrue(values == 1)
-                val source = ArticleDaoImpl({ db }, dispatcher, gate).pagingSource(20, null, null)
+                val source = ArticleDaoImpl({ db }, dispatcher, gate).pagingSource(pageSize = 20, isAuthorCopy = false)
                 source.load(PagingSource.LoadParams.Refresh(null, 20, false))
                 gate.stop()
                 collector.join()

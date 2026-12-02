@@ -5,7 +5,8 @@ import kotlin.uuid.Uuid;
 import kotlinx.serialization.json.JsonElement;
 
 CREATE TABLE Article (
-    id BLOB AS Uuid NOT NULL PRIMARY KEY,
+    id BLOB AS Uuid NOT NULL,
+    is_author_copy INTEGER NOT NULL,
     title TEXT NOT NULL,
     content TEXT AS JsonElement,
     author_id BLOB AS Uuid NOT NULL,
@@ -18,131 +19,34 @@ CREATE TABLE Article (
     deleted_at INTEGER AS Instant,
     slug TEXT,
     stats TEXT AS ArticleStats,
+    PRIMARY KEY (is_author_copy, id),
     FOREIGN KEY (author_id) REFERENCES UserEntity(id) ON DELETE RESTRICT
 );
 
 upsertArticle:
 INSERT INTO Article(
-    id, title, content, author_id, status, excerpt,
+    id, is_author_copy, title, content, author_id, status, excerpt,
     created_at, updated_at, published_at, cover_image,
     deleted_at, slug, stats
 )
 VALUES ?
-ON CONFLICT(id) DO UPDATE SET
-    title        = COALESCE(excluded.title, title),
+ON CONFLICT(is_author_copy, id) DO UPDATE SET
+    title        = excluded.title,
     content      = COALESCE(excluded.content, content),
-    status       = COALESCE(excluded.status, status),
-    excerpt      = COALESCE(excluded.excerpt, excerpt),
+    author_id    = excluded.author_id,
+    status       = excluded.status,
+    excerpt      = excluded.excerpt,
     updated_at   = excluded.updated_at,
-    published_at = COALESCE(excluded.published_at, published_at),
-    cover_image  = COALESCE(excluded.cover_image, cover_image),
-    deleted_at   = COALESCE(excluded.deleted_at, deleted_at),
-    slug         = COALESCE(excluded.slug, slug),
-    stats        = COALESCE(excluded.stats, stats);
-
-getArticleById:
-SELECT * FROM Article WHERE id = ? AND deleted_at IS NULL;
-
-getArticleByIdWithAuthor:
-SELECT
-    A.*,
-    U.id            AS author_user_id,
-    U.username,
-    U.email,
-    U.display_name,
-    U.avatar,
-    U.bio,
-    U.created_at    AS author_created_at,
-    U.updated_at    AS author_updated_at,
-    U.deleted_at    AS author_deleted_at,
-    U.role
-FROM Article AS A
-JOIN UserEntity AS U ON A.author_id = U.id
-WHERE A.id = ? AND A.deleted_at IS NULL;
-
-listAllArticlesWithAuthor:
-SELECT
-    A.*,
-    U.id            AS author_user_id,
-    U.username,
-    U.email,
-    U.display_name,
-    U.avatar,
-    U.bio,
-    U.created_at    AS author_created_at,
-    U.updated_at    AS author_updated_at,
-    U.deleted_at    AS author_deleted_at,
-    U.role
-FROM Article AS A
-JOIN UserEntity AS U ON A.author_id = U.id
-WHERE A.status = 'PUBLISHED' AND A.deleted_at IS NULL
-ORDER BY A.published_at DESC
-LIMIT :limit OFFSET :offset;
-
-listArticlesByAuthorWithAuthor:
-SELECT
-    A.*,
-    U.id            AS author_user_id,
-    U.username,
-    U.email,
-    U.display_name,
-    U.avatar,
-    U.bio,
-    U.created_at    AS author_created_at,
-    U.updated_at    AS author_updated_at,
-    U.deleted_at    AS author_deleted_at,
-    U.role
-FROM Article AS A
-JOIN UserEntity AS U ON A.author_id = U.id
-WHERE A.author_id = ? AND A.deleted_at IS NULL
-ORDER BY A.updated_at DESC
-LIMIT :limit OFFSET :offset;
-
-listArticlesByAuthorAndStatusWithAuthor:
-SELECT
-    A.*,
-    U.id            AS author_user_id,
-    U.username,
-    U.email,
-    U.display_name,
-    U.avatar,
-    U.bio,
-    U.created_at    AS author_created_at,
-    U.updated_at    AS author_updated_at,
-    U.deleted_at    AS author_deleted_at,
-    U.role
-FROM Article AS A
-JOIN UserEntity AS U ON A.author_id = U.id
-WHERE A.author_id = ? AND A.status = ? AND A.deleted_at IS NULL
-ORDER BY A.updated_at DESC
-LIMIT :limit OFFSET :offset;
+    published_at = excluded.published_at,
+    cover_image  = excluded.cover_image,
+    slug         = excluded.slug,
+    stats        = COALESCE(excluded.stats, stats)
+WHERE Article.deleted_at IS NULL AND excluded.updated_at >= Article.updated_at;
 
 softDeleteArticle:
 UPDATE Article SET deleted_at = ? WHERE id = ?;
 
-hardDeleteArticle:
-DELETE FROM Article WHERE id = ?;
-
-countArticles:
-SELECT COUNT(*) FROM Article WHERE deleted_at IS NULL AND (:authorId IS NULL OR author_id = :authorId);
-
-offsetArticlesWithAuthor:
-SELECT
-  A.*,
-  U.id AS author_user_id,
-  U.username,
-  U.display_name,
-  U.avatar
-FROM Article AS A
-JOIN UserEntity AS U ON A.author_id = U.id
-WHERE A.deleted_at IS NULL
-AND (:authorId IS NULL OR A.author_id = :authorId)
-ORDER BY A.id DESC
-LIMIT :limit OFFSET :offset;
-
-
-
--- Paging: boundaries (optional author and status filter)
+-- Paging boundaries and rows must use the same cache view.
 articleBoundaries:
 SELECT t.id
 FROM (
@@ -159,7 +63,8 @@ FROM (
   FROM Article
   WHERE deleted_at IS NULL
     AND (:authorId IS NULL OR author_id = :authorId)
-    AND (CAST(:status AS TEXT) IS NULL OR status = CAST(:status AS TEXT))
+    AND is_author_copy = :isAuthorCopy
+    AND (is_author_copy = 1 OR status = 'PUBLISHED')
   ORDER BY id DESC
 ) AS t
 WHERE page_boundary = 1
@@ -172,7 +77,8 @@ WHERE NOT EXISTS (
   FROM Article
   WHERE deleted_at IS NULL
     AND (:authorId IS NULL OR author_id = :authorId)
-    AND (CAST(:status AS TEXT) IS NULL OR status = CAST(:status AS TEXT))
+    AND is_author_copy = :isAuthorCopy
+    AND (is_author_copy = 1 OR status = 'PUBLISHED')
 );
 
 -- Paging: keyed range with author info (optional author and status filter)
@@ -194,7 +100,8 @@ JOIN UserEntity AS U ON A.author_id = U.id
 WHERE A.id <= :beginInclusive
   AND (A.id > :endExclusive OR :endExclusive IS NULL)
   AND (:authorId IS NULL OR A.author_id = :authorId)
-  AND (CAST(:status AS TEXT) IS NULL OR A.status = CAST(:status AS TEXT))
+  AND A.is_author_copy = :isAuthorCopy
+  AND (A.is_author_copy = 1 OR A.status = 'PUBLISHED')
   AND A.deleted_at IS NULL
 ORDER BY A.id DESC;
 
