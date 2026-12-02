@@ -36,7 +36,7 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
 WORKDIR /app
 
-RUN mkdir -p /app/uploads && chown -R appuser:appgroup /app
+RUN mkdir -p /app/uploads /app/private-uploads && chown -R appuser:appgroup /app
 
 COPY --chown=appuser:appgroup --from=build /home/gradle/src/server/build/libs/fat.jar /app/app.jar
 

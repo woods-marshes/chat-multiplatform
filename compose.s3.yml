@@ -1,0 +1,11 @@
+services:
+  server:
+    environment:
+      AWS_SHARED_CREDENTIALS_FILE: /run/secrets/aws_credentials
+      AWS_PROFILE: default
+    secrets:
+      - aws_credentials
+
+secrets:
+  aws_credentials:
+    file: ${STORAGE_S3_CREDENTIALS_FILE:-./secrets/aws-credentials}

@@ -40,11 +40,21 @@ services:
       - JWT_ISSUER=chat-server
       - JWT_AUDIENCE=API
       - JWT_REALM=chat
+      - OIDC_PUBLIC_ORIGIN=${OIDC_PUBLIC_ORIGIN:-}
+      - STORAGE_DRIVER=${STORAGE_DRIVER:-local}
+      - STORAGE_S3_BUCKET=${STORAGE_S3_BUCKET:-}
+      - STORAGE_S3_REGION=${STORAGE_S3_REGION:-us-east-1}
+      - STORAGE_S3_ENDPOINT=${STORAGE_S3_ENDPOINT:-}
+      - STORAGE_S3_PATH_STYLE=${STORAGE_S3_PATH_STYLE:-false}
+      - BOOTSTRAP_ADMIN_USERNAME=${BOOTSTRAP_ADMIN_USERNAME:-}
+      - BOOTSTRAP_ADMIN_EMAIL=${BOOTSTRAP_ADMIN_EMAIL:-}
       # 设置后 /metrics 需要 Authorization: Bearer <METRICS_TOKEN>；
       # 留空视为未配置（门禁保持开放，仅建议内网/反代后使用）
       - METRICS_TOKEN=${METRICS_TOKEN:-}
+    # For first-time admin setup, also use compose.bootstrap.yml.
     volumes:
       - uploads_data:/app/uploads
+      - private_uploads_data:/app/private-uploads
     restart: unless-stopped
     networks:
       - chat-net
@@ -101,6 +111,7 @@ services:
 volumes:
   pg_data:
   uploads_data:
+  private_uploads_data:
 
 # ─────────────────────────────────────
 # 内部网络

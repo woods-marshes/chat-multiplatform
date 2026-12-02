@@ -97,11 +97,11 @@ One design note worth calling out: REST speaks JSON and the WebSocket speaks Pro
 | Area | Choice |
 |---|---|
 | Language / build | Kotlin 2.4.20, Gradle 9.7.1 (version catalog + `build-logic` convention plugins) |
-| UI | Compose Multiplatform 1.12.0, Material 3 Adaptive, Miuix theming, Navigation 3 |
+| UI | Compose Multiplatform 1.13.0, Material 3 Adaptive, Miuix theming, Navigation 3 |
 | DI | Koin 4.2.2 |
-| Network | Ktor 3.6.0 (client + server), Ktor Resources, WebSocket with kotlinx.serialization Protobuf |
+| Network | Ktor 3.6.1 (client + server), Ktor Resources, WebSocket with kotlinx.serialization Protobuf |
 | Client storage | SQLDelight 2.4.0, DataStore, Paging 3.5.1 |
-| Server storage | Exposed 1.5.0 + PostgreSQL 17 (production) / H2 (development default) |
+| Server storage | Exposed 1.6.1 + PostgreSQL 17 (production) / H2 (development default) |
 | Collaboration | Tiptap 3.27.1, Yjs 13.6, Hocuspocus 4.3 |
 | Web | Kotlin/JS, React 19, Vite 8, Tailwind CSS 4 |
 | CI | GitHub Actions (client compile matrix, server tests, Docker build), Dependabot |
@@ -136,9 +136,55 @@ cd collab-server && npm install && \
   node index.js                          # terminal 2: Yjs collaboration service
 ```
 
-Open an article editor and the client connects to `ws://127.0.0.1:1234`. Concurrent edits sync as Yjs updates and are written to the `yjs_documents` table after a 2s debounce. Non-authors get a read-only room, and unpublished drafts are not readable at all.
+Open an article editor and the client connects to `ws://127.0.0.1:1234`. Concurrent edits sync as Yjs updates and are written to the `yjs_documents` table after a 2s debounce. Only the author can open the collaboration room. Readers retrieve the last published snapshot via REST; saving a draft does not replace it.
 
 `docker compose up -d` brings up the server, PostgreSQL and the collaboration service together (copy `.env.example` to `.env` first, and change its secrets before any real deployment).
+
+For remote self-hosting, the client uses the same server origin for collaboration, for example `wss://chat.example.com/collab`. Add this location to the existing HTTPS Nginx `server` block; keep proxying REST and the chat WebSocket to Ktor (`9051`). The trailing `/` in `proxy_pass` maps `/collab` to `/` on the collaboration service. In the login form, select `HTTPS` and enter `chat.example.com` (include the port if it is not the default).
+
+```nginx
+location = /collab {
+    proxy_pass http://127.0.0.1:1234/;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "Upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 10m;
+    # proxy_read_timeout 3600s;
+    # proxy_send_timeout 3600s;
+}
+```
+
+### Create the initial administrator
+
+Set `BOOTSTRAP_ADMIN_USERNAME` and `BOOTSTRAP_ADMIN_EMAIL` in `.env`. Provision a secret file (default `secrets/bootstrap-admin-password`) containing a unique password of at least 12 characters and at most 72 UTF-8 bytes, readable only by the deployment operator and the container user. Use `docker compose -f compose.yml -f compose.bootstrap.yml up -d` for the first start. Once you have logged in and verified the administrator role, remove the bootstrap variables and secret mount, then recreate the server using `docker compose up -d`. Reboots do not change the administrator or password. Never put the password in `.env` or commit it.
+
+`ADMIN_EMAILS` no longer grants roles. For an existing deployment without an administrator, a trusted database operator can restore access by promoting an already verified local account by UUID in a transaction; record the operation separately. Bootstrap does not claim existing accounts by email.
+
+Group archives are read-only for existing members. Archived chats stay available from the Archived conversations list and are restored when a new device synchronizes. Direct-message removal keeps its existing behavior.
+
+This version does not backfill missing `messages.attachment_key` values. If you still need messages with unindexed attachments, verify and backfill their references before upgrading.
+
+### Optional S3 storage
+
+For a **new PostgreSQL database**, create a private bucket first and set `STORAGE_DRIVER=s3`, `STORAGE_S3_BUCKET`, and `STORAGE_S3_REGION`. Leave `STORAGE_S3_ENDPOINT` blank for AWS; for an S3-compatible service set its HTTPS origin and enable `STORAGE_S3_PATH_STYLE=true` if it requires path-style requests. HTTP is accepted only in development. The server checks the bucket on startup; the runtime needs `s3:ListBucket` on the bucket (including to distinguish missing objects) and `s3:GetObject`, `s3:PutObject`, and `s3:DeleteObject` on its objects. Use a bucket dedicated to this server; never enable public access.
+
+The AWS SDK reads its normal credential chain. Prefer a workload role where available. For static credentials with Docker Compose, mount an AWS shared credentials file using `docker compose -f compose.yml -f compose.s3.yml up -d` (the default host path is `secrets/aws-credentials`, override with `STORAGE_S3_CREDENTIALS_FILE`). The file uses a `[default]` profile with `aws_access_key_id`, `aws_secret_access_key`, and, for temporary credentials, `aws_session_token`. Limit file read permissions and do not put keys in `.env`. For initial admin setup you can include both Compose overlays.
+
+The database binds to its first storage location. Switching driver, bucket, endpoint or region on the same database is rejected, even if you have purged the attachments; no automatic migration is provided. Back up PostgreSQL and the bucket together. Keep the local volume for upload staging and avatars; only private chat objects go to S3. Downloads remain behind application authorization, with Range requests streamed through Ktor (no public bucket, signed browser URL, or direct uploads). Use a single Ktor instance until coordinated cleanup is implemented.
+
+### Generic OpenID Connect (optional)
+
+Set `OIDC_PUBLIC_ORIGIN` to the exact public HTTPS origin clients use. Put a JSON array of provider definitions in the read-only secret file (default `secrets/oidc-providers.json`) and start with `docker compose -f compose.yml -f compose.oidc.yml up -d`. Without a provider file, password login is unchanged. The provider registration must allow the exact callback `https://chat.example.com/v1/auth/oidc/callback/<id>` on a confidential Web application with Authorization Code + PKCE S256.
+
+Each provider accepts `id`, `label`, `issuer`, `clientId`, `clientSecret`, optional `discoveryUrl`, optional `hostedDomain` (Google Workspace `hd`), and `allowSignup` (default `false`). Discovery, token endpoint and JWKS require HTTPS and the JVM must trust their CA. Auth supports RS256/ES256 and `client_secret_basic` or `client_secret_post`. The AWS/SSO/admin Compose overlays can be combined. Never log query strings on the callback or put provider secrets in `.env` or Git.
+
+Casdoor: use the issuer returned by discovery and set `discoveryUrl` explicitly if the app requires an application-specific discovery URL. Okta: use the full issuer of the configured authorization server. Google Web application: `issuer` is `https://accounts.google.com`, then use the same callback pattern. For GitHub social login, configure GitHub as an upstream provider of Casdoor; direct GitHub OAuth is not implemented.
+
+Click the provider in the app, open the browser, and paste the completion code into the original app/tab within five minutes. Only use sign-in links you personally started; do not share the completion code. The chat server issues its own session. Existing accounts are not linked by email; matching local email is rejected. To allow first-time OIDC signup, set `allowSignup: true` for that provider; it requires a verified email and creates a local member without a password. Turning signup off still permits already-linked members. No account-linking UI, enterprise global logout, or upstream token storage. Keep the local bootstrap administrator as the recovery entry point.
 
 ## Development
 

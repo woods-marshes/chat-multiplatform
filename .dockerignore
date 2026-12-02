@@ -41,3 +41,5 @@ local-build.properties
 
 # 协作后端由独立的容器（collab-server）运行，完全不参与 Ktor 服务端的构建
 collab-server/
+
+secrets/

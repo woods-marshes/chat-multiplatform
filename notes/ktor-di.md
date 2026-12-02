@@ -39,7 +39,6 @@ Application.module()
 singleOf(::TokenServiceImpl) bind TokenService::class
 singleOf(::HashingServiceImpl) bind HashingService::class
 singleOf(::EventBusImpl) bind EventBus::class
-singleOf(::TemporaryUploadStoreImpl) bind TemporaryUploadStore::class
 single { WebSocketSessionManager() }
 single { MessageBroadcaster(get(), get(), get()) }
 ```
@@ -99,16 +98,9 @@ singleOf(::RealtimeService)
 | `GroupJoinRequests` | 加群申请 |
 | `UserSettings` | 用户设置（key-value） |
 
-### Schema 初始化
+### Schema 初始化与升级
 
-```kotlin
-transaction(database) {
-    SchemaUtils.create(
-        Users, Conversations, Messages, Contacts, ContactRequests,
-        ConversationParticipants, GroupProfiles, GroupJoinRequests, UserSettings
-    )
-}
-```
+`Frameworks.kt` 在 DI 和对外就绪之前调用 `migrateSchema(database)`。`SchemaUtils.create()` 初始化缺失的表；`MigrationUtils` 生成结构差异，启动流程只执行表声明对应的新增列，并用 Exposed 补上缺失的显式命名索引与已有密码列的可空性。应用不自动执行删除、重命名、类型收窄或数据回填。生产升级前应备份；需要高风险变更时按 [Exposed 迁移文档](https://www.jetbrains.com/help/exposed/migrations.html) 生成、审查并单独执行。
 
 ### 事务辅助
 
@@ -198,7 +190,7 @@ DomainError 密封类层次：
 ## 文件上传
 
 - 使用 Ktor multipart 接收
-- `TemporaryUploadStore` 暂存文件（防止孤儿文件）
+- 聊天上传状态保存在 `chat_uploads`；未引用的过期文件和撤回附件可重试清理。
 - 文件在消息中引用时才永久保存
 - 大小限制（`File.kt`）：avatar 5MB, image 5MB, audio 20MB, video 100MB, file 50MB
 - 定期清理未引用的临时文件

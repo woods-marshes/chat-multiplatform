@@ -1,0 +1,10 @@
+services:
+  server:
+    environment:
+      - OIDC_PROVIDERS_FILE=/run/secrets/oidc_providers
+    secrets:
+      - oidc_providers
+
+secrets:
+  oidc_providers:
+    file: ${OIDC_PROVIDERS_SECRET_FILE:-./secrets/oidc-providers.json}

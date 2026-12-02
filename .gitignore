@@ -124,3 +124,4 @@ features/*/src/commonMain/composeResources/files/*.html
 
 # Local compose environment (template: .env.example)
 /.env
+/secrets/

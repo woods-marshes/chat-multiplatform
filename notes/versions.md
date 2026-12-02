@@ -7,8 +7,9 @@
 | 依赖 | 版本 |
 |---|---|
 | Kotlin | 2.3.21 |
-| Compose Multiplatform | 1.12.0-alpha01 |
-| Compose Material3 | 1.12.0-alpha01 |
+| Compose Multiplatform | 1.13.0 |
+| Compose Material3 | 1.13.0 |
+| Nucleus（桌面插件、运行时及原生 WebView） | 3.0.0 |
 | Material3 Adaptive | 1.3.0-beta01 |
 | Compose Hot Reload | 1.1.1 |
 | Compose Material Icons | 1.7.3 |
@@ -34,8 +35,8 @@
 
 | 依赖 | 版本 |
 |---|---|
-| Ktor | 3.6.0 |
-| Exposed ORM | 1.3.0 |
+| Ktor | 3.6.1 |
+| Exposed ORM | 1.6.1 |
 | H2 | 2.4.240 |
 | PostgreSQL JDBC | 42.7.11 |
 | HikariCP | 7.0.2 |

@@ -178,6 +178,16 @@ jobs:
     name: Server Test
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: chat_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres-test-only
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v7
 
@@ -213,7 +223,39 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      - name: Start S3Proxy for the attachment contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/s3proxy.jar"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            https://repo.maven.apache.org/maven2/org/gaul/s3proxy/2.8.0/s3proxy-2.8.0-jar-with-dependencies.jar \
+            --output "$jar"
+          echo "d2eb97d8bae7673d554bde003553032295f3858f02b0e27b1747e7c8fc7cbdcf  $jar" | sha256sum --check
+          cat > "$RUNNER_TEMP/s3proxy.properties" <<'EOF'
+          s3proxy.endpoint=http://127.0.0.1:19079
+          s3proxy.authorization=aws-v4
+          s3proxy.identity=chat-test-key
+          s3proxy.credential=chat-test-secret-not-for-production
+          jclouds.provider=transient-nio2
+          EOF
+          nohup java -jar "$jar" --properties "$RUNNER_TEMP/s3proxy.properties" > "$RUNNER_TEMP/s3proxy.log" 2>&1 &
+          for attempt in {1..30}; do
+            if [[ $(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:19079/ || true) == 403 ]]; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/s3proxy.log"
+          exit 1
+
       - name: Run server and protocol tests
+        env:
+          TEST_POSTGRES_URL: jdbc:postgresql://localhost:5432/chat_test
+          TEST_POSTGRES_PASSWORD: postgres-test-only
+          TEST_S3_ENDPOINT: http://127.0.0.1:19079
+          AWS_ACCESS_KEY_ID: chat-test-key
+          AWS_SECRET_ACCESS_KEY: chat-test-secret-not-for-production
         run: ./gradlew :server:test :core:contract:jvmTest -PenableAndroid=true --no-daemon
 
       # The SPA is packaged into the shadow jar only — a test fixture serves

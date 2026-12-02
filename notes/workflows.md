@@ -136,7 +136,8 @@ fun NotesScreen(onBack: () -> Unit) {
 2. 表继承 `UuidV7Table`（使用 UUID v7 主键）
 3. 创建对应的 Repository 接口 + DataSource 实现
 4. 在 `RepositoryModule.kt` 中注册
-5. 在 `Application.kt` 的 `SchemaUtils.create()` 中添加新表
+5. 把表加入 `Schema.kt` 的 `ALL_SCHEMA_TABLES`。启动时 `migrateSchema()` 使用 Exposed 生成并应用允许的变更，不再维护手写 DDL。
+6. 需要补到旧库的索引显式命名；删除、重命名、类型变更及数据回填不由启动流程自动处理。按 [Exposed 迁移文档](https://www.jetbrains.com/help/exposed/migrations.html) 生成 SQL，审查和备份后单独执行。
 
 ## 添加新 API 端点
 

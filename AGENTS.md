@@ -18,7 +18,7 @@
 
 - **Koin DI**：ViewModel → `viewModelOf(::X)` 或 `viewModel { (params) -> X(get(), params) }`。Repository → `single<Interface> { Impl(get()) }`。Repository 接口和实现均在 `core:data`。禁止 nullable 构造函数依赖。ViewModel 直接注入 Repository，不在 domain 中建无意义的转发 UseCase。详见 `notes/koin-di.md`
 - **版本目录**：`gradle/libs.versions.toml` 是依赖版本的唯一来源。添加依赖时先加到 catalog，再通过 `libs.<alias>` 引用。完整版本清单见 `notes/versions.md`
-- **平台分离**：composewebview 库不支持 Kotlin/JS，需用 `expect`/`actual` 分离。非 JS 平台依赖加在 `jvmMain`/`androidMain`/`wasmJsMain` 的 `dependencies` 块中。KMP 不支持 JVM+Android 共享源集，需各自独立 `actual`。
+- **平台分离**：Nucleus WebView不支持 Kotlin/JS，需用 `expect`/`actual` 分离。非 JS 平台依赖加在 `jvmMain`/`androidMain`/`wasmJsMain` 的 `dependencies` 块中。KMP 不支持 JVM+Android 共享源集，需各自独立 `actual`。
 - **桌面 WebView2 UDF**：项目统一使用可写的共享 `dataDirectory`（jvm actual 设为 `~/.chat-multiplatform/webview`），这是应用策略，并非 WebView2 的同进程限制。默认目录位于可执行文件旁，可能因权限不足失败。不同 UDF 受支持；共享浏览器进程的环境选项必须兼容。创建失败应检查具体阶段与 HRESULT，不能仅凭目录差异归因。
 
 ## 架构速览
@@ -41,7 +41,7 @@
 | Features | `features/*` | 每个 feature 含 model/ui/di/navigation 四层 |
 | Server | `server/` | Ktor + Netty, Exposed ORM（表数量以当前 schema 为准）, JWT auth, WebSocket, Ktor Resources 路由 |
 | Web 前端 | `web/` | Kotlin/JS (ES2015) + React + Tiptap，通过 Koin 注入 core 模块 |
-| Tiptap 桥接 | `tiptap-bridge/` | React 组件库：UMD 打包供 web 调用 + Vite 自包含 HTML 供 ComposeNativeWebView 加载 |
+| Tiptap 桥接 | `tiptap-bridge/` | React 组件库：UMD 打包供 web 调用 + Vite 自包含 HTML 供 Nucleus WebView 加载 |
 
 **DI 注册顺序**：`commonModule → dataStoreModule → databaseModule → daosModule → serializersModule → networkModule → dataModule → sessionModule → feature ViewModel modules`
 
@@ -50,7 +50,7 @@
 ```
 tiptap-bridge (React/Vite)
 ├── UMD 构建 ──▶ web (Kotlin/JS) ──▶ 浏览器直接渲染
-└── 自包含 HTML ──▶ ComposeNativeWebView ──▶ Desktop/Android 原生 WebView
+└── 自包含 HTML ──▶ Nucleus WebView ──▶ Desktop/Android 原生 WebView
                            │
                     features/article (浏览) + features/article-editor (编辑)
                            │
@@ -64,7 +64,7 @@ tiptap-bridge (React/Vite)
 - **web 模块**：使用 `@file:JsModule` 声明调用 UMD，列表 + 详情 + 编辑均已实现分页
 - **Compose 客户端**：features/article（列表 + 详情 WebView）+ features/article-editor（Tiptap 编辑器 WebView）
 - **server**：UUIDv7 游标分页（`beforeId`），完整 REST CRUD
-- **ComposeNativeWebView**：`dev.nucleusframework:composewebview:1.0.3`，支持 android/jvm/wasmJs，不支持 js；桌面端由 Nucleus Tao 后端托管（`desktopApp` 入口为 `nucleusApplication(backend = NucleusBackend.Tao)`），WebView 与 Compose 同窗口栈合成，可正常叠加 Compose 浮层
+- **Nucleus WebView**：`dev.nucleusframework:nucleus.webview:3.0.0`，支持 android/jvm/wasmJs，不支持 js；桌面通过 `NativeView` 嵌入各平台原生引擎，由 Nucleus `window-runtime` 承载窗口，不显式引入旧 Tao 构件。
 - **JS Bridge 通信**：Base64 编码传 JSON，`rememberUpdatedState` 防闭包过期，"一次性初始化"防白屏重载
 
 ## 常用命令
@@ -104,8 +104,8 @@ Windows PowerShell 使用 `./gradlew.bat` 替代 `./gradlew`。旧分支没有 d
 
 - 管理 API 在 `server/routes/AdminRoutes.kt` + `service/AdminService.kt`，web 管理台在 `web/pages/admin/`；每个接口由 service 层重新校验 ADMIN，变更操作写入 `admin.audit` 内存缓冲（重启即失）
 - Admin 账号不可通过 API 变更：不能被 ban/降级/重置密码/吊销会话，API 也不能授予 ADMIN（`service/AdminPolicy.kt`）
-- 管理员身份来源只有两个：启动时 `admin.emails`（环境变量 `ADMIN_EMAILS`，逗号分隔，启动时 promote 已有用户）和注册时邮箱命中 `admin.emails` 直接授 ADMIN。**信任模型**：admin 邮箱必须由可信方先完成注册——无人验证邮箱，抢先注册该邮箱者即得管理员；`ADMIN_EMAILS` 泄露等价于管理员账号可被抢注
-- Ban 生效链路：JWT validate 经 `UserAccessCache`（30s TTL）拒绝 + 吊销 refresh session + 主动断开 WS；revoke-all-sessions 与 reset-password 同样断开 WS
+- 首个管理员由部署方通过 `BOOTSTRAP_ADMIN_*` 一次性创建，初始密码从 secret 文件读取；不按注册邮箱提权。已有部署无管理员时走运维恢复流程。
+- 设备会话 ID 在刷新时保持不变；JWT 校验会检查设备会话及封禁状态，聊天 WS 在会话撤销时定向断开。协作长连接的持续校验单独处理。
 
 ## 工作效率与验证
 
@@ -128,7 +128,7 @@ Windows PowerShell 使用 `./gradlew.bat` 替代 `./gradlew`。旧分支没有 d
 | Coil 图片加载 | `https://coil-kt.github.io/coil/compose/` |
 | Navigation3 | `https://developer.android.com/jetpack/androidx/releases/navigation` |
 | SQLDelight | `https://cashapp.github.io/sqldelight/` |
-| ComposeNativeWebView | `https://github.com/kdroidFilter/ComposeNativeWebview` |
+| Nucleus WebView | `https://nucleusframework.dev/en/docs/webview/` |
 | Kotlin/JS React Wrappers | `https://github.com/JetBrains/kotlin-wrappers` |
 
 ## 详细文档索引
