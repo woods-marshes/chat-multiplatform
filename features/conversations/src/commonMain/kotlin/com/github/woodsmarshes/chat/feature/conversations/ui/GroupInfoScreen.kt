@@ -111,9 +111,9 @@ fun GroupInfoScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    val isOwner = uiState.myRole == ConversationRole.OWNER
-    val isAdminOrOwner = isOwner || uiState.myRole == ConversationRole.ADMIN
-    val canInvite = uiState.isMember && (isAdminOrOwner || uiState.settings.allowMemberInvite)
+    val isOwner = uiState.canChangeGroup && uiState.myRole == ConversationRole.OWNER
+    val isAdminOrOwner = isOwner || (uiState.canChangeGroup && uiState.myRole == ConversationRole.ADMIN)
+    val canInvite = uiState.canChangeGroup && (isAdminOrOwner || uiState.settings.allowMemberInvite)
 
     LaunchedEffect(uiState.actionMessage, uiState.actionError) {
         val msg = uiState.actionMessage ?: uiState.actionError
@@ -208,6 +208,11 @@ fun GroupInfoScreen(
                         contentPadding = PaddingValues(top = 32.dp, bottom = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        if (uiState.isArchived) {
+                            item(key = "archived_notice") {
+                                Text(strings.archivedConversationReadOnly, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                         item(key = "header") {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -291,7 +296,7 @@ fun GroupInfoScreen(
                                             }
                                         }
                                     }
-                                } else {
+                                } else if (!uiState.isArchived && !uiState.isMember) {
                                     ChatAppButton(
                                         onClick = viewModel::onJoinButtonClick,
                                         label = strings.joinGroupTitle,
@@ -322,7 +327,7 @@ fun GroupInfoScreen(
                         }
 
                         // Personal Conversation Settings
-                        if (uiState.isMember) {
+                        if (uiState.canChangeGroup) {
                             item(key = "personal_settings") {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     Spacer(modifier = Modifier.height(20.dp))
@@ -447,7 +452,7 @@ fun GroupInfoScreen(
                         }
 
                         // Leave / Dissolve actions
-                        if (uiState.isMember) {
+                        if (uiState.canChangeGroup) {
                             item(key = "danger_zone") {
                                 Spacer(modifier = Modifier.height(24.dp))
                                 ChatAppCard(modifier = Modifier.fillMaxWidth()) {
@@ -481,14 +486,16 @@ fun GroupInfoScreen(
         }
     }
 
-    JoinMessageDialog(uiState = uiState, viewModel = viewModel)
-    EditNicknameDialog(uiState = uiState, viewModel = viewModel)
-    EditGroupDialog(uiState = uiState, viewModel = viewModel)
-    JoinRequestsSheet(uiState = uiState, viewModel = viewModel)
-    InviteFriendsDialog(uiState = uiState, viewModel = viewModel)
-    TransferOwnershipDialog(uiState = uiState, viewModel = viewModel)
-    LeaveGroupDialog(uiState = uiState, viewModel = viewModel, onBack = onBack)
-    DissolveGroupDialog(uiState = uiState, viewModel = viewModel, onBack = onBack)
+    if (!uiState.isArchived) {
+        JoinMessageDialog(uiState = uiState, viewModel = viewModel)
+        EditNicknameDialog(uiState = uiState, viewModel = viewModel)
+        EditGroupDialog(uiState = uiState, viewModel = viewModel)
+        JoinRequestsSheet(uiState = uiState, viewModel = viewModel)
+        InviteFriendsDialog(uiState = uiState, viewModel = viewModel)
+        TransferOwnershipDialog(uiState = uiState, viewModel = viewModel)
+        LeaveGroupDialog(uiState = uiState, viewModel = viewModel, onBack = onBack)
+        DissolveGroupDialog(uiState = uiState, viewModel = viewModel, onBack = onBack)
+    }
 }
 
 @Composable

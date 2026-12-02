@@ -54,6 +54,7 @@ fun AudioBubble(
     state: KmpMediaPlaybackState = KmpMediaPlaybackState(),
     onPlayPauseToggle: (() -> Unit)? = null,
     onSeek: ((Float) -> Unit)? = null,
+    errorMessage: String? = null,
 ) {
     if (content == null) return
 
@@ -153,6 +154,8 @@ fun AudioBubble(
         }
 
         // Seek slider
+        if (errorMessage != null) Text(errorMessage, color = bubbleColors.errorColor)
+
         if (onSeek != null && state.durationMillis > 0) {
             var dragProgress by remember { mutableStateOf<Float?>(null) }
             val displayedProgress = (dragProgress ?: state.progressFraction).coerceIn(0f, 1f)

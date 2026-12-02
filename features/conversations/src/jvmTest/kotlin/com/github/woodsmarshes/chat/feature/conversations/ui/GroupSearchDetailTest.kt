@@ -48,6 +48,7 @@ class GroupSearchDetailTest {
                         Instant.fromEpochMilliseconds(1),
                     )
                 val conversations = mockk<ConversationRepository>()
+                every { conversations.getConversationHeaderFlow(id) } returns flowOf(null)
                 every { conversations.getGroupProfileFlow(id) } returns flowOf(null)
                 every { conversations.getGroupMembersFlow(id) } returns flowOf(emptyList())
                 every { conversations.getMyParticipantFlow(id) } returns flowOf(null)

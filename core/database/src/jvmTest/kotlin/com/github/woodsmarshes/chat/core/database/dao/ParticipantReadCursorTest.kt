@@ -43,7 +43,17 @@ class ParticipantReadCursorTest {
         try {
             db.usersQueries.upsertUser(UserEntity(user, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversation, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                ConversationEntity(
+                    conversation,
+                    ConversationType.PRIVATE,
+                    null,
+                    null,
+                    now,
+                    now,
+                    null,
+                    unread_count = 0,
+                    archived_at = null,
+                ),
             )
             block(ParticipantDaoImpl({ db }, Dispatchers.Unconfined))
         } finally {

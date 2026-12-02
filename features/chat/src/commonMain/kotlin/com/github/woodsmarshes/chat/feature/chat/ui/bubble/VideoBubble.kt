@@ -29,12 +29,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import com.github.woodsmarshes.chat.core.model.VideoContent
-import com.github.woodsmarshes.chat.core.ui.components.avatar.LocalServerBaseUrl
-import com.github.woodsmarshes.chat.core.ui.components.avatar.resolveMediaUrl
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleColors
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleShapes
 import com.github.woodsmarshes.chat.core.ui.utils.formatDuration
 import com.github.woodsmarshes.chat.core.ui.utils.formatFileSize
+import com.github.woodsmarshes.chat.feature.chat.ui.rememberChatImageRequest
+import com.github.woodsmarshes.chat.feature.chat.ui.rememberChatMediaSource
 
 @Composable
 fun VideoBubble(
@@ -49,7 +49,7 @@ fun VideoBubble(
     val bubbleColors = LocalBubbleColors.current
     val bubbleShapes = LocalBubbleShapes.current
     val shape = bubbleShapes.mediaBubble
-    val resolvedCoverUrl = resolveMediaUrl(content.coverUrl, LocalServerBaseUrl.current)
+    val cover = rememberChatImageRequest(rememberChatMediaSource(content.coverUrl))
     val bgColor = if (isOwnMessage) bubbleColors.ownBackground.copy(alpha = 0.85f) else bubbleColors.otherBackground
 
     Column(
@@ -89,9 +89,9 @@ fun VideoBubble(
                     )
                 }
             } else {
-                if (resolvedCoverUrl != null) {
+                if (cover != null) {
                     SubcomposeAsyncImage(
-                        model = resolvedCoverUrl,
+                        model = cover,
                         contentDescription = content.fileName,
                         modifier = Modifier.fillMaxWidth().height(180.dp),
                         contentScale = ContentScale.Crop,

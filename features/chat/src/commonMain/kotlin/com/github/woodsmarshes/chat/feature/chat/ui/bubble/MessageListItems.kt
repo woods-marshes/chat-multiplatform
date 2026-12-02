@@ -40,6 +40,7 @@ fun LazyListScope.messageItems(
     onReply: ((MessageUiModel) -> Unit)? = null,
     onAvatarClick: ((MessageUiModel) -> Unit)? = null,
     selectionActive: Boolean = false,
+    isArchived: Boolean = false,
     selectedIds: Set<Uuid> = emptySet(),
     onToggleSelection: ((MessageUiModel) -> Unit)? = null,
     menuContent: (@Composable (message: MessageUiModel, dismiss: () -> Unit) -> Unit)? = null,
@@ -58,6 +59,7 @@ fun LazyListScope.messageItems(
         val message = itemProvider(index) ?: return@items
         val isOwn = ownUserId != null && message.sender?.id == ownUserId
         val selected = selectionActive && message.id in selectedIds
+        val availableMenu = menuContent.takeUnless { isArchived && message.content !is TextContent }
 
         val content: @Composable () -> Unit = {
             MessageBubbleContent(
@@ -85,7 +87,7 @@ fun LazyListScope.messageItems(
                     selected = selected,
                     onToggleSelection = onToggleSelection?.let { { it(message) } },
                     menuContent =
-                        menuContent?.let { content ->
+                        availableMenu?.let { content ->
                             { dismiss -> content(message, dismiss) }
                         },
                     content = content,
@@ -101,7 +103,7 @@ fun LazyListScope.messageItems(
                     selected = selected,
                     onToggleSelection = onToggleSelection?.let { { it(message) } },
                     menuContent =
-                        menuContent?.let { content ->
+                        availableMenu?.let { content ->
                             { dismiss -> content(message, dismiss) }
                         },
                     content = content,

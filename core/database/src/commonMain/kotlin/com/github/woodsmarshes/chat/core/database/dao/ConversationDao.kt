@@ -56,5 +56,10 @@ interface ConversationDao {
         deletedAt: Instant,
     )
 
+    suspend fun archiveConversation(
+        id: Uuid,
+        timestamp: Instant,
+    )
+
     suspend fun hardDeleteConversation(id: Uuid)
 }

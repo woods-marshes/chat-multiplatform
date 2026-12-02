@@ -107,6 +107,13 @@ class ConversationDaoImpl(
         )
     }
 
+    override suspend fun archiveConversation(
+        id: Uuid,
+        timestamp: Instant,
+    ) {
+        writeQueries().archiveConversation(timestamp, id)
+    }
+
     override suspend fun hardDeleteConversation(id: Uuid) {
         writeQueries().hardDeleteConversation(id)
     }

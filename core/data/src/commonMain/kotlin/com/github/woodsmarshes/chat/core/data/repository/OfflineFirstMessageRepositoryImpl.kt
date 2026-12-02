@@ -478,6 +478,10 @@ class OfflineFirstMessageRepositoryImpl(
                                     handleUserTyping(session, event)
                                 }
 
+                                is ConversationEventResponse.ConversationArchived -> {
+                                    conversationDao.archiveConversation(event.conversationId, event.timestamp)
+                                }
+
                                 is ConversationEventResponse.ConversationDeleted -> {
                                     runCatching {
                                         applyConversationDeleted(

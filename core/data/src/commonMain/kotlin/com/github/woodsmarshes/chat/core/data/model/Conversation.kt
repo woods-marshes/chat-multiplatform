@@ -36,6 +36,7 @@ fun Conversation.toEntity() =
         // The server model carries no unread state: the column is preserved on
         // conflict by insertConversation and driven by anchors/live events.
         unread_count = 0,
+        archived_at = this.archivedAt,
     )
 
 fun ConversationEntity.toConversation() =
@@ -47,6 +48,7 @@ fun ConversationEntity.toConversation() =
         updatedAt = this.updated_at,
         deletedAt = this.deleted_at,
         lastMessageId = this.last_message_id,
+        archivedAt = this.archived_at,
     )
 
 fun ConversationResponse.toConversation() =
@@ -70,6 +72,7 @@ fun ConversationResponse.toConversation() =
                 is UserInfo -> info.deletedAt
             },
         lastMessageId = this.lastMessage?.id,
+        archivedAt = this.archivedAt,
     )
 
 fun ConversationResponse.toParticipantEntity() =

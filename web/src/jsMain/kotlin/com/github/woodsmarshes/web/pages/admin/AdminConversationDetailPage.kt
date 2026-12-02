@@ -239,6 +239,8 @@ val AdminConversationDetailPage =
                                             null
                                         ) {
                                             "已删除"
+                                        } else if (c.archivedAt != null) {
+                                            "已归档"
                                         } else {
                                             "正常"
                                         }
@@ -276,7 +278,7 @@ val AdminConversationDetailPage =
                         }
                     }
 
-                    if (c.deletedAt == null) {
+                    if (c.deletedAt == null && c.archivedAt == null) {
                         div {
                             className = ClassName("admin-card")
                             h3 { +"危险操作" }
@@ -284,12 +286,12 @@ val AdminConversationDetailPage =
                                 className = ClassName("btn btn-sm btn-danger")
                                 disabled = busy
                                 onClick = {
-                                    runAction("确认删除该会话？将对所有成员生效并同步客户端。") {
+                                    runAction("确认归档该会话？成员仍可查看历史，但不能继续发消息。") {
                                         AdminRepository.deleteConversation(conversationId)
-                                        "已删除会话"
+                                        "已归档会话"
                                     }
                                 }
-                                +"删除会话"
+                                +"归档会话"
                             }
                         }
                     }

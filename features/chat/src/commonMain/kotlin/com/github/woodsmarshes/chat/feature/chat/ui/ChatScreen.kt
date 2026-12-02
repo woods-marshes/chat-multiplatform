@@ -46,6 +46,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -127,7 +128,26 @@ fun ChatScreen(
     initialAvatarUrl: String? = null,
     conversationId: String? = null,
 ) {
+    val resolveMedia = remember(viewModel) { viewModel::loadPrivateMedia }
+    CompositionLocalProvider(LocalPrivateMediaUrl provides resolveMedia) {
+        ChatScreenContent(viewModel, onProfileClick, onGroupInfoClick, onBack, modifier, initialTitle, initialAvatarUrl, conversationId)
+    }
+}
+
+@Composable
+private fun ChatScreenContent(
+    viewModel: ChatViewModel,
+    onProfileClick: (String) -> Unit,
+    onGroupInfoClick: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier,
+    initialTitle: String?,
+    initialAvatarUrl: String?,
+    conversationId: String?,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val conversationHeader by viewModel.chatHeader.collectAsStateWithLifecycle()
+    val isArchived = conversationHeader?.isArchived == true
     val lazyMessages = viewModel.messages.collectAsLazyPagingItems()
     val listState = viewModel.messageListState
     val uriHandler = LocalUriHandler.current
@@ -265,10 +285,11 @@ fun ChatScreen(
             }
         }
     val menuContentCallback: @Composable (MessageUiModel, () -> Unit) -> Unit =
-        remember(viewModel, clipboard, snackbarHostState, coroutineScope, strings) {
+        remember(viewModel, clipboard, snackbarHostState, coroutineScope, strings, isArchived) {
             { message: MessageUiModel, dismiss: () -> Unit ->
                 MessageContextMenu(
                     isText = message.content is TextContent,
+                    isArchived = isArchived,
                     dismiss = dismiss,
                     onReply = { viewModel.setReplyTo(message) },
                     onCopy = {
@@ -378,7 +399,7 @@ fun ChatScreen(
                 val memberCount by viewModel.memberCount.collectAsStateWithLifecycle()
                 val strings = LocalStrings.current
                 val header = chatHeader
-                val typing = typingUsers
+                val typing = if (isArchived) emptyList() else typingUsers
                 // Subtitle: typing indicator wins over the member count.
                 val subtitle =
                     when {
@@ -462,7 +483,9 @@ fun ChatScreen(
             }
         },
         bottomBar = {
-            if (uiState.selectionMode) {
+            if (isArchived) {
+                Text(strings.archivedConversationReadOnly, modifier = Modifier.padding(16.dp))
+            } else if (uiState.selectionMode) {
                 SelectionActionBar(
                     selectedCount = uiState.selectedMessages.size,
                     canReply = uiState.selectedMessages.size == 1,
@@ -566,15 +589,16 @@ fun ChatScreen(
                             itemProvider = { lazyMessages[it] },
                             formatter = formatter,
                             ownUserId = uiState.ownUserId,
-                            onRetry = onRetryCallback,
-                            onReply = onReplyCallback,
+                            onRetry = onRetryCallback.takeUnless { isArchived },
+                            onReply = onReplyCallback.takeUnless { isArchived },
                             onAvatarClick = onAvatarClickCallback,
                             onImageClick = { image -> viewingImage = image },
                             onVideoPlayClick = { video -> playingVideo = video },
                             onFileClick = { file -> onFileDownload(file) },
                             selectionActive = uiState.selectionMode,
+                            isArchived = isArchived,
                             selectedIds = selectedIds,
-                            onToggleSelection = viewModel::toggleSelection,
+                            onToggleSelection = if (isArchived) null else viewModel::toggleSelection,
                             menuContent = menuContentCallback,
                         )
 
@@ -661,7 +685,7 @@ fun ChatScreen(
     }
 
     ForwardDialog(
-        show = uiState.forwardingMessages.isNotEmpty(),
+        show = !isArchived && uiState.forwardingMessages.isNotEmpty(),
         targets = forwardTargets,
         isSending = uiState.isForwarding,
         onDismiss = viewModel::dismissForward,
@@ -775,6 +799,7 @@ private fun SelectionAction(
 @Composable
 private fun MessageContextMenu(
     isText: Boolean,
+    isArchived: Boolean,
     dismiss: () -> Unit,
     onReply: () -> Unit,
     onCopy: () -> Unit,
@@ -782,14 +807,16 @@ private fun MessageContextMenu(
     onMultiSelect: () -> Unit,
 ) {
     val strings = LocalStrings.current
-    AppDropdownMenuItem(
-        text = strings.reply,
-        leadingIcon = Icons.AutoMirrored.Filled.Reply,
-        onClick = {
-            dismiss()
-            onReply()
-        },
-    )
+    if (!isArchived) {
+        AppDropdownMenuItem(
+            text = strings.reply,
+            leadingIcon = Icons.AutoMirrored.Filled.Reply,
+            onClick = {
+                dismiss()
+                onReply()
+            },
+        )
+    }
     AppDropdownMenuItem(
         text = strings.copy,
         leadingIcon = Icons.Default.ContentCopy,
@@ -799,22 +826,24 @@ private fun MessageContextMenu(
             onCopy()
         },
     )
-    AppDropdownMenuItem(
-        text = strings.forward,
-        leadingIcon = Icons.AutoMirrored.Filled.Forward,
-        onClick = {
-            dismiss()
-            onForward()
-        },
-    )
-    AppDropdownMenuItem(
-        text = strings.multiSelect,
-        leadingIcon = Icons.Default.CheckCircle,
-        onClick = {
-            dismiss()
-            onMultiSelect()
-        },
-    )
+    if (!isArchived) {
+        AppDropdownMenuItem(
+            text = strings.forward,
+            leadingIcon = Icons.AutoMirrored.Filled.Forward,
+            onClick = {
+                dismiss()
+                onForward()
+            },
+        )
+        AppDropdownMenuItem(
+            text = strings.multiSelect,
+            leadingIcon = Icons.Default.CheckCircle,
+            onClick = {
+                dismiss()
+                onMultiSelect()
+            },
+        )
+    }
 }
 
 /** Conversation picker shown when forwarding messages. */

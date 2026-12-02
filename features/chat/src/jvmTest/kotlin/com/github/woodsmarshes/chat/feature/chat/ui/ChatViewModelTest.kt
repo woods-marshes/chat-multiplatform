@@ -70,6 +70,7 @@ class ChatViewModelTest {
 
     private fun withViewModel(
         conversationFlow: Flow<List<ConversationUiModel>> = emptyFlow(),
+        header: Flow<ConversationHeader?> = MutableStateFlow(null),
         block: (ChatViewModel) -> Unit,
     ) {
         val messageRepository =
@@ -89,6 +90,7 @@ class ChatViewModelTest {
         val conversationRepository =
             FakeConversationRepository(
                 conversations = conversationFlow,
+                header = header,
             )
         val vm =
             ChatViewModel(
@@ -270,6 +272,56 @@ class ChatViewModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun liveArchiveClosesPendingActionsAndRejectsOldCallbacks() =
+        runTest {
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            try {
+                val active = ConversationHeader(conversationId, isGroup = true, title = "Group")
+                val header = MutableStateFlow<ConversationHeader?>(active)
+                withViewModel(header = header) { vm ->
+                    val message = testMessage("pending")
+                    vm.onInputChanged(TextFieldValue("Unsent draft"))
+                    vm.setReplyTo(message)
+                    vm.enterSelection(message)
+                    vm.startForward(listOf(message))
+                    assertTrue(
+                        vm.uiState.value.forwardingMessages
+                            .isNotEmpty(),
+                    )
+
+                    header.value = active.copy(isArchived = true)
+                    assertTrue(vm.chatHeader.value?.isArchived == true)
+                    assertNull(vm.uiState.value.replyToMessage)
+                    assertFalse(vm.uiState.value.selectionMode)
+                    assertTrue(
+                        vm.uiState.value.forwardingMessages
+                            .isEmpty(),
+                    )
+                    vm.onInputChanged(TextFieldValue("Stale callback"))
+                    vm.sendMessage()
+                    vm.retryMessage(message)
+                    vm.sendMediaFile("image.png", byteArrayOf(1))
+                    vm.setReplyTo(message)
+                    vm.enterSelection(message)
+                    vm.startForward(listOf(message))
+                    vm.onMessagesVisible(listOf(message))
+                    assertEquals("Unsent draft", vm.input.value.text)
+                    assertTrue(sentMessages.isEmpty())
+                    assertTrue(retriedMessageIds.isEmpty())
+                    assertTrue(readReceipts.isEmpty())
+                    assertNull(vm.uiState.value.replyToMessage)
+                    assertFalse(vm.uiState.value.selectionMode)
+                    assertTrue(
+                        vm.uiState.value.forwardingMessages
+                            .isEmpty(),
+                    )
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
 
     @Test
     fun forwardStagesMessagesAndSendsToTarget() =

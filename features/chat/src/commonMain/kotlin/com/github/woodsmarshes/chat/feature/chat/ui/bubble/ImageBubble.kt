@@ -26,11 +26,11 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.ui.components.BlurHashPlaceholder
-import com.github.woodsmarshes.chat.core.ui.components.avatar.LocalServerBaseUrl
-import com.github.woodsmarshes.chat.core.ui.components.avatar.resolveMediaUrl
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleColors
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleShapes
+import com.github.woodsmarshes.chat.feature.chat.ui.rememberChatImageRequest
+import com.github.woodsmarshes.chat.feature.chat.ui.rememberChatMediaSource
 
 private val MAX_IMAGE_WIDTH_FRACTION = 0.7f
 private val MAX_IMAGE_DP = 260.dp
@@ -46,7 +46,8 @@ fun ImageBubble(
 
     val bubbleColors = LocalBubbleColors.current
     val bubbleShapes = LocalBubbleShapes.current
-    val resolvedUrl = resolveMediaUrl(content.url, LocalServerBaseUrl.current)
+    val media = rememberChatMediaSource(content.thumbnailUrl ?: content.url)
+    val image = rememberChatImageRequest(media)
 
     val shape = bubbleShapes.mediaBubble
 
@@ -90,7 +91,7 @@ fun ImageBubble(
         // State-driven AsyncImage instead of SubcomposeAsyncImage: same loading/error
         // visuals without subcomposition cost in the chat list.
         // Keyed on the URL so a recycled row does not keep the previous image's state.
-        var imageState by remember(resolvedUrl) {
+        var imageState by remember(image) {
             mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
         }
         Box(
@@ -105,7 +106,7 @@ fun ImageBubble(
                 modifier = Modifier.fillMaxSize(),
             )
             AsyncImage(
-                model = resolvedUrl,
+                model = image,
                 contentDescription = content.fileName,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -113,7 +114,7 @@ fun ImageBubble(
             )
             when {
                 // Empty and Loading both need feedback; only Success draws clean.
-                imageState is AsyncImagePainter.State.Error -> {
+                imageState is AsyncImagePainter.State.Error || (!media.isLoading && image == null) -> {
                     Text(
                         text = LocalStrings.current.imageLoadFailed,
                         color = bubbleColors.errorColor,

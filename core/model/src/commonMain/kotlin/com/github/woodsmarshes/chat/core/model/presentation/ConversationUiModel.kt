@@ -20,6 +20,7 @@ data class ConversationUiModel(
     val createdAt: Instant? = null,
     /** Up to 4 non-own members with avatars, for the group avatar grid. */
     val memberAvatars: List<SenderUser> = emptyList(),
+    val isArchived: Boolean = false,
 )
 
 data class LastMessageInfo(

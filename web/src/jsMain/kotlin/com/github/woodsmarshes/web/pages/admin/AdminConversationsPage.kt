@@ -166,10 +166,10 @@ val AdminConversationsPage =
                                             td { +item.messageCount.toString() }
                                             td {
                                                 +formatAdminTime(c.updatedAt)
-                                                if (c.deletedAt != null) {
+                                                if (c.deletedAt != null || c.archivedAt != null) {
                                                     span {
                                                         className = ClassName("admin-badge admin-badge-banned")
-                                                        +" 已删除"
+                                                        +(if (c.deletedAt != null) " 已删除" else " 已归档")
                                                     }
                                                 }
                                             }

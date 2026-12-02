@@ -13,7 +13,8 @@ CREATE TABLE ConversationEntity (
     deleted_at INTEGER AS Instant,
     -- Server-authoritative unread (pushed via SyncStateAnchor / live events);
     -- replaces the retired local countUnreadAfter computation.
-    unread_count INTEGER NOT NULL DEFAULT 0
+    unread_count INTEGER NOT NULL DEFAULT 0,
+    archived_at INTEGER AS Instant
 );
 
 -- 索引：用于会话列表按时间倒序排列
@@ -27,20 +28,22 @@ INSERT INTO ConversationEntity(
     metadata,
     created_at,
     updated_at,
-    deleted_at
+    deleted_at,
+    archived_at
 )
 VALUES ?
 ON CONFLICT(id) DO UPDATE SET
     last_message_id = COALESCE(excluded.last_message_id, last_message_id),
     metadata        = COALESCE(excluded.metadata, metadata),
     updated_at      = excluded.updated_at,
-    deleted_at      = excluded.deleted_at;
+    deleted_at      = excluded.deleted_at,
+    archived_at     = COALESCE(excluded.archived_at, archived_at);
 
 -- 获取所有活跃会话（用于会话列表界面）
 -- 排除已软删除的，按更新时间排序
 getAllActiveConversations:
 SELECT * FROM ConversationEntity
-WHERE deleted_at IS NULL
+WHERE deleted_at IS NULL AND archived_at IS NULL
 ORDER BY updated_at DESC;
 
 -- 获取单个会话详情
@@ -87,6 +90,7 @@ SELECT
     C.created_at AS conversation_created_at,
     C.updated_at AS conversation_updated_at,
     C.unread_count AS conversation_unread_count,
+    C.archived_at AS conversation_archived_at,
 
     P.last_read_message_id AS participant_last_read_message_id,
     P.settings AS participant_settings,
@@ -110,8 +114,8 @@ LEFT JOIN ParticipantEntity AS P ON C.id = P.conversation_id AND P.user_id = :cu
 LEFT JOIN MessageEntity AS M ON C.last_message_id = M.id
 LEFT JOIN UserEntity AS U ON M.user_id = U.id
 LEFT JOIN ParticipantEntity AS P2 ON C.id = P2.conversation_id AND P2.user_id = M.user_id
-WHERE C.deleted_at IS NULL
-ORDER BY COALESCE(M.created_at, C.created_at) DESC;
+WHERE C.deleted_at IS NULL AND P.user_id IS NOT NULL
+ORDER BY (C.archived_at IS NOT NULL), COALESCE(M.created_at, C.created_at) DESC;
 
 -- 【改】未读数：服务端权威值落地 / 实时事件增减
 setUnreadCount:
@@ -119,3 +123,5 @@ UPDATE ConversationEntity SET unread_count = :count WHERE id = :id;
 
 incrementUnread:
 UPDATE ConversationEntity SET unread_count = unread_count + 1 WHERE id = :id;
+archiveConversation:
+UPDATE ConversationEntity SET archived_at = :timestamp WHERE id = :id AND archived_at IS NULL;

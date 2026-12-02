@@ -103,6 +103,7 @@ suspend fun createDatabase(driverFactory: suspend (SqlSchema<QueryResult.AsyncVa
                 metadataAdapter = conversationMetadataAdapter,
                 created_atAdapter = instantAdapter,
                 updated_atAdapter = instantAdapter,
+                archived_atAdapter = instantAdapter,
                 deleted_atAdapter = instantAdapter,
             ),
         GroupProfileEntityAdapter =

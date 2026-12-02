@@ -108,7 +108,17 @@ class TransactionReadIsolationTest {
                         UserEntity(userId, "tx-user", null, null, null, null, now, now, null, UserRole.MEMBER),
                     )
                     db.conversationsQueries.upsertConversation(
-                        ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                        ConversationEntity(
+                            conversationId,
+                            ConversationType.PRIVATE,
+                            null,
+                            null,
+                            now,
+                            now,
+                            null,
+                            unread_count = 0,
+                            archived_at = null,
+                        ),
                     )
                 }
 

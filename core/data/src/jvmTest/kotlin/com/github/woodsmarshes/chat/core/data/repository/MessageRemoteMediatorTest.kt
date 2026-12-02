@@ -125,6 +125,7 @@ class MessageRemoteMediatorTest {
                 updated_at = now,
                 deleted_at = null,
                 unread_count = 0,
+                archived_at = null,
             ),
         )
 

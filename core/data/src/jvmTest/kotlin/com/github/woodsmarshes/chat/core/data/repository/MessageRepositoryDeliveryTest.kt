@@ -191,7 +191,7 @@ class MessageRepositoryDeliveryTest {
         db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
         db.usersQueries.upsertUser(UserEntity(ancient, "peer", null, null, null, null, now, now, null, UserRole.MEMBER))
         db.conversationsQueries.upsertConversation(
-            ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+            ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0, archived_at = null),
         )
         observeConversations(ConversationDaoImpl({ db }, coroutineContext))
         val events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 64)
@@ -269,7 +269,17 @@ class MessageRepositoryDeliveryTest {
             db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.usersQueries.upsertUser(UserEntity(ancient, "peer", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                ConversationEntity(
+                    conversationId,
+                    ConversationType.PRIVATE,
+                    null,
+                    null,
+                    now,
+                    now,
+                    null,
+                    unread_count = 0,
+                    archived_at = null,
+                ),
             )
             val events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 64)
             val api = mockk<RealtimeApi>()
@@ -1294,7 +1304,17 @@ class MessageRepositoryDeliveryTest {
                     // Seed the conversation once; later snapshot-shaped transactions
                     // only rewrite membership, which must never reset the badge.
                     writerConversations.insertConversation(
-                        ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                        ConversationEntity(
+                            conversationId,
+                            ConversationType.PRIVATE,
+                            null,
+                            null,
+                            now,
+                            now,
+                            null,
+                            unread_count = 0,
+                            archived_at = null,
+                        ),
                     )
                     withTimeout(30_000) {
                         var converged = false
@@ -2021,7 +2041,17 @@ class MessageRepositoryDeliveryTest {
             db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.usersQueries.upsertUser(UserEntity(ancient, "peer", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 4),
+                ConversationEntity(
+                    conversationId,
+                    ConversationType.PRIVATE,
+                    null,
+                    null,
+                    now,
+                    now,
+                    null,
+                    unread_count = 4,
+                    archived_at = null,
+                ),
             )
 
             val events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 64)
@@ -2146,7 +2176,17 @@ class MessageRepositoryDeliveryTest {
             db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.usersQueries.upsertUser(UserEntity(ancient, "peer", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                ConversationEntity(
+                    conversationId,
+                    ConversationType.PRIVATE,
+                    null,
+                    null,
+                    now,
+                    now,
+                    null,
+                    unread_count = 0,
+                    archived_at = null,
+                ),
             )
 
             val events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 64)
@@ -2348,7 +2388,17 @@ class MessageRepositoryDeliveryTest {
                         ),
                     )
                 db.conversationsQueries.upsertConversation(
-                    ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                    ConversationEntity(
+                        conversationId,
+                        ConversationType.PRIVATE,
+                        null,
+                        null,
+                        now,
+                        now,
+                        null,
+                        unread_count = 0,
+                        archived_at = null,
+                    ),
                 )
                 repo.startSession()
                 runCurrent()

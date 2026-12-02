@@ -212,6 +212,10 @@ class UserSyncApplier(
                     groupJoinRequestDao.deleteGroupJoinRequestsForConversation(event.conversationId)
                 }
 
+                is ConversationEventResponse.ConversationArchived -> {
+                    conversationDao.archiveConversation(event.conversationId, event.timestamp)
+                }
+
                 is ConversationEventResponse.ConversationDeleted -> {
                     participantDao.removeAllParticipantsFromConversation(event.conversationId)
                     conversationDao.softDeleteConversation(event.conversationId, event.timestamp)
@@ -256,6 +260,7 @@ class UserSyncApplier(
             is ConversationEventResponse.GroupJoinRequestHandled,
             is ConversationEventResponse.UserJoinedConversation,
             is ConversationEventResponse.UserLeftConversation,
+            is ConversationEventResponse.ConversationArchived,
             is ConversationEventResponse.ConversationDeleted,
             is ConversationEventResponse.PersonalSettingsUpdated,
             -> Unit

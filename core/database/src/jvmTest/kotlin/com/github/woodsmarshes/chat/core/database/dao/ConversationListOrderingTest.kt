@@ -41,6 +41,38 @@ class ConversationListOrderingTest {
     private fun at(msAfterT0: Long) = Instant.fromEpochMilliseconds(1_700_000_000_000L + msAfterT0)
 
     @Test
+    fun archivedSnapshotIsListedAndStaleActiveSnapshotCannotRestoreIt() =
+        runBlocking {
+            JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).use { driver ->
+                val db =
+                    createDatabase { schema ->
+                        schema.create(driver).await()
+                        driver
+                    }
+                val active = ConversationEntity(convOld, ConversationType.GROUP, null, null, t0, t0, null, 0, null)
+                db.usersQueries.upsertUser(UserEntity(me, "me", null, null, null, null, t0, t0, null, UserRole.MEMBER))
+                val archivedAt = at(500)
+                db.conversationsQueries.upsertConversation(active.copy(archived_at = archivedAt))
+                db.conversationsQueries.upsertConversation(active)
+                db.participantsQueries.insertParticipant(
+                    ParticipantEntity(convOld, me, ConversationRole.MEMBER, null, t0, null, ParticipantSettings()),
+                )
+                val row = db.conversationsQueries.getConversationListView(me).executeAsOne()
+                assertEquals(convOld, row.conversation_id)
+                assertEquals(archivedAt, row.conversation_archived_at)
+
+                assertEquals(emptyList(), db.conversationsQueries.getAllActiveConversations().executeAsList())
+                assertEquals(
+                    archivedAt,
+                    db.conversationsQueries
+                        .getConversationById(convOld)
+                        .executeAsOne()
+                        .archived_at,
+                )
+            }
+        }
+
+    @Test
     fun orderedByLastMessageTimeWithCreatedTimeFallback() =
         runBlocking {
             val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY, Properties().apply { put("foreign_keys", "true") })
@@ -56,15 +88,45 @@ class ConversationListOrderingTest {
                 // 老会话：创建最早、消息最旧；updated_at 被刷成最新的垃圾值
                 // （模拟冷启动 sync 写入的"对方资料更新时间"）。
                 db.conversationsQueries.upsertConversation(
-                    ConversationEntity(convOld, ConversationType.GROUP, msgOld, null, t0, at(10_000), null, unread_count = 0),
+                    ConversationEntity(
+                        convOld,
+                        ConversationType.GROUP,
+                        msgOld,
+                        null,
+                        t0,
+                        at(10_000),
+                        null,
+                        unread_count = 0,
+                        archived_at = null,
+                    ),
                 )
                 // 新会话：创建晚于老会话，但持有最新的消息。
                 db.conversationsQueries.upsertConversation(
-                    ConversationEntity(convNew, ConversationType.PRIVATE, msgNew, null, at(1_000), at(3_000), null, unread_count = 0),
+                    ConversationEntity(
+                        convNew,
+                        ConversationType.PRIVATE,
+                        msgNew,
+                        null,
+                        at(1_000),
+                        at(3_000),
+                        null,
+                        unread_count = 0,
+                        archived_at = null,
+                    ),
                 )
                 // 无消息会话：创建时间晚于老会话，从未收到过消息。
                 db.conversationsQueries.upsertConversation(
-                    ConversationEntity(convEmpty, ConversationType.GROUP, null, null, at(500), at(500), null, unread_count = 0),
+                    ConversationEntity(
+                        convEmpty,
+                        ConversationType.GROUP,
+                        null,
+                        null,
+                        at(500),
+                        at(500),
+                        null,
+                        unread_count = 0,
+                        archived_at = null,
+                    ),
                 )
 
                 listOf(convOld, convNew, convEmpty).forEach { conversationId ->

@@ -1,27 +1,45 @@
 package com.github.woodsmarshes.chat.core.network.api.rest
 
 import com.github.woodsmarshes.chat.core.contract.api.V1
+import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
 import com.github.woodsmarshes.chat.core.model.FileType
 import com.github.woodsmarshes.chat.core.model.MediaContent
+import com.github.woodsmarshes.chat.core.network.ktor.requireCredentialGeneration
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.plugins.onUpload
 import io.ktor.client.plugins.resources.post
 import io.ktor.client.request.forms.InputProvider
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
+import io.ktor.client.request.parameter
+import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.URLBuilder
 import io.ktor.http.contentType
+import io.ktor.http.encodedPath
 import kotlinx.io.Source
 import kotlinx.io.buffered
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlin.io.encoding.Base64
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 class FileApi(
     private val client: HttpClient,
+    private val tokens: AuthTokenDataSource,
 ) {
     suspend fun uploadFile(
         source: Source,
@@ -61,7 +79,56 @@ class FileApi(
      * content path (e.g. `/v1/files/content/{fileName}`); the shared client's
      * bearer auth attaches the JWT and handles 401 refresh automatically.
      */
-    suspend fun downloadFileContent(path: String): ByteArray = client.get(path).body<ByteArray>()
+    suspend fun downloadFileContent(
+        path: String,
+        conversationId: Uuid,
+    ): ByteArray = client.get(path) { parameter("conversationId", conversationId.toString()) }.body<ByteArray>()
+
+    suspend fun playbackTicket(
+        path: String,
+        conversationId: Uuid,
+        generation: Long? = null,
+    ): MediaTicketResult {
+        val prefix = "/v1/files/content/"
+        val key = path.substringBefore('?').removePrefix(prefix)
+        val query = path.substringAfter('?', "")
+        if (!path.startsWith(prefix) || key.length !in 1..80 || !key.first().isLetterOrDigit() ||
+            key.any { !it.isLetterOrDigit() && it !in "-_." } || ".." in key || query !in setOf("", "variant=preview")
+        ) {
+            return MediaTicketResult.Unavailable
+        }
+
+        val session = tokens.currentSnapshot()
+        if (session.jwtToken.isNullOrBlank() || session.serverBaseUrl == null ||
+            (generation != null && generation != session.generation)
+        ) {
+            return MediaTicketResult.Unavailable
+        }
+
+        val response =
+            try {
+                client.post("$prefix$key/ticket") {
+                    requireCredentialGeneration(session.generation)
+                    parameter("conversationId", conversationId.toString())
+                    if (query.isNotEmpty()) parameter("variant", "preview")
+                }
+            } catch (e: ClientRequestException) {
+                return when (e.response.status) {
+                    HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.NotFound -> MediaTicketResult.Unavailable
+                    else -> MediaTicketResult.Failed
+                }
+            }
+        val ticket = response.bodyAsText()
+        if (tokens.currentSnapshot().generation != session.generation) return MediaTicketResult.Unavailable
+        val expiresAt = mediaTicketExpiry(ticket) ?: return MediaTicketResult.Failed
+        val url =
+            URLBuilder(response.call.request.url)
+                .apply {
+                    encodedPath = "/v1/files/play/$key"
+                    parameters.append("ticket", ticket)
+                }.buildString()
+        return MediaTicketResult.Ready(MediaPlaybackSource(url, expiresAt, session.generation))
+    }
 
     suspend fun uploadAvatar(
         source: Source,
@@ -94,6 +161,43 @@ class FileApi(
             }
         return response.body<Map<String, String>>()["url"] ?: ""
     }
+}
+
+// The JWT expiry is a scheduling hint; access is always decided by the server.
+internal fun mediaTicketExpiry(ticket: String): Instant? =
+    runCatching {
+        val parts = ticket.split('.')
+        require(parts.size == 3)
+        val payload =
+            Base64.UrlSafe
+                .withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
+                .decode(parts[1])
+                .decodeToString()
+        Instant.fromEpochSeconds(
+            Json
+                .parseToJsonElement(payload)
+                .jsonObject
+                .getValue("exp")
+                .jsonPrimitive.long,
+        )
+    }.getOrNull()
+
+class MediaPlaybackSource(
+    val url: String,
+    private val expiresAt: Instant? = null,
+    val generation: Long? = null,
+) {
+    fun needsRenewal(now: Instant = Clock.System.now()): Boolean = expiresAt != null && now + 10.seconds >= expiresAt
+}
+
+sealed interface MediaTicketResult {
+    data class Ready(
+        val source: MediaPlaybackSource,
+    ) : MediaTicketResult
+
+    data object Unavailable : MediaTicketResult
+
+    data object Failed : MediaTicketResult
 }
 
 internal fun FileType.toContentType(): ContentType =

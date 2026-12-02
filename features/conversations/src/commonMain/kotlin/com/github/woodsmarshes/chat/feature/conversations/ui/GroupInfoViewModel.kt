@@ -86,8 +86,28 @@ class GroupInfoViewModel(
                 conversationRepository.getGroupMembersFlow(conversationId),
                 userRepository.getMeFlow(),
                 conversationRepository.getMyParticipantFlow(conversationId),
-            ) { profile, members, me, myParticipant ->
+                conversationRepository.getConversationHeaderFlow(conversationId),
+            ) { profile, members, me, myParticipant, header ->
                 {
+                    if (header?.isArchived == true && !_uiState.value.isArchived) {
+                        handleCheckJob?.cancel()
+                        _uiState.update {
+                            it.copy(
+                                isArchived = true,
+                                showJoinDialog = false,
+                                showEditNicknameDialog = false,
+                                showEditGroupDialog = false,
+                                isCheckingHandle = false,
+                                showJoinRequestsSheet = false,
+                                showInviteSheet = false,
+                                selectedInviteIds = emptySet(),
+                                showTransferOwnerSheet = false,
+                                pendingTransferTarget = null,
+                                showLeaveConfirmDialog = false,
+                                showDissolveConfirmDialog = false,
+                            )
+                        }
+                    }
                     if (profile != null) {
                         val meMember = me?.let { u -> members.find { it.id == u.id } }
                         val resolvedRole = myParticipant?.role ?: meMember?.role
@@ -104,6 +124,7 @@ class GroupInfoViewModel(
                                 settings = profile.settings,
                                 members = members,
                                 isMember = isMember,
+                                hasConversationHeader = header != null,
                                 myUserId = me?.id,
                                 myRole = resolvedRole,
                                 myParticipantSettings = participantSettings,
@@ -117,7 +138,7 @@ class GroupInfoViewModel(
                             )
                         }
                         if ((resolvedRole == ConversationRole.OWNER || resolvedRole == ConversationRole.ADMIN) &&
-                            !joinRequestsSeeded
+                            _uiState.value.canChangeGroup && !joinRequestsSeeded
                         ) {
                             joinRequestsSeeded = true
                             loadJoinRequests(conversationId)
@@ -182,7 +203,7 @@ class GroupInfoViewModel(
                     }
                 }
                 val role = _uiState.value.myRole
-                if (role == ConversationRole.OWNER || role == ConversationRole.ADMIN) {
+                if (_uiState.value.canChangeGroup && (role == ConversationRole.OWNER || role == ConversationRole.ADMIN)) {
                     loadJoinRequests(conversationId)
                 }
                 _uiState.update { it.copy(isRefreshing = false) }
@@ -224,7 +245,7 @@ class GroupInfoViewModel(
 
     fun onJoinButtonClick() {
         val state = _uiState.value
-        if (state.isMember || state.isJoining) return
+        if (state.isArchived || state.isMember || state.isJoining) return
         if (state.settings.joinApprovalRequired) {
             _uiState.update { it.copy(showJoinDialog = true, joinMessage = "", actionError = null) }
         } else {
@@ -252,7 +273,7 @@ class GroupInfoViewModel(
     fun joinGroup(message: String? = null) {
         val conversationId = parsedId ?: return
         val current = _uiState.value
-        if (current.isMember || current.isJoining) return
+        if (current.isArchived || current.isMember || current.isJoining) return
         joinJob?.cancel()
         joinJob =
             viewModelScope.launch {
@@ -288,6 +309,7 @@ class GroupInfoViewModel(
         render: (GroupInfoUiState, ParticipantSettings) -> GroupInfoUiState,
         onSuccess: suspend () -> Unit = {},
     ) {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         val oldSettings = _uiState.value.myParticipantSettings
         val newSettings = transform(oldSettings)
@@ -326,6 +348,7 @@ class GroupInfoViewModel(
         )
 
     fun showEditNickname() {
+        if (!_uiState.value.canChangeGroup) return
         _uiState.update {
             it.copy(
                 showEditNicknameDialog = true,
@@ -363,6 +386,7 @@ class GroupInfoViewModel(
     // ---------------- OWNER: Group Profile & Settings ----------------
 
     fun uploadGroupAvatar(bytes: ByteArray) {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         viewModelScope.launch {
             conversationRepository
@@ -376,6 +400,7 @@ class GroupInfoViewModel(
     }
 
     fun showEditGroup() {
+        if (!_uiState.value.canChangeGroup) return
         handleCheckJob?.cancel()
         _uiState.update {
             it.copy(
@@ -400,6 +425,7 @@ class GroupInfoViewModel(
     }
 
     fun onEditGroupHandleChanged(rawHandle: String) {
+        if (!_uiState.value.canChangeGroup) return
         val cleaned = rawHandle.trim().removePrefix("@")
         val currentHandle = _uiState.value.handle.orEmpty()
         handleCheckJob?.cancel()
@@ -431,6 +457,7 @@ class GroupInfoViewModel(
     }
 
     fun saveGroupProfile() {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         val state = _uiState.value
         val name = state.editGroupName.trim()
@@ -466,6 +493,7 @@ class GroupInfoViewModel(
     }
 
     fun toggleJoinApprovalRequired(required: Boolean) {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         val oldSettings = _uiState.value.settings
         val newSettings = oldSettings.copy(joinApprovalRequired = required)
@@ -482,6 +510,7 @@ class GroupInfoViewModel(
     }
 
     fun toggleAllowMemberInvite(allowed: Boolean) {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         val oldSettings = _uiState.value.settings
         val newSettings = oldSettings.copy(allowMemberInvite = allowed)
@@ -498,6 +527,7 @@ class GroupInfoViewModel(
     }
 
     fun toggleMuteAll(muteAll: Boolean) {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         val oldSettings = _uiState.value.settings
         val newSettings = oldSettings.copy(muteAll = muteAll)
@@ -516,6 +546,7 @@ class GroupInfoViewModel(
     // ---------------- OWNER / ADMIN: Join Requests ----------------
 
     fun showJoinRequests() {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         _uiState.update { it.copy(showJoinRequestsSheet = true) }
         loadJoinRequests(conversationId)
@@ -529,6 +560,7 @@ class GroupInfoViewModel(
         requestId: Uuid,
         approve: Boolean,
     ) {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         if (_uiState.value.isHandlingJoinRequest) return
         _uiState.update { it.copy(isHandlingJoinRequest = true) }
@@ -549,6 +581,7 @@ class GroupInfoViewModel(
     // ---------------- Invite Friends ----------------
 
     fun showInviteFriends() {
+        if (!_uiState.value.canChangeGroup) return
         _uiState.update { it.copy(showInviteSheet = true, selectedInviteIds = emptySet()) }
         viewModelScope.launch { runCatching { contactRepository.syncFriends() } }
     }
@@ -571,6 +604,7 @@ class GroupInfoViewModel(
     }
 
     fun confirmInviteFriends() {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         val ids = _uiState.value.selectedInviteIds.toList()
         if (ids.isEmpty()) return
@@ -600,6 +634,7 @@ class GroupInfoViewModel(
     // ---------------- OWNER: Transfer Ownership ----------------
 
     fun showTransferOwner() {
+        if (!_uiState.value.canChangeGroup) return
         _uiState.update { it.copy(showTransferOwnerSheet = true, pendingTransferTarget = null) }
     }
 
@@ -608,6 +643,7 @@ class GroupInfoViewModel(
     }
 
     fun onTransferCandidateSelected(candidate: SenderUser) {
+        if (!_uiState.value.canChangeGroup) return
         _uiState.update { it.copy(pendingTransferTarget = candidate) }
     }
 
@@ -621,6 +657,7 @@ class GroupInfoViewModel(
     }
 
     fun transferOwnership(newOwnerId: Uuid) {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         _uiState.update { it.copy(showTransferOwnerSheet = false, pendingTransferTarget = null) }
         viewModelScope.launch {
@@ -638,6 +675,7 @@ class GroupInfoViewModel(
     // ---------------- Leave / Dissolve Group ----------------
 
     fun showLeaveConfirm() {
+        if (!_uiState.value.canChangeGroup) return
         _uiState.update { it.copy(showLeaveConfirmDialog = true) }
     }
 
@@ -646,6 +684,7 @@ class GroupInfoViewModel(
     }
 
     fun leaveGroup(onLeft: () -> Unit) {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         _uiState.update { it.copy(showLeaveConfirmDialog = false) }
         viewModelScope.launch {
@@ -660,6 +699,7 @@ class GroupInfoViewModel(
     }
 
     fun showDissolveConfirm() {
+        if (!_uiState.value.canChangeGroup) return
         _uiState.update { it.copy(showDissolveConfirmDialog = true) }
     }
 
@@ -668,6 +708,7 @@ class GroupInfoViewModel(
     }
 
     fun dissolveGroup(onDissolved: () -> Unit) {
+        if (!_uiState.value.canChangeGroup) return
         val conversationId = parsedId ?: return
         _uiState.update { it.copy(showDissolveConfirmDialog = false) }
         viewModelScope.launch {

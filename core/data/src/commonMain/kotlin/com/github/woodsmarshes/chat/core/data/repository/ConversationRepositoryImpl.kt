@@ -172,6 +172,7 @@ class ConversationRepositoryImpl(
                                             handle = groups[entity.conversation_id]?.handle,
                                             lastMessage = lastMessage,
                                             unreadCount = entity.conversation_unread_count.toInt(),
+                                            isArchived = entity.conversation_archived_at != null,
                                             isPinned = entity.participant_settings?.pinnedAt != null,
                                             createdAt = entity.conversation_created_at,
                                             memberAvatars = memberAvatars[entity.conversation_id] ?: emptyList(),
@@ -188,6 +189,7 @@ class ConversationRepositoryImpl(
                                             handle = null,
                                             lastMessage = lastMessage,
                                             unreadCount = entity.conversation_unread_count.toInt(),
+                                            isArchived = entity.conversation_archived_at != null,
                                             isPinned = entity.participant_settings?.pinnedAt != null,
                                             createdAt = entity.conversation_created_at,
                                         )
@@ -447,7 +449,7 @@ class ConversationRepositoryImpl(
                 if (!success) {
                     Err(ConversationError.OperationFailed).bind<Unit>()
                 }
-                conversationDao.softDeleteConversation(conversationId, Clock.System.now())
+                conversationDao.archiveConversation(conversationId, Clock.System.now())
             }
         }
 
@@ -722,6 +724,7 @@ class ConversationRepositoryImpl(
                         ConversationHeader(
                             conversationId = conversationId,
                             isGroup = true,
+                            isArchived = conversation.archived_at != null,
                             title = profile.name,
                             avatarUrl = profile.avatar_url,
                         )
@@ -737,6 +740,7 @@ class ConversationRepositoryImpl(
                         ConversationHeader(
                             conversationId = conversationId,
                             isGroup = false,
+                            isArchived = conversation.archived_at != null,
                             title = it.nickname ?: it.display_name ?: it.username,
                             avatarUrl = it.avatar,
                             peerUserId = it.user_id,

@@ -90,6 +90,8 @@ fun ConversationsScreen(
     val searchBarState = rememberFreshSearchBarState()
     val scope = rememberCoroutineScope()
     val strings = LocalStrings.current
+    var showingArchived by rememberSaveable { mutableStateOf(false) }
+    val visibleConversations = uiState.conversations.filter { it.isArchived == showingArchived }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val inMultiPane = isInListDetailScene()
 
@@ -175,7 +177,7 @@ fun ConversationsScreen(
         ListScreenScaffold(
             isLoading = uiState.isLoading,
             error = uiState.error,
-            isEmpty = uiState.conversations.isEmpty(),
+            isEmpty = uiState.conversations.isEmpty() && !showingArchived,
             emptyMessage = strings.noConversations,
             onRetry = viewModel::refresh,
             loadingContent = {
@@ -194,8 +196,15 @@ fun ConversationsScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    item {
+                        androidx.compose.material3.TextButton(onClick = { showingArchived = !showingArchived }) {
+                            androidx.compose.material3.Text(
+                                if (showingArchived) strings.activeConversations else strings.archivedConversations,
+                            )
+                        }
+                    }
                     items(
-                        items = uiState.conversations,
+                        items = visibleConversations,
                         key = { it.id },
                     ) { conv ->
                         ConversationItem(

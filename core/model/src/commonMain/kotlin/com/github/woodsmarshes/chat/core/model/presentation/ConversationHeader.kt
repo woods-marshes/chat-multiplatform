@@ -17,4 +17,5 @@ data class ConversationHeader(
     val title: String,
     val avatarUrl: String? = null,
     val peerUserId: Uuid? = null,
+    val isArchived: Boolean = false,
 )

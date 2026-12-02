@@ -422,6 +422,10 @@ internal class MessageSyncEngine(
                         )
                     }
 
+                    is ConversationEventResponse.ConversationArchived -> {
+                        conversationDao.archiveConversation(event.conversationId, event.timestamp)
+                    }
+
                     is ConversationEventResponse.ConversationDeleted -> {
                         applyConversationDeleted(
                             event.conversationId,

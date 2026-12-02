@@ -21,6 +21,8 @@ import com.github.woodsmarshes.chat.core.model.presentation.MessageState
 import com.github.woodsmarshes.chat.core.model.presentation.MessageUiModel
 import com.github.woodsmarshes.chat.core.model.presentation.SenderUser
 import com.github.woodsmarshes.chat.core.network.api.rest.FileApi
+import com.github.woodsmarshes.chat.core.network.api.rest.MediaTicketResult
+import com.github.woodsmarshes.chat.core.network.ktor.StaleRequestGenerationException
 import com.github.woodsmarshes.chat.core.ui.resources.getLocaleStrings
 import com.github.woodsmarshes.chat.feature.chat.model.ChatUiState
 import com.github.woodsmarshes.chat.feature.chat.model.MediaFileTyper
@@ -77,6 +79,7 @@ class ChatViewModel(
     // reading uiState (most importantly the message list).
     private val _chatHeader = MutableStateFlow<ConversationHeader?>(null)
     val chatHeader: StateFlow<ConversationHeader?> = _chatHeader.asStateFlow()
+    private val isArchived get() = _chatHeader.value?.isArchived == true
 
     private val _typingUsers = MutableStateFlow<List<SenderUser>>(emptyList())
     val typingUsers: StateFlow<List<SenderUser>> = _typingUsers.asStateFlow()
@@ -105,7 +108,7 @@ class ChatViewModel(
     /** Conversation picker data for the forward dialog. */
     val forwardTargets: Flow<List<ConversationUiModel>> =
         flow {
-            emitAll(conversationRepository.getConversationListFlow())
+            emitAll(conversationRepository.getConversationListFlow().map { items -> items.filterNot { it.isArchived } })
         }
 
     init {
@@ -123,7 +126,16 @@ class ChatViewModel(
             // Chat header: live title/avatar from Room (group profile or peer user).
             viewModelScope.launch {
                 conversationRepository.getConversationHeaderFlow(convId).collect { header ->
+                    if (isArchived && header?.isArchived != true) return@collect
+                    val newlyArchived = !isArchived && header?.isArchived == true
                     _chatHeader.value = header
+                    if (newlyArchived) {
+                        clearReplyTo()
+                        clearSelection()
+                        dismissForward()
+                        typingStopJob?.cancel()
+                        isTypingActive = false
+                    }
                 }
             }
 
@@ -186,6 +198,7 @@ class ChatViewModel(
      * failed bubbles must never advance the server read cursor.
      */
     fun onMessagesVisible(messages: List<MessageUiModel>) {
+        if (isArchived) return
         val conversationId = conversationUuid ?: return
         val readMessageId =
             messages
@@ -205,6 +218,7 @@ class ChatViewModel(
     }
 
     fun onInputChanged(value: TextFieldValue) {
+        if (isArchived) return
         val contentChanged = _input.value.text != value.text
         if (contentChanged) draftRevision++
         _input.value = value
@@ -247,7 +261,7 @@ class ChatViewModel(
      * draft behind it.
      */
     fun retryMessage(message: MessageUiModel) {
-        if (_uiState.value.isSending) return
+        if (isArchived || _uiState.value.isSending) return
 
         _uiState.update { it.copy(isSending = true) }
         viewModelScope.launch {
@@ -272,7 +286,7 @@ class ChatViewModel(
         fileName: String,
         bytes: ByteArray,
     ) {
-        if (_uiState.value.isSending) return
+        if (isArchived || _uiState.value.isSending) return
         val conversationId = conversationUuid ?: return
         if (fileName.isBlank() || bytes.isEmpty()) return
 
@@ -295,6 +309,10 @@ class ChatViewModel(
                     null
                 }
 
+            if (isArchived) {
+                _uiState.update { it.copy(isSending = false) }
+                return@launch
+            }
             if (uploaded == null) {
                 _uiState.update { it.copy(isSending = false, error = strings.sendFailed) }
                 return@launch
@@ -315,14 +333,26 @@ class ChatViewModel(
         }
     }
 
-    /**
-     * Downloads a private file attachment's bytes. Returns null on any failure;
-     * the caller decides how to surface it.
-     */
+    internal suspend fun loadPrivateMedia(
+        path: String,
+        generation: Long?,
+    ): MediaTicketResult {
+        val conversation = conversationUuid ?: return MediaTicketResult.Unavailable
+        return try {
+            fileApi.playbackTicket(path, conversation, generation)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: StaleRequestGenerationException) {
+            MediaTicketResult.Unavailable
+        } catch (_: Exception) {
+            MediaTicketResult.Failed
+        }
+    }
+
     suspend fun downloadFileContent(content: FileContent): ByteArray? {
         val path = content.url.takeIf { it.startsWith("/") } ?: return null
         return try {
-            fileApi.downloadFileContent(path)
+            fileApi.downloadFileContent(path, conversationUuid ?: return null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -337,7 +367,7 @@ class ChatViewModel(
     ) {
         // A double tap must not create a second message: the repository mints a fresh
         // request id per call, so the duplicate would be a real second bubble.
-        if (_uiState.value.isSending) return
+        if (isArchived || _uiState.value.isSending) return
         val conversationId = conversationUuid ?: return
 
         val submittedDraftRevision = draftRevision
@@ -373,6 +403,7 @@ class ChatViewModel(
     }
 
     fun setReplyTo(message: MessageUiModel) {
+        if (isArchived) return
         if (_uiState.value.replyToMessage?.id != message.id) replyRevision++
         _uiState.update { it.copy(replyToMessage = message) }
     }
@@ -402,6 +433,7 @@ class ChatViewModel(
     // ---------------- Multi-select ----------------
 
     fun enterSelection(message: MessageUiModel) {
+        if (isArchived) return
         _uiState.update {
             it.copy(
                 selectionMode = true,
@@ -411,6 +443,7 @@ class ChatViewModel(
     }
 
     fun toggleSelection(message: MessageUiModel) {
+        if (isArchived) return
         if (!_uiState.value.selectionMode) {
             enterSelection(message)
             return
@@ -442,7 +475,7 @@ class ChatViewModel(
     // ---------------- Forward ----------------
 
     fun startForward(messages: List<MessageUiModel>) {
-        if (messages.isEmpty()) return
+        if (isArchived || messages.isEmpty()) return
         _uiState.update { it.copy(forwardingMessages = messages) }
     }
 
@@ -458,7 +491,7 @@ class ChatViewModel(
      */
     fun forwardMessages(targetConversationId: Uuid) {
         val messages = _uiState.value.forwardingMessages
-        if (messages.isEmpty()) return
+        if (isArchived || messages.isEmpty()) return
         // A second tap on the target dialog would cancel the running job after it already
         // sent part of the batch and resend everything, duplicating the forwarded messages.
         if (_uiState.value.isForwarding) return
@@ -467,7 +500,8 @@ class ChatViewModel(
             viewModelScope.launch {
                 _uiState.update { it.copy(isForwarding = true) }
                 var failed = 0
-                messages.forEach { message ->
+                for (message in messages) {
+                    if (isArchived) break
                     messageRepository
                         .sendMessage(
                             conversationId = targetConversationId,
@@ -532,7 +566,7 @@ class ChatViewModel(
     }
 
     private fun stopTyping(conversationId: Uuid?) {
-        if (conversationId == null) return
+        if (conversationId == null || isArchived) return
         if (isTypingActive) {
             isTypingActive = false
             sendTyping(conversationId, false)

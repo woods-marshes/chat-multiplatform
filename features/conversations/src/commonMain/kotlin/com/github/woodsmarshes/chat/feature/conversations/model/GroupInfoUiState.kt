@@ -19,6 +19,8 @@ data class GroupInfoUiState(
     val members: List<SenderUser> = emptyList(),
     // Whether the signed-in user is a participant of this group.
     val isMember: Boolean = false,
+    val isArchived: Boolean = false,
+    val hasConversationHeader: Boolean = false,
     val myUserId: Uuid? = null,
     val myRole: ConversationRole? = null,
     val myParticipantSettings: ParticipantSettings = ParticipantSettings(),
@@ -70,4 +72,6 @@ data class GroupInfoUiState(
     // Confirm dialogs
     val showLeaveConfirmDialog: Boolean = false,
     val showDissolveConfirmDialog: Boolean = false,
-)
+) {
+    val canChangeGroup: Boolean get() = isMember && hasConversationHeader && !isArchived
+}
