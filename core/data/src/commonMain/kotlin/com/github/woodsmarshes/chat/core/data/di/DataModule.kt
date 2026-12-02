@@ -13,6 +13,8 @@ import com.github.woodsmarshes.chat.core.data.repository.ContactRepository
 import com.github.woodsmarshes.chat.core.data.repository.ContactRepositoryImpl
 import com.github.woodsmarshes.chat.core.data.repository.ConversationRepository
 import com.github.woodsmarshes.chat.core.data.repository.ConversationRepositoryImpl
+import com.github.woodsmarshes.chat.core.data.repository.DeviceSessionsRepository
+import com.github.woodsmarshes.chat.core.data.repository.DeviceSessionsRepositoryImpl
 import com.github.woodsmarshes.chat.core.data.repository.MessageRepository
 import com.github.woodsmarshes.chat.core.data.repository.OfflineFirstArticleRepositoryImpl
 import com.github.woodsmarshes.chat.core.data.repository.OfflineFirstMessageRepositoryImpl
@@ -41,6 +43,7 @@ import org.koin.dsl.module
 val dataModule =
     module {
         singleOf(::AuthRepositoryImpl) bind AuthRepository::class
+        single<DeviceSessionsRepository> { DeviceSessionsRepositoryImpl(get(), get()) }
         single { UnreadRefreshCoordinator(messageDao = get<MessageDao>()) }
         single {
             UserSyncApplier(

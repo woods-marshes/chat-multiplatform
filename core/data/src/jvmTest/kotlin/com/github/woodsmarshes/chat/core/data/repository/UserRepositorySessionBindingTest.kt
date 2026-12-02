@@ -142,6 +142,7 @@ class UserRepositorySessionBindingTest {
         authTokenDataSource.withCredentialLock {
             authTokenDataSource.commitSessionLocked(
                 requestEpoch = epoch,
+                serverBaseUrl = "http://127.0.0.1:9051",
                 user = user,
                 token = AuthToken(jwtToken = jwt, refreshToken = refresh, expiryTimestamp = null),
             )

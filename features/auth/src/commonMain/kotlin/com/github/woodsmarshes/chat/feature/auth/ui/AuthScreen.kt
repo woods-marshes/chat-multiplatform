@@ -31,8 +31,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
@@ -46,6 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -66,6 +68,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
+import com.github.woodsmarshes.chat.core.contract.dto.auth.OidcProviderInfo
+import com.github.woodsmarshes.chat.core.network.api.rest.isOidcCompletionCode
+import com.github.woodsmarshes.chat.core.ui.components.AppDropdownMenu
+import com.github.woodsmarshes.chat.core.ui.components.AppDropdownMenuItem
 import com.github.woodsmarshes.chat.core.ui.components.AppTabRow
 import com.github.woodsmarshes.chat.core.ui.components.AppTextField
 import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
@@ -88,6 +94,37 @@ fun AuthScreen(
     windowSizeClass: WindowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val providers by viewModel.oidcProviders.collectAsStateWithLifecycle()
+    val browser by viewModel.oidcBrowser.collectAsStateWithLifecycle()
+    val pending by viewModel.oidcPending.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
+    LaunchedEffect(uiState.serverAddress, uiState.serverUseTls) {
+        kotlinx.coroutines.delay(350)
+        viewModel.loadOidcProviders()
+    }
+    val oidcContent: @Composable () -> Unit = {
+        browser?.let { url ->
+            // Open from a user gesture so the browser does not block a new tab.
+            TextButton(
+                onClick = {
+                    try {
+                        uriHandler.openUri(url)
+                    } catch (_: Exception) {
+                        viewModel.onOidcBrowserOpenFailed()
+                    }
+                },
+                enabled = uiState.screenState != AuthScreenState.Loading,
+            ) { Text(LocalStrings.current.oidcOpenBrowser) }
+        }
+        OidcControls(
+            providers,
+            pending,
+            uiState.screenState == AuthScreenState.Loading,
+            viewModel::startOidc,
+            viewModel::redeemOidc,
+            viewModel::cancelOidc,
+        )
+    }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.screenState) {
@@ -97,7 +134,7 @@ fun AuthScreen(
             // out for the authenticated content.
             is AuthScreenState.Error -> {
                 snackbarHostState.showSnackbar(state.message)
-                viewModel.resetScreenState()
+                viewModel.dismissError(state)
             }
 
             else -> {}
@@ -114,7 +151,9 @@ fun AuthScreen(
             onPasswordChange = viewModel::updatePassword,
             onConfirmPasswordChange = viewModel::updateConfirmPassword,
             onServerAddressChange = viewModel::updateServerAddress,
+            onServerProtocolChange = viewModel::updateServerProtocol,
             onSubmit = viewModel::submit,
+            oidcContent = oidcContent,
             snackbarHostState = snackbarHostState,
             sharedTransitionScope = this,
         )
@@ -132,7 +171,9 @@ private fun AuthScreenContent(
     onPasswordChange: (String) -> Unit,
     onConfirmPasswordChange: (String) -> Unit,
     onServerAddressChange: (String) -> Unit,
+    onServerProtocolChange: (Boolean) -> Unit,
     onSubmit: () -> Unit,
+    oidcContent: @Composable () -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     sharedTransitionScope: SharedTransitionScope,
 ) {
@@ -232,7 +273,9 @@ private fun AuthScreenContent(
                                         onPasswordChange = onPasswordChange,
                                         onConfirmPasswordChange = onConfirmPasswordChange,
                                         onServerAddressChange = onServerAddressChange,
+                                        onServerProtocolChange = onServerProtocolChange,
                                         onSubmit = onSubmit,
+                                        oidcContent = oidcContent,
                                     )
                                 }
                             }
@@ -287,7 +330,9 @@ private fun AuthScreenContent(
                                     onPasswordChange = onPasswordChange,
                                     onConfirmPasswordChange = onConfirmPasswordChange,
                                     onServerAddressChange = onServerAddressChange,
+                                    onServerProtocolChange = onServerProtocolChange,
                                     onSubmit = onSubmit,
+                                    oidcContent = oidcContent,
                                 )
                             }
                         }
@@ -341,7 +386,9 @@ private fun AuthFormContent(
     onPasswordChange: (String) -> Unit,
     onConfirmPasswordChange: (String) -> Unit,
     onServerAddressChange: (String) -> Unit,
+    onServerProtocolChange: (Boolean) -> Unit,
     onSubmit: () -> Unit,
+    oidcContent: @Composable () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     val onSubmitWithClearFocus: () -> Unit = {
@@ -368,27 +415,49 @@ private fun AuthFormContent(
             withContour = true,
         )
 
-        AppTextField(
-            value = uiState.serverAddress,
-            onValueChange = onServerAddressChange,
-            label = strings.serverAddressLabel,
-            modifier = Modifier.fillMaxWidth(),
-            isError = uiState.serverError != null,
-            errorText = uiState.serverError?.localizedMessage(),
-            leadingIcon = { Icon(Icons.Default.Dns, null) },
-            singleLine = true,
-            keyboardOptions =
-                KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Next,
-                ),
-            keyboardActions =
-                KeyboardActions(
-                    onNext = {
-                        focusManager.moveFocus(FocusDirection.Down)
-                    },
-                ),
-        )
+        val isLoading = uiState.screenState is AuthScreenState.Loading
+        var protocolMenuExpanded by remember { mutableStateOf(false) }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box {
+                TextButton(
+                    onClick = { protocolMenuExpanded = true },
+                    enabled = !isLoading,
+                ) {
+                    Text(if (uiState.serverUseTls) "HTTPS" else "HTTP")
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = strings.serverProtocolLabel)
+                }
+                AppDropdownMenu(expanded = protocolMenuExpanded, onDismissRequest = { protocolMenuExpanded = false }) {
+                    AppDropdownMenuItem(text = "HTTPS", onClick = {
+                        onServerProtocolChange(true)
+                        protocolMenuExpanded = false
+                    })
+                    AppDropdownMenuItem(text = "HTTP", onClick = {
+                        onServerProtocolChange(false)
+                        protocolMenuExpanded = false
+                    })
+                }
+            }
+            AppTextField(
+                value = uiState.serverAddress,
+                onValueChange = onServerAddressChange,
+                label = strings.serverAddressLabel,
+                modifier = Modifier.weight(1f),
+                enabled = !isLoading,
+                isError = uiState.serverError != null,
+                errorText = uiState.serverError?.localizedMessage(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+            )
+        }
+        if (uiState.serverAddress.isBlank()) {
+            Text(text = strings.serverAddressPlaceholder, style = MaterialTheme.typography.bodySmall)
+        } else if (!uiState.serverUseTls) {
+            Text(text = strings.serverHttpWarning, style = MaterialTheme.typography.bodySmall)
+        }
 
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -584,6 +653,8 @@ private fun AuthFormContent(
             }
         }
 
+        if (uiState.mode == AuthMode.Login) oidcContent()
+
         ChatAppButton(
             onClick = {
                 if (uiState.screenState !is AuthScreenState.Loading) {
@@ -613,5 +684,27 @@ private fun com.github.woodsmarshes.chat.feature.auth.model.AuthValidationError.
         com.github.woodsmarshes.chat.feature.auth.model.AuthValidationError.ConfirmEmpty -> strings.authConfirmEmpty
         com.github.woodsmarshes.chat.feature.auth.model.AuthValidationError.PasswordMismatch -> strings.authPasswordMismatch
         com.github.woodsmarshes.chat.feature.auth.model.AuthValidationError.ServerInvalid -> strings.serverAddressInvalid
+    }
+}
+
+@Composable
+private fun OidcControls(
+    providers: List<OidcProviderInfo>,
+    pending: Boolean,
+    busy: Boolean,
+    onStart: (String) -> Unit,
+    onRedeem: (String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    val strings = LocalStrings.current
+    var code by remember(pending) { mutableStateOf("") }
+    if (pending) {
+        AppTextField(value = code, onValueChange = { code = it.take(64) }, label = strings.oidcCompletionCode, enabled = !busy)
+        TextButton(onClick = { onRedeem(code) }, enabled = !busy && isOidcCompletionCode(code.trim())) { Text(strings.oidcComplete) }
+        TextButton(onClick = onCancel) { Text(strings.cancel) }
+    } else {
+        providers.forEach { provider ->
+            TextButton(onClick = { onStart(provider.id) }, enabled = !busy) { Text("${strings.oidcContinueWith} ${provider.label}") }
+        }
     }
 }

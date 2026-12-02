@@ -1,17 +1,12 @@
 package com.github.woodsmarshes.chat.core.network.ktor
 
-import com.github.woodsmarshes.chat.core.contract.api.V1
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthResponse
 import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
+import com.github.woodsmarshes.chat.core.datastore.AuthTokenSnapshot
 import com.github.woodsmarshes.chat.core.model.AuthToken
+import com.github.woodsmarshes.chat.core.network.api.rest.AuthApi
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
-import io.ktor.client.plugins.auth.AuthCircuitBreaker
-import io.ktor.client.plugins.resources.post
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -118,31 +113,27 @@ class TokenRefresher(
     private var inFlight: InFlightRefresh? = null
 
     /**
-     * Test seam for the refresh HTTP call; production uses the default Ktor
-     * `/v1/auth/refresh` request with [AuthCircuitBreaker].
-     */
-    internal var executeRefreshRequest: suspend (client: HttpClient, refreshToken: String) -> AuthResponse =
-        { client, refreshToken ->
-            client
-                .post(V1.Auth.Refresh()) {
-                    // Circuit-break the bearer plugin: without this the refresh
-                    // call would carry (and 401-retry on) the same dead token.
-                    attributes.put(AuthCircuitBreaker, Unit)
-                    header(HttpHeaders.Authorization, "Bearer $refreshToken")
-                }.body()
-        }
-
-    /**
      * The stored access token if still fresh, otherwise a freshly refreshed
      * one. Returns null when the refresh was rejected with 401 (credentials
      * dead — the stored session has been cleared if still current) or when the
      * session generation was superseded while refreshing.
      */
-    suspend fun currentOrRefreshed(client: HttpClient): String? =
-        currentOrRefreshedWith { refreshToken -> executeRefreshRequest(client, refreshToken) }
+    internal suspend fun currentOrRefreshed(
+        client: HttpClient,
+        snapshot: AuthTokenSnapshot,
+        endpoint: NetworkConfig,
+    ): String? {
+        val authApi = AuthApi(client)
+        return currentOrRefreshedWith(snapshot) { authApi.refreshToken(it, endpoint) }
+    }
 
-    suspend fun currentOrRefreshedWith(refreshRequest: suspend (refreshToken: String) -> AuthResponse): String? {
-        val snapshot = tokens.currentSnapshot()
+    suspend fun currentOrRefreshedWith(refreshRequest: suspend (refreshToken: String) -> AuthResponse): String? =
+        currentOrRefreshedWith(tokens.currentSnapshot(), refreshRequest)
+
+    private suspend fun currentOrRefreshedWith(
+        snapshot: AuthTokenSnapshot,
+        refreshRequest: suspend (refreshToken: String) -> AuthResponse,
+    ): String? {
         val jwt = snapshot.jwtToken ?: return null
         val expiry = snapshot.expiryTimestamp
         val now = Clock.System.now().toEpochMilliseconds()
@@ -182,16 +173,17 @@ class TokenRefresher(
      * an earlier refresh in the same session has already rotated the token and
      * the rotated token pair is returned without issuing a duplicate refresh.
      */
-    suspend fun refreshAfter401(
+    internal suspend fun refreshAfter401(
         client: HttpClient,
-        requestGeneration: Long? = null,
-        requestAccessToken: String? = null,
+        endpoint: NetworkConfig,
+        requestGeneration: Long,
+        requestAccessToken: String?,
     ): BearerTokensResult? =
         refreshAfter401With(
             requestGeneration = requestGeneration,
             requestAccessToken = requestAccessToken,
         ) { refreshToken ->
-            executeRefreshRequest(client, refreshToken)
+            AuthApi(client).refreshToken(refreshToken, endpoint)
         }
 
     suspend fun refreshAfter401With(

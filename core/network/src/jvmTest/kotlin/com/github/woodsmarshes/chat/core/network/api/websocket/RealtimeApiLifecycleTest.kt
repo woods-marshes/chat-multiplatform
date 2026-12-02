@@ -3,14 +3,13 @@ package com.github.woodsmarshes.chat.core.network.api.websocket
 import com.github.woodsmarshes.chat.core.contract.dto.events.MessageEventResponse
 import com.github.woodsmarshes.chat.core.contract.dto.events.RealtimeEvent
 import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
+import com.github.woodsmarshes.chat.core.datastore.AuthTokenSnapshot
 import com.github.woodsmarshes.chat.core.model.ConnectionState
 import com.github.woodsmarshes.chat.core.model.Message
 import com.github.woodsmarshes.chat.core.model.MessageCategory
 import com.github.woodsmarshes.chat.core.model.SimpleUser
 import com.github.woodsmarshes.chat.core.model.TextContent
 import com.github.woodsmarshes.chat.core.model.UserRole
-import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
-import com.github.woodsmarshes.chat.core.network.ktor.ServerEndpointProvider
 import com.github.woodsmarshes.chat.core.network.ktor.TokenRefresher
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
@@ -132,23 +131,19 @@ class RealtimeApiLifecycleTest {
     private fun TestScope.newApi(): Harness {
         val client = mockk<HttpClient>()
         val authTokenDataSource = mockk<AuthTokenDataSource>(relaxed = true)
+        coEvery { authTokenDataSource.currentSnapshot() } returns AuthTokenSnapshot(1, "http://127.0.0.1:9051", "token", null, null)
         val tokenRefresher = mockk<TokenRefresher>()
-        coEvery { tokenRefresher.currentOrRefreshed(any()) } returns "token"
+        coEvery { tokenRefresher.currentOrRefreshed(any(), any(), any()) } returns "token"
         val ownerScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         val api =
             RealtimeApi(
                 client = client,
-                serverEndpointProvider =
-                    ServerEndpointProvider(
-                        seed = NetworkConfig(host = "127.0.0.1"),
-                        serverConfigDataSource = mockk(relaxed = true),
-                    ),
                 authTokenDataSource = authTokenDataSource,
                 tokenRefresher = tokenRefresher,
                 scope = ownerScope,
             )
         val harness = Harness(api, tokenRefresher, ownerScope)
-        api.openSession = { token -> harness.opener?.invoke(token) ?: FakeConnection().also { harness.register(it) }.session }
+        api.openSession = { _, token -> harness.opener?.invoke(token) ?: FakeConnection().also { harness.register(it) }.session }
         api.readEvent = { session -> harness.bySession(session)?.next() ?: awaitCancellation() }
         api.closeSocket = { session -> harness.bySession(session)?.doClose() ?: Unit }
         api.cancelSocket = { session -> harness.bySession(session)?.doForceCancel() ?: Unit }
@@ -165,7 +160,7 @@ class RealtimeApiLifecycleTest {
             testScheduler.advanceUntilIdle()
 
             assertEquals(1, harness.connections.size, "same-generation connects must not spawn a second producer")
-            coVerify(exactly = 1) { harness.tokenRefresher.currentOrRefreshed(any()) }
+            coVerify(exactly = 1) { harness.tokenRefresher.currentOrRefreshed(any(), any(), any()) }
             assertEquals(ConnectionState.Connected, harness.api.connectionState.value)
 
             harness.api.disconnect()

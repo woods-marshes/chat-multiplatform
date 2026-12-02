@@ -9,7 +9,7 @@ actual fun httpEngine(): io.ktor.client.engine.HttpClientEngineFactory<*> =
     OkHttp.config {
         duplexStreamingEnabled = true
         config {
-            followRedirects(true)
+            followRedirects(false)
             protocols(listOf(Protocol.HTTP_3, Protocol.QUIC, Protocol.HTTP_2, Protocol.HTTP_1_1))
         }
     }

@@ -3,8 +3,10 @@ package com.github.woodsmarshes.chat.core.network.api.websocket
 import com.github.woodsmarshes.chat.core.contract.dto.events.RealtimeEvent
 import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
 import com.github.woodsmarshes.chat.core.model.ConnectionState
-import com.github.woodsmarshes.chat.core.network.ktor.ServerEndpointProvider
+import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.chat.core.network.ktor.TokenRefresher
+import com.github.woodsmarshes.chat.core.network.ktor.bindEndpoint
+import com.github.woodsmarshes.chat.core.network.ktor.parseServerAddress
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
@@ -63,7 +65,6 @@ import kotlin.time.TimeSource
  */
 class RealtimeApi(
     private val client: HttpClient,
-    private val serverEndpointProvider: ServerEndpointProvider,
     private val authTokenDataSource: AuthTokenDataSource,
     private val tokenRefresher: TokenRefresher,
     private val scope: CoroutineScope,
@@ -98,9 +99,10 @@ class RealtimeApi(
 
     // Test seams: replaceable transport steps so lifecycle tests need no ktor
     // static mocks. Not part of the public contract; production uses defaults.
-    internal var openSession: suspend (token: String) -> DefaultClientWebSocketSession =
-        { token ->
-            client.webSocketSession(serverEndpointProvider.current.wsUrl) {
+    internal var openSession: suspend (endpoint: NetworkConfig, token: String) -> DefaultClientWebSocketSession =
+        { endpoint, token ->
+            client.webSocketSession(endpoint.wsUrl) {
+                bindEndpoint(endpoint, websocket = true)
                 url {
                     // 用 URL query param 而非 Header，因为浏览器 WebSocket API
                     // 不支持在握手阶段设置自定义 Header。WSS 下 query string 是 TLS 加密的。
@@ -273,13 +275,15 @@ class RealtimeApi(
                 // Circuit breaker: with dead credentials (refresh rejected
                 // with 401) the stored session is cleared and the loop
                 // stops — the logged-out state takes over from here.
-                val token = tokenRefresher.currentOrRefreshed(client)
-                if (token == null) {
+                val snapshot = authTokenDataSource.currentSnapshot()
+                val endpoint = snapshot.serverBaseUrl?.let { parseServerAddress(it).getOrNull() }
+                val token = endpoint?.let { tokenRefresher.currentOrRefreshed(client, snapshot, it) }
+                if (endpoint == null || token == null || authTokenDataSource.currentSnapshot().generation != snapshot.generation) {
                     updateState(gen, ConnectionState.Disconnected("Session expired"))
                     return
                 }
 
-                val socket = openSession(token)
+                val socket = openSession(endpoint, token)
                 try {
                     if (!tryPublishSocket(gen, socket)) {
                         // The handshake completed after its generation was

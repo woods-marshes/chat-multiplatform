@@ -17,6 +17,7 @@ data class AuthToken(
 data class AuthSessionSnapshot(
     val generation: Long = 0L,
     val user: User? = null,
+    val serverBaseUrl: String? = null,
     val jwtToken: String? = null,
     val refreshToken: String? = null,
     val expiryTimestamp: Long? = null,

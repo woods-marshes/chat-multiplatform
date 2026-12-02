@@ -41,6 +41,7 @@ data class AuthUiState(
     val password: String = "",
     val confirmPassword: String = "",
     val serverAddress: String = "",
+    val serverUseTls: Boolean = true,
     val nameError: AuthValidationError? = null,
     val emailError: AuthValidationError? = null,
     val passwordError: AuthValidationError? = null,
@@ -68,7 +69,7 @@ data class AuthUiState(
                         password.isNotBlank() && confirmPassword.isNotBlank()
                 }
             }
-        return !hasErrors && fieldsFilled && serverAddress.isNotBlank()
+        return !hasErrors && fieldsFilled
     }
 
     companion object {

@@ -3,22 +3,25 @@ package com.github.woodsmarshes.chat.feature.auth.ui
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.woodsmarshes.chat.core.contract.dto.auth.OidcProviderInfo
 import com.github.woodsmarshes.chat.core.data.repository.AuthRepository
-import com.github.woodsmarshes.chat.core.datastore.ServerConfigStore
 import com.github.woodsmarshes.chat.core.model.User
 import com.github.woodsmarshes.chat.core.model.error.AuthError
+import com.github.woodsmarshes.chat.core.network.api.rest.OidcHandoff
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.chat.core.network.ktor.ServerEndpointProvider
 import com.github.woodsmarshes.chat.feature.auth.model.AuthMode
 import com.github.woodsmarshes.chat.feature.auth.model.AuthScreenState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
@@ -110,41 +113,39 @@ class AuthViewModelTest {
         }
 
     @Test
-    fun failedLoginRevertsTheServerSelectionAndNeverPersistsIt() =
+    fun failedLoginUsesTheSelectedEndpointWithoutChangingTheCurrentServer() =
         runTest {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            val store = RecordingServerConfigStore()
-            val provider = ServerEndpointProvider(NetworkConfig.forDevelopment(), store)
+            val provider = testEndpointProvider()
             val repository = FakeAuthRepository().apply { loginResult = Err(AuthError.InvalidCredentials) }
             val vm = AuthViewModel(repository, provider)
 
-            vm.updateServerAddress("https://other.example.com")
+            vm.updateServerAddress("other.example.com:8443")
             vm.updateEmail("user@example.com")
             vm.updatePassword("secret1")
             vm.submit()
             advanceUntilIdle()
 
+            assertEquals(listOf(NetworkConfig("other.example.com", 8443, useTls = true)), repository.endpoints)
             assertEquals(NetworkConfig.forDevelopment(), provider.current)
-            assertEquals(emptyList(), store.writes)
             assertIs<AuthScreenState.Error>(vm.uiState.value.screenState)
         }
 
     @Test
-    fun successfulLoginPersistsTheServerSelection() =
+    fun explicitlySelectingHttpDoesNotChangeTheHostOrPort() =
         runTest {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            val store = RecordingServerConfigStore()
-            val provider = ServerEndpointProvider(NetworkConfig.forDevelopment(), store)
-            val vm = AuthViewModel(FakeAuthRepository(), provider)
+            val repository = FakeAuthRepository()
+            val vm = AuthViewModel(repository, testEndpointProvider())
 
-            vm.updateServerAddress("https://other.example.com")
+            vm.updateServerAddress("[::1]:9051")
+            vm.updateServerProtocol(false)
             vm.updateEmail("user@example.com")
             vm.updatePassword("secret1")
             vm.submit()
             advanceUntilIdle()
 
-            assertEquals(listOf("https://other.example.com:443"), store.writes)
-            assertEquals("other.example.com", provider.current.host)
+            assertEquals(listOf(NetworkConfig("::1", 9051, useTls = false)), repository.endpoints)
             assertIs<AuthScreenState.Success>(vm.uiState.value.screenState)
         }
 
@@ -164,26 +165,38 @@ class AuthViewModelTest {
         assertTrue(stateText.contains("<redacted>"))
     }
 
-    private fun testEndpointProvider() =
-        ServerEndpointProvider(
-            seed = NetworkConfig.forDevelopment(),
-            serverConfigDataSource =
-                object : ServerConfigStore {
-                    override suspend fun currentServerBaseUrl(): String? = null
+    @Test
+    fun switchingServersCancelsTheOldOidcStartWithoutLeavingTheFormBusy() =
+        runTest {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val repository = FakeAuthRepository()
+            val vm = AuthViewModel(repository, testEndpointProvider())
+            vm.updateServerAddress("first.example.test")
+            vm.loadOidcProviders()
+            runCurrent()
+            vm.startOidc("test")
+            vm.startOidc("test")
+            runCurrent()
+            assertEquals(1, repository.oidcStarts.size)
+            assertEquals(AuthScreenState.Loading, vm.uiState.value.screenState)
 
-                    override suspend fun setServerBaseUrl(url: String) = Unit
-                },
-        )
-
-    private class RecordingServerConfigStore : ServerConfigStore {
-        val writes = mutableListOf<String>()
-
-        override suspend fun currentServerBaseUrl(): String? = null
-
-        override suspend fun setServerBaseUrl(url: String) {
-            writes += url
+            vm.updateServerAddress("second.example.test")
+            vm.redeemOidc("a".repeat(43))
+            vm.loadOidcProviders()
+            runCurrent()
+            assertTrue(repository.oidcStartCancelled)
+            assertEquals(AuthScreenState.Idle, vm.uiState.value.screenState)
+            assertNull(vm.oidcBrowser.value)
+            assertFalse(vm.oidcPending.value)
+            assertEquals(emptyList(), repository.oidcRedeems)
+            vm.startOidc("test")
+            runCurrent()
+            assertEquals(listOf("first.example.test", "second.example.test"), repository.oidcStarts.map { it.host })
+            vm.cancelOidc()
+            runCurrent()
         }
-    }
+
+    private fun testEndpointProvider() = ServerEndpointProvider(NetworkConfig.forDevelopment()) { null }
 
     private class FakeAuthRepository : AuthRepository {
         val user =
@@ -199,6 +212,7 @@ class AuthViewModelTest {
                 deletedAt = null,
             )
 
+        val endpoints = mutableListOf<NetworkConfig>()
         val loginCalls = mutableListOf<Pair<String, String>>()
 
         var loginResult: Result<User, AuthError> = Ok(user)
@@ -210,7 +224,9 @@ class AuthViewModelTest {
         override suspend fun login(
             email: String,
             password: String,
+            endpoint: NetworkConfig,
         ): Result<User, AuthError> {
+            endpoints += endpoint
             loginCalls += email to password
             return loginResult
         }
@@ -219,7 +235,34 @@ class AuthViewModelTest {
             username: String,
             email: String,
             password: String,
+            endpoint: NetworkConfig,
         ): Result<User, AuthError> = Ok(user)
+
+        val oidcStarts = mutableListOf<NetworkConfig>()
+        val oidcRedeems = mutableListOf<OidcHandoff>()
+        var oidcStartCancelled = false
+
+        override suspend fun oidcProviders(endpoint: NetworkConfig) = listOf(OidcProviderInfo("test", "Test"))
+
+        override suspend fun startOidc(
+            endpoint: NetworkConfig,
+            providerId: String,
+        ): OidcHandoff {
+            oidcStarts += endpoint
+            try {
+                awaitCancellation()
+            } finally {
+                oidcStartCancelled = true
+            }
+        }
+
+        override suspend fun redeemOidc(
+            handoff: OidcHandoff,
+            completion: String,
+        ): Result<User, AuthError> {
+            oidcRedeems += handoff
+            return Ok(user)
+        }
 
         override suspend fun logout() = Unit
 

@@ -12,11 +12,17 @@ import com.github.woodsmarshes.chat.core.model.AuthToken
 import com.github.woodsmarshes.chat.core.model.User
 import com.github.woodsmarshes.chat.core.model.error.AuthError
 import com.github.woodsmarshes.chat.core.network.api.rest.AuthApi
+import com.github.woodsmarshes.chat.core.network.api.rest.OidcHandoff
+import com.github.woodsmarshes.chat.core.network.api.rest.OidcRedeemException
+import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.chat.core.network.ktor.bindApi
 import com.github.woodsmarshes.chat.core.network.ktor.jwtExpiryEpochMs
+import com.github.woodsmarshes.chat.core.network.ktor.parseServerAddress
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -48,28 +54,56 @@ class AuthRepositoryImpl(
     override suspend fun login(
         email: String,
         password: String,
-    ): Result<User, AuthError> =
-        coroutineBinding {
-            val requestEpoch = authTokenDataSource.beginAuthRequest()
-            val resp =
-                bindApi(AuthError::Unknown) {
-                    authApi.login(email, password)
-                }
-            commitAuthResponse(requestEpoch, resp).bind()
-        }
+        endpoint: NetworkConfig,
+    ): Result<User, AuthError> = authenticate(endpoint) { authApi.login(email, password, endpoint) }
 
     override suspend fun register(
         username: String,
         email: String,
         password: String,
+        endpoint: NetworkConfig,
+    ): Result<User, AuthError> = authenticate(endpoint) { authApi.register(username, email, password, endpoint) }
+
+    override suspend fun oidcProviders(endpoint: NetworkConfig) = authApi.oidcProviders(endpoint)
+
+    override suspend fun startOidc(
+        endpoint: NetworkConfig,
+        providerId: String,
+    ) = authApi.startOidc(endpoint, providerId)
+
+    override suspend fun redeemOidc(
+        handoff: OidcHandoff,
+        completion: String,
     ): Result<User, AuthError> =
-        coroutineBinding {
+        try {
             val requestEpoch = authTokenDataSource.beginAuthRequest()
-            val resp =
-                bindApi(AuthError::Unknown) {
-                    authApi.register(username, email, password)
-                }
-            commitAuthResponse(requestEpoch, resp).bind()
+            val response = authApi.redeemOidc(handoff, completion)
+            currentCoroutineContext().ensureActive()
+            commitAuthResponse(requestEpoch, response, handoff.endpoint)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: OidcRedeemException) {
+            Err(if (e.expired) AuthError.OidcExpired else AuthError.OidcRejected)
+        } catch (_: Exception) {
+            Err(AuthError.Unknown())
+        }
+
+    private suspend fun authenticate(
+        endpoint: NetworkConfig,
+        request: suspend () -> AuthResponse,
+    ): Result<User, AuthError> =
+        try {
+            coroutineBinding {
+                val requestEpoch = authTokenDataSource.beginAuthRequest()
+                val response = bindApi(AuthError::Unknown) { request() }
+                currentCoroutineContext().ensureActive()
+                commitAuthResponse(requestEpoch, response, endpoint).bind()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn { "[Auth] failed to persist the local session: ${e::class.simpleName}" }
+            Err(AuthError.Unknown())
         }
 
     /**
@@ -83,17 +117,21 @@ class AuthRepositoryImpl(
     private suspend fun commitAuthResponse(
         requestEpoch: Long,
         resp: AuthResponse,
+        endpoint: NetworkConfig,
     ): Result<User, AuthError> {
         val committed =
             authTokenDataSource.withCredentialLock {
+                currentCoroutineContext().ensureActive()
                 if (!authTokenDataSource.isAuthRequestValidLocked(requestEpoch)) {
                     return@withCredentialLock false
                 }
+                currentCoroutineContext().ensureActive()
                 withContext(NonCancellable) {
                     val committedGen =
                         authTokenDataSource.commitSessionLocked(
                             requestEpoch = requestEpoch,
                             user = resp.user,
+                            serverBaseUrl = endpoint.baseUrl,
                             token =
                                 AuthToken(
                                     jwtToken = resp.accessToken,
@@ -111,7 +149,7 @@ class AuthRepositoryImpl(
         if (!committed) {
             val staleRefresh = resp.refreshToken
             if (!staleRefresh.isNullOrEmpty()) {
-                runCatching { authApi.logout(staleRefresh) }
+                runCatching { authApi.logout(staleRefresh, endpoint) }
                     .onFailure { log.warn(it) { "[Auth] failed to revoke superseded auth session" } }
             }
             return Err(AuthError.Unknown("Authentication request was superseded or cancelled by logout"))
@@ -128,21 +166,24 @@ class AuthRepositoryImpl(
      * flight is never overwritten or cleared.
      */
     override suspend fun logout() {
-        val capturedRefresh =
+        val captured =
             withContext(NonCancellable) {
                 authTokenDataSource.withCredentialLock {
                     authTokenDataSource.invalidateAndClearLocked()
                 }
             }
-        if (!capturedRefresh.isNullOrEmpty()) {
-            runCatching { authApi.logout(capturedRefresh) }
+        val endpoint = captured.serverBaseUrl?.let { parseServerAddress(it).getOrNull() }
+        val refresh = captured.refreshToken
+        if (endpoint != null && !refresh.isNullOrEmpty()) {
+            runCatching { authApi.logout(refresh, endpoint) }
                 .onFailure { log.warn(it) { "[Auth] server-side session revocation failed" } }
         }
     }
 
     override suspend fun tryAutoLogin(): Result<User, AuthError> {
         val snapshot = authTokenDataSource.currentSnapshot()
-        if (snapshot.jwtToken.isNullOrEmpty()) {
+        val endpoint = snapshot.serverBaseUrl?.let { parseServerAddress(it).getOrNull() }
+        if (endpoint == null || snapshot.jwtToken.isNullOrEmpty()) {
             return Err(AuthError.InvalidCredentials)
         }
         val cachedUser = userSettingDataSource.user.first()
@@ -153,7 +194,8 @@ class AuthRepositoryImpl(
         // the captured credential generation is still current. Database
         // opening and user initialization are handled by SessionManager.
         return try {
-            val resp = authApi.refreshToken()
+            val refresh = snapshot.refreshToken ?: return Err(AuthError.InvalidCredentials)
+            val resp = authApi.refreshToken(refresh, endpoint)
             val updated =
                 authTokenDataSource.commitRefreshedSessionIfCurrent(
                     expectedGeneration = snapshot.generation,

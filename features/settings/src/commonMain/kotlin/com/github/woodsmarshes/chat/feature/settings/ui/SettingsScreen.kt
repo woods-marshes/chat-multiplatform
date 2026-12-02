@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.HorizontalDivider
@@ -122,6 +123,14 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             val categoryItems = @Composable {
+                SettingsCategoryItem(
+                    icon = Icons.Default.Lock,
+                    title = strings.settingsCategoryAccountSecurity,
+                    subtitle = strings.deviceSessionsTitle,
+                    selected = activeCategory == SettingsCategory.ACCOUNT_SECURITY,
+                    showChevron = !inMultiPane,
+                    onClick = { onCategoryClick(SettingsCategory.ACCOUNT_SECURITY) },
+                )
                 SettingsCategoryItem(
                     icon = Icons.Default.Palette,
                     title = strings.settingsCategoryAppearance,

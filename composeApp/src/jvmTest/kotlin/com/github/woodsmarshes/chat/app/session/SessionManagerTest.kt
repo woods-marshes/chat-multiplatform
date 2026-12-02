@@ -144,8 +144,6 @@ class SessionManagerTest {
             serverConfigDataSource =
                 object : ServerConfigStore {
                     override suspend fun currentServerBaseUrl(): String? = null
-
-                    override suspend fun setServerBaseUrl(url: String) = Unit
                 },
         )
 
@@ -210,8 +208,7 @@ class SessionManagerTest {
                 runCurrent()
                 assertTrue(!dbStub.isOpen, "logout must close the old server's database")
 
-                provider.stage("https://other.example.com")
-                provider.commitStaged()
+                provider.applyCommitted(NetworkConfig("other.example.com", 443, useTls = true))
                 loggedInFlow.value = true
                 runCurrent()
 
@@ -317,7 +314,7 @@ class SessionManagerTest {
                 }
             db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0, archived_at = null),
             )
 
             val dispatcher = StandardTestDispatcher(testScheduler)
@@ -454,7 +451,7 @@ class SessionManagerTest {
                 }
             db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0, archived_at = null),
             )
 
             val dispatcher = StandardTestDispatcher(testScheduler)
@@ -991,7 +988,7 @@ class SessionManagerTest {
                 }
             db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0, archived_at = null),
             )
 
             val dispatcher = StandardTestDispatcher(testScheduler)
@@ -1133,7 +1130,7 @@ class SessionManagerTest {
                 }
             db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0),
+                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0, archived_at = null),
             )
 
             val dispatcher = StandardTestDispatcher(testScheduler)
@@ -1702,13 +1699,13 @@ class SessionManagerTest {
             }
 
             val authApi = mockk<AuthApi>(relaxed = true)
-            coEvery { authApi.login("alice@example.com", "pw1") } returns
+            coEvery { authApi.login("alice@example.com", "pw1", NetworkConfig.forDevelopment()) } returns
                 AuthResponse(
                     accessToken = "jwt-alice",
                     refreshToken = "refresh-alice",
                     user = currentUser,
                 )
-            coEvery { authApi.login("bob@example.com", "pw2") } returns
+            coEvery { authApi.login("bob@example.com", "pw2", NetworkConfig.forDevelopment()) } returns
                 AuthResponse(
                     accessToken = "jwt-bob",
                     refreshToken = "refresh-bob",
@@ -1762,7 +1759,7 @@ class SessionManagerTest {
                 steps.clear()
 
                 // 1. Alice logs in via real AuthRepositoryImpl: SessionManager opens db1 and seeds Alice's user row.
-                assertEquals(Ok(currentUser), authRepository.login("alice@example.com", "pw1"))
+                assertEquals(Ok(currentUser), authRepository.login("alice@example.com", "pw1", NetworkConfig.forDevelopment()))
                 runCurrent()
 
                 val aliceActive = assertIs<SessionState.Active>(sessionManager.sessionState.value)
@@ -1777,7 +1774,7 @@ class SessionManagerTest {
                 // 2. While Alice's session workers are slow to stop, Bob logs in via real AuthRepositoryImpl.
                 //    AuthRepositoryImpl must NOT touch DatabaseHolder or seed Bob before Alice's workers stop.
                 blockDisconnect = true
-                assertEquals(Ok(secondUser), authRepository.login("bob@example.com", "pw2"))
+                assertEquals(Ok(secondUser), authRepository.login("bob@example.com", "pw2", NetworkConfig.forDevelopment()))
                 runCurrent()
                 user1DisconnectEntered.await()
 

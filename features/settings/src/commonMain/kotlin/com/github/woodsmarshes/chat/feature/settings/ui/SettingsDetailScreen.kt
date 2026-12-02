@@ -160,6 +160,7 @@ fun SettingsDetailScreen(
             SettingsCategory.PROFILE -> strings.editProfile
             SettingsCategory.APPEARANCE -> strings.settingsCategoryAppearance
             SettingsCategory.NOTIFICATIONS_PRIVACY -> strings.settingsCategoryNotifications
+            SettingsCategory.ACCOUNT_SECURITY -> strings.deviceSessionsTitle
             SettingsCategory.ABOUT -> strings.settingsCategoryAbout
             SettingsCategory.LICENSES -> strings.openSourceLicenses
         }
@@ -219,6 +220,10 @@ fun SettingsDetailScreen(
                         onFriendRequestPolicyChange = viewModel::setFriendRequestPolicy,
                         onProfileVisibilityChange = viewModel::setProfileVisibility,
                     )
+                }
+
+                SettingsCategory.ACCOUNT_SECURITY -> {
+                    DeviceSessionsContent()
                 }
 
                 SettingsCategory.ABOUT -> {

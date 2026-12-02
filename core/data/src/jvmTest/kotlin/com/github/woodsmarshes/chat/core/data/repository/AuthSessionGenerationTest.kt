@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.core.data.repository
 
+import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthResponse
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
@@ -7,11 +8,16 @@ import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
 import com.github.woodsmarshes.chat.core.datastore.UserSettingDataSource
 import com.github.woodsmarshes.chat.core.datastore.di.createPreferenceDataSources
 import com.github.woodsmarshes.chat.core.model.User
+import com.github.woodsmarshes.chat.core.model.error.AuthError
 import com.github.woodsmarshes.chat.core.network.api.rest.AuthApi
+import com.github.woodsmarshes.chat.core.network.api.rest.OidcHandoff
+import com.github.woodsmarshes.chat.core.network.api.rest.OidcRedeemException
 import com.github.woodsmarshes.chat.core.network.ktor.BearerTokensResult
+import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.chat.core.network.ktor.RefreshUnauthorizedException
 import com.github.woodsmarshes.chat.core.network.ktor.TokenRefresher
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -155,6 +162,75 @@ class AuthSessionGenerationTest {
     }
 
     @Test
+    fun oidcCancellationAndExpiryCannotReplaceTheExistingSession() =
+        runTest {
+            val fixture = createHarness(StandardTestDispatcher(testScheduler))
+            try {
+                val existingEndpoint = NetworkConfig.forDevelopment()
+                val selectedEndpoint = NetworkConfig("selected.example.test", 443, true)
+                val handoff = mockk<OidcHandoff> { every { endpoint } returns selectedEndpoint }
+                coEvery { fixture.authApi.login(any(), any(), existingEndpoint) } returns
+                    AuthResponse(user1, freshJwt("existing"), "existing-refresh")
+                fixture.authRepository.login("alice@example.com", "secret", existingEndpoint)
+                val before = fixture.authTokenDataSource.sessionSnapshot.first()
+                val start = CompletableDeferred<Unit>()
+                val response = CompletableDeferred<AuthResponse>()
+                coEvery { fixture.authApi.redeemOidc(handoff, "valid") } coAnswers {
+                    start.complete(Unit)
+                    response.await()
+                }
+                val pending = async { fixture.authRepository.redeemOidc(handoff, "valid") }
+                start.await()
+                pending.cancelAndJoin()
+                response.complete(AuthResponse(user2, freshJwt("sso"), "sso-refresh"))
+                assertEquals(before, fixture.authTokenDataSource.sessionSnapshot.first())
+
+                coEvery { fixture.authApi.redeemOidc(handoff, "expired") } throws OidcRedeemException(expired = true)
+                assertEquals(Err(AuthError.OidcExpired), fixture.authRepository.redeemOidc(handoff, "expired"))
+                assertEquals(before, fixture.authTokenDataSource.sessionSnapshot.first())
+                coEvery { fixture.authApi.redeemOidc(handoff, "valid") } returns response.await()
+                assertEquals(Ok(user2), fixture.authRepository.redeemOidc(handoff, "valid"))
+                assertEquals(
+                    selectedEndpoint.baseUrl,
+                    fixture.authTokenDataSource.sessionSnapshot
+                        .first()
+                        .serverBaseUrl,
+                )
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun cancelledLoginDoesNotReplaceTheStoredEndpointOrCredentials() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val h = createHarness(dispatcher)
+            try {
+                val firstEndpoint = NetworkConfig.forDevelopment()
+                val nextEndpoint = NetworkConfig("next.example.com", 443, useTls = true)
+                val firstResponse = AuthResponse(user1, freshJwt("first"), "first-refresh")
+                val requestStarted = CompletableDeferred<Unit>()
+                val response = CompletableDeferred<AuthResponse>()
+                coEvery { h.authApi.login("alice@example.com", "secret", firstEndpoint) } returns firstResponse
+                coEvery { h.authApi.login("bob@example.com", "secret", nextEndpoint) } coAnswers {
+                    requestStarted.complete(Unit)
+                    response.await()
+                }
+                assertEquals(Ok(user1), h.authRepository.login("alice@example.com", "secret", firstEndpoint))
+                val before = h.authTokenDataSource.sessionSnapshot.first()
+
+                val pending = async { h.authRepository.login("bob@example.com", "secret", nextEndpoint) }
+                requestStarted.await()
+                pending.cancelAndJoin()
+
+                assertEquals(before, h.authTokenDataSource.sessionSnapshot.first())
+            } finally {
+                h.close()
+            }
+        }
+
+    @Test
     fun staleLoginResponseAfterLogoutDoesNotReactivateSessionOrWriteDatabase() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
@@ -164,18 +240,18 @@ class AuthSessionGenerationTest {
                 val loginGate = CompletableDeferred<AuthResponse>()
                 val revokedRefreshTokens = mutableListOf<String>()
 
-                coEvery { h.authApi.login("alice@example.com", "secret") } coAnswers {
+                coEvery { h.authApi.login("alice@example.com", "secret", NetworkConfig.forDevelopment()) } coAnswers {
                     loginEntered.complete(Unit)
                     loginGate.await()
                 }
-                coEvery { h.authApi.logout(any()) } coAnswers {
+                coEvery { h.authApi.logout(any(), any()) } coAnswers {
                     revokedRefreshTokens += firstArg<String>()
                 }
 
                 // 1. Start old login request; wait until it is in flight on the network.
                 val loginDeferred =
                     async(dispatcher) {
-                        h.authRepository.login("alice@example.com", "secret")
+                        h.authRepository.login("alice@example.com", "secret", NetworkConfig.forDevelopment())
                     }
                 runCurrent()
                 loginEntered.await()
@@ -221,13 +297,13 @@ class AuthSessionGenerationTest {
                 val bobJwt1 = freshJwt("bob-v1")
                 val aliceJwt2 = freshJwt("alice-v2-refreshed")
 
-                coEvery { h.authApi.login("alice@example.com", "pw1") } returns
+                coEvery { h.authApi.login("alice@example.com", "pw1", NetworkConfig.forDevelopment()) } returns
                     AuthResponse(
                         accessToken = aliceJwt1,
                         refreshToken = "refresh-alice-1",
                         user = user1,
                     )
-                coEvery { h.authApi.login("bob@example.com", "pw2") } returns
+                coEvery { h.authApi.login("bob@example.com", "pw2", NetworkConfig.forDevelopment()) } returns
                     AuthResponse(
                         accessToken = bobJwt1,
                         refreshToken = "refresh-bob-1",
@@ -235,7 +311,7 @@ class AuthSessionGenerationTest {
                     )
 
                 // 1. Alice logs in first.
-                assertEquals(Ok(user1), h.authRepository.login("alice@example.com", "pw1"))
+                assertEquals(Ok(user1), h.authRepository.login("alice@example.com", "pw1", NetworkConfig.forDevelopment()))
                 runCurrent()
                 val aliceGen = h.authTokenDataSource.currentSnapshot().generation
 
@@ -255,7 +331,7 @@ class AuthSessionGenerationTest {
                 refreshEntered.await()
 
                 // 3. Bob logs in while Alice's refresh is still in flight.
-                assertEquals(Ok(user2), h.authRepository.login("bob@example.com", "pw2"))
+                assertEquals(Ok(user2), h.authRepository.login("bob@example.com", "pw2", NetworkConfig.forDevelopment()))
                 runCurrent()
                 val bobGen = h.authTokenDataSource.currentSnapshot().generation
                 assertNotEquals(aliceGen, bobGen)
@@ -301,7 +377,7 @@ class AuthSessionGenerationTest {
                 val aliceSession2Jwt = freshJwt("alice-s2")
 
                 var loginCall = 0
-                coEvery { h.authApi.login("alice@example.com", "pw1") } coAnswers {
+                coEvery { h.authApi.login("alice@example.com", "pw1", NetworkConfig.forDevelopment()) } coAnswers {
                     loginCall++
                     if (loginCall == 1) {
                         AuthResponse(
@@ -319,7 +395,7 @@ class AuthSessionGenerationTest {
                 }
 
                 // 1. Alice logs in (Session 1).
-                assertEquals(Ok(user1), h.authRepository.login("alice@example.com", "pw1"))
+                assertEquals(Ok(user1), h.authRepository.login("alice@example.com", "pw1", NetworkConfig.forDevelopment()))
                 runCurrent()
                 val session1Gen = h.authTokenDataSource.currentSnapshot().generation
 
@@ -340,7 +416,7 @@ class AuthSessionGenerationTest {
                 refreshEntered.await()
 
                 // 3. Same account (user1, identical userId) logs in again -> Session 2.
-                assertEquals(Ok(user1), h.authRepository.login("alice@example.com", "pw1"))
+                assertEquals(Ok(user1), h.authRepository.login("alice@example.com", "pw1", NetworkConfig.forDevelopment()))
                 runCurrent()
                 val session2Gen = h.authTokenDataSource.currentSnapshot().generation
                 assertNotEquals(
@@ -395,29 +471,31 @@ class AuthSessionGenerationTest {
                 val bobJwt = freshJwt("bob")
                 val logoutRequestEntered = CompletableDeferred<String>()
                 val allowLogoutRequestFinish = CompletableDeferred<Unit>()
-                val serverRevokedTokens = mutableListOf<String>()
+                val firstEndpoint = NetworkConfig("first.example.com", 443, useTls = true)
+                val secondEndpoint = NetworkConfig("second.example.com", 443, useTls = true)
+                val serverRevocations = mutableListOf<Pair<String, NetworkConfig>>()
 
-                coEvery { h.authApi.login("alice@example.com", "pw1") } returns
+                coEvery { h.authApi.login("alice@example.com", "pw1", firstEndpoint) } returns
                     AuthResponse(
                         accessToken = aliceJwt,
                         refreshToken = "refresh-alice",
                         user = user1,
                     )
-                coEvery { h.authApi.login("bob@example.com", "pw2") } returns
+                coEvery { h.authApi.login("bob@example.com", "pw2", secondEndpoint) } returns
                     AuthResponse(
                         accessToken = bobJwt,
                         refreshToken = "refresh-bob",
                         user = user2,
                     )
-                coEvery { h.authApi.logout(any()) } coAnswers {
+                coEvery { h.authApi.logout(any(), any()) } coAnswers {
                     val token = firstArg<String>()
-                    serverRevokedTokens += token
+                    serverRevocations += token to secondArg<NetworkConfig>()
                     logoutRequestEntered.complete(token)
                     allowLogoutRequestFinish.await()
                 }
 
                 // 1. Alice is logged in.
-                assertEquals(Ok(user1), h.authRepository.login("alice@example.com", "pw1"))
+                assertEquals(Ok(user1), h.authRepository.login("alice@example.com", "pw1", firstEndpoint))
                 runCurrent()
                 assertTrue(h.authRepository.observeIsLoggedIn().first())
 
@@ -434,7 +512,7 @@ class AuthSessionGenerationTest {
                 )
 
                 // 3. While Alice's server logout call is still in flight, Bob logs in.
-                assertEquals(Ok(user2), h.authRepository.login("bob@example.com", "pw2"))
+                assertEquals(Ok(user2), h.authRepository.login("bob@example.com", "pw2", secondEndpoint))
                 runCurrent()
                 assertTrue(h.authRepository.observeIsLoggedIn().first())
                 assertEquals(bobJwt, h.authTokenDataSource.jwtToken.first())
@@ -446,7 +524,7 @@ class AuthSessionGenerationTest {
                 runCurrent()
                 logoutJob.join()
 
-                assertEquals(listOf("refresh-alice"), serverRevokedTokens)
+                assertEquals(listOf("refresh-alice" to firstEndpoint), serverRevocations)
                 assertTrue(
                     h.authRepository.observeIsLoggedIn().first(),
                     "completing Alice's server logout must not clear Bob's newly logged-in session",

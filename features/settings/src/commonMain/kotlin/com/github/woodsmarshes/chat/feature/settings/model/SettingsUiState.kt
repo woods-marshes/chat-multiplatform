@@ -13,6 +13,7 @@ enum class SettingsCategory {
     NOTIFICATIONS_PRIVACY,
     ABOUT,
     LICENSES,
+    ACCOUNT_SECURITY,
 }
 
 data class SettingsUiState(

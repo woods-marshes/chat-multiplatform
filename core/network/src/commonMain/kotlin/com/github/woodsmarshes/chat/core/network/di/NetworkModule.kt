@@ -40,7 +40,7 @@ val networkModule =
                 httpEventBus = get(),
             )
         }
-        singleOf(::AuthApi)
+        single { AuthApi(get(), platformDeviceName()) }
         singleOf(::AdminApi)
         singleOf(::ContactApi)
         singleOf(::ConversationApi)
@@ -49,3 +49,5 @@ val networkModule =
         singleOf(::ArticleApi)
         singleOf(::RealtimeApi)
     }
+
+internal expect fun platformDeviceName(): String

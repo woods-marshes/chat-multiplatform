@@ -2,7 +2,6 @@ package com.github.woodsmarshes.chat.core.datastore
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -12,10 +11,8 @@ import kotlinx.coroutines.flow.map
  * (e.g. core:network's endpoint provider) and tests can substitute fakes
  * without a real DataStore.
  */
-interface ServerConfigStore {
+fun interface ServerConfigStore {
     suspend fun currentServerBaseUrl(): String?
-
-    suspend fun setServerBaseUrl(url: String)
 }
 
 /**
@@ -43,10 +40,4 @@ class ServerConfigDataSource(
         }
 
     override suspend fun currentServerBaseUrl(): String? = serverBaseUrl.first()
-
-    override suspend fun setServerBaseUrl(url: String) {
-        dataStore.edit { preferences ->
-            preferences[Keys.SERVER_BASE_URL] = url
-        }
-    }
 }

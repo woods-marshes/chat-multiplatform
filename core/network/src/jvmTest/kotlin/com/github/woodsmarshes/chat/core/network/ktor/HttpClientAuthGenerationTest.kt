@@ -1,6 +1,8 @@
 package com.github.woodsmarshes.chat.core.network.ktor
 
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthResponse
+import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthSessionListResponse
+import com.github.woodsmarshes.chat.core.contract.dto.auth.OidcStartResponse
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectProtobuf
 import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
@@ -8,6 +10,11 @@ import com.github.woodsmarshes.chat.core.datastore.UserSettingDataSource
 import com.github.woodsmarshes.chat.core.datastore.di.createPreferenceDataSources
 import com.github.woodsmarshes.chat.core.model.AuthToken
 import com.github.woodsmarshes.chat.core.model.User
+import com.github.woodsmarshes.chat.core.network.api.rest.AuthApi
+import com.github.woodsmarshes.chat.core.network.api.rest.FileApi
+import com.github.woodsmarshes.chat.core.network.api.rest.MediaTicketResult
+import com.github.woodsmarshes.chat.core.network.api.rest.OidcRedeemException
+import com.github.woodsmarshes.chat.core.network.api.rest.mediaTicketExpiry
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngineBase
 import io.ktor.client.engine.HttpClientEngineConfig
@@ -21,8 +28,11 @@ import io.ktor.client.request.header
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpProtocolVersion
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
+import io.ktor.http.encodedPath
 import io.ktor.util.date.GMTDate
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
@@ -35,6 +45,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToByteArray
 import java.nio.file.Files
 import kotlin.io.encoding.Base64
@@ -138,28 +149,176 @@ class HttpClientAuthGenerationTest {
     }
 
     @Test
-    fun eachRequestUsesTheEndpointSelectedWhenItIsSent() =
+    fun restRequestsUseTheEndpointFromTheSameSnapshotAsTheToken() =
         runBlocking {
-            val dispatcher = Dispatchers.Default
-            val hosts = mutableListOf<String>()
-
+            val requests = mutableListOf<Pair<String, String?>>()
             val h =
-                createHarness(dispatcher) { req ->
-                    synchronized(hosts) { hosts += "${req.url.protocol.name}://${req.url.host}:${req.url.port}" }
+                createHarness(Dispatchers.Default) { req ->
+                    synchronized(requests) { requests += req.url.toString() to req.headers[HttpHeaders.Authorization] }
                     HttpStatusCode.OK to ByteArray(0)
                 }
-
             try {
-                h.commitLogin(user1, freshJwt("alice-switch"), "refresh-switch")
+                val first = freshJwt("first")
+                val second = freshJwt("second")
+                val ipv6 = NetworkConfig("::1", 9052, useTls = true)
+                h.commitLogin(user1, first, "refresh-first")
                 h.client.get("/v1/protected-resource")
-                h.provider.stage("https://other.example.com")
-                h.provider.commitStaged()
+                h.commitLogin(user1, second, "refresh-second", ipv6)
                 h.client.get("/v1/protected-resource")
-
+                h.client.get("https://another.example.test/v1/protected-resource")
                 assertEquals(
-                    listOf("http://127.0.0.1:9051", "https://other.example.com:443"),
-                    synchronized(hosts) { hosts.toList() },
+                    listOf(
+                        "http://127.0.0.1:9051/v1/protected-resource" to "Bearer $first",
+                        "https://[::1]:9052/v1/protected-resource" to "Bearer $second",
+                        "https://another.example.test/v1/protected-resource" to null,
+                    ),
+                    synchronized(requests) { requests.toList() },
                 )
+            } finally {
+                h.close()
+            }
+        }
+
+    @Test
+    fun privateMediaRenewalRetainsScopeAndStopsWhenPermissionIsLost() =
+        runBlocking {
+            val session = Uuid.random()
+            var issued = 0
+            val payload = Base64.UrlSafe.encode("""{"exp":2000000000}""".encodeToByteArray()).trimEnd('=')
+            val ticket = "header.$payload.signature"
+            val h =
+                createHarness(Dispatchers.Default) { request ->
+                    assertEquals(HttpMethod.Post, request.method)
+                    assertEquals("/v1/files/content/file_a.jpg/ticket", request.url.encodedPath)
+                    assertEquals(session.toString(), request.url.parameters["conversationId"])
+                    assertEquals("preview", request.url.parameters["variant"])
+                    issued++
+                    if (issued == 1) {
+                        HttpStatusCode.OK to ticket.encodeToByteArray()
+                    } else {
+                        HttpStatusCode.NotFound to byteArrayOf()
+                    }
+                }
+            try {
+                h.commitLogin(user1, freshJwt("media"), "refresh-media")
+                val api = FileApi(h.client, h.authTokenDataSource)
+                val path = "/v1/files/content/file_a.jpg?variant=preview"
+                assertEquals(MediaTicketResult.Unavailable, api.playbackTicket("$path&malformed=true", session))
+                val ready = api.playbackTicket(path, session) as MediaTicketResult.Ready
+                val url = Url(ready.source.url)
+                assertEquals("/v1/files/play/file_a.jpg", url.encodedPath)
+                assertEquals(session.toString(), url.parameters["conversationId"])
+                assertEquals("preview", url.parameters["variant"])
+                assertEquals(ticket, url.parameters["ticket"])
+                assertFalse(ready.source.needsRenewal(Instant.fromEpochSeconds(1_999_999_989)))
+                assertTrue(ready.source.needsRenewal(Instant.fromEpochSeconds(1_999_999_990)))
+                assertEquals(MediaTicketResult.Unavailable, api.playbackTicket(path, session, ready.source.generation))
+                h.commitLogin(user2, freshJwt("next"), "refresh-next")
+                assertEquals(MediaTicketResult.Unavailable, api.playbackTicket(path, session, ready.source.generation))
+                assertEquals(2, issued)
+                assertNull(mediaTicketExpiry("invalid"))
+            } finally {
+                h.close()
+            }
+        }
+
+    @Test
+    fun deviceRequestsFromAnOldScreenAreNeverSentWithNewCredentials() =
+        runBlocking {
+            val sent = mutableListOf<Pair<String, HttpMethod>>()
+            val h =
+                createHarness(Dispatchers.Default) { request ->
+                    assertEquals("other.example.test", request.url.host)
+                    sent += request.url.encodedPath to request.method
+                    val response = AuthSessionListResponse(emptyList())
+                    HttpStatusCode.OK to ProjectProtobuf.encodeToByteArray(AuthSessionListResponse.serializer(), response)
+                }
+            try {
+                val api = AuthApi(h.client)
+                val id = Uuid.random()
+                h.commitLogin(user1, freshJwt("first"), "first-refresh")
+                val original = h.authTokenDataSource.currentSnapshot().generation
+                h.commitLogin(user2, freshJwt("second"), "second-refresh", NetworkConfig("other.example.test", 443, true))
+                assertFailsWith<StaleRequestGenerationException> { api.listSessions(original) }
+                assertFailsWith<StaleRequestGenerationException> { api.revokeSession(original, id) }
+                assertFailsWith<StaleRequestGenerationException> { api.revokeOtherSessions(original) }
+                assertTrue(sent.isEmpty())
+
+                val active = h.authTokenDataSource.currentSnapshot().generation
+                assertTrue(api.listSessions(active).items.isEmpty())
+                api.revokeSession(active, id)
+                api.revokeOtherSessions(active)
+                assertEquals(
+                    listOf(
+                        "/v1/users/me/sessions" to HttpMethod.Get,
+                        "/v1/users/me/sessions/$id" to HttpMethod.Delete,
+                        "/v1/users/me/sessions/revoke-others" to HttpMethod.Post,
+                    ),
+                    sent,
+                )
+            } finally {
+                h.close()
+            }
+        }
+
+    @Test
+    fun expiredOidcHandoffDoesNotSendARedeemRequest() =
+        runBlocking {
+            val endpoint = NetworkConfig("selected.example.test", 443, true)
+            val id = "a".repeat(43)
+            val expiry = Instant.fromEpochSeconds(1)
+            val fixture =
+                createHarness(Dispatchers.Default) { request ->
+                    assertEquals("/v1/auth/oidc/start/test", request.url.encodedPath)
+                    val body = OidcStartResponse(id, "https://selected.example.test/v1/auth/oidc/browser/$id", expiry)
+                    HttpStatusCode.OK to ProjectProtobuf.encodeToByteArray(OidcStartResponse.serializer(), body)
+                }
+            try {
+                val api = AuthApi(fixture.client)
+                val handoff = api.startOidc(endpoint, "test")
+                assertEquals(expiry, handoff.expiresAt)
+                assertFalse(handoff.isExpired(Instant.fromEpochSeconds(0)))
+                assertTrue(handoff.isExpired(expiry))
+                assertTrue(assertFailsWith<OidcRedeemException> { api.redeemOidc(handoff, "b".repeat(43)) }.expired)
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun oidcBrowserStartMustRemainOnTheSelectedInstance(): Unit =
+        runBlocking {
+            val endpoint = NetworkConfig("selected.example.test", 443, useTls = true)
+            val id = "a".repeat(43)
+            val returnedUrl = "https://other.example.test/v1/auth/oidc/browser/$id"
+            val fixture =
+                createHarness(Dispatchers.Default) { request ->
+                    assertEquals("selected.example.test", request.url.host)
+                    assertEquals(null, request.headers[HttpHeaders.Authorization])
+                    val body = OidcStartResponse(id, returnedUrl)
+                    HttpStatusCode.OK to ProjectProtobuf.encodeToByteArray(OidcStartResponse.serializer(), body)
+                }
+            try {
+                assertFailsWith<IllegalArgumentException> { AuthApi(fixture.client).startOidc(endpoint, "test") }
+            } finally {
+                fixture.close()
+            }
+        }
+
+    @Test
+    fun loginTargetsItsExplicitEndpointWithoutSendingThePreviousToken() =
+        runBlocking {
+            val endpoint = NetworkConfig("::1", 8443, useTls = true)
+            val response = AuthResponse(user2, freshJwt("new"), "new-refresh")
+            val h =
+                createHarness(Dispatchers.Default) { req ->
+                    assertEquals("https://[::1]:8443/v1/auth/login", req.url.toString())
+                    assertNull(req.headers[HttpHeaders.Authorization])
+                    HttpStatusCode.OK to ProjectProtobuf.encodeToByteArray(AuthResponse.serializer(), response)
+                }
+            try {
+                h.commitLogin(user1, freshJwt("old"), "old-refresh")
+                assertEquals(response, AuthApi(h.client).login("user@example.test", "test-password", endpoint))
             } finally {
                 h.close()
             }
@@ -178,11 +337,13 @@ class HttpClientAuthGenerationTest {
             user: User,
             accessToken: String,
             refreshToken: String,
+            endpoint: NetworkConfig = NetworkConfig.forDevelopment(),
         ) {
             val epoch = authTokenDataSource.beginAuthRequest()
             authTokenDataSource.withCredentialLock {
                 authTokenDataSource.commitSessionLocked(
                     requestEpoch = epoch,
+                    serverBaseUrl = endpoint.baseUrl,
                     user = user,
                     token =
                         AuthToken(
@@ -287,7 +448,7 @@ class HttpClientAuthGenerationTest {
                     async(dispatcher) {
                         runCatching { h.client.get("/v1/protected-resource") }
                     }
-                firstRequestInFlight.await()
+                withTimeout(10_000) { firstRequestInFlight.await() }
                 synchronized(recordedRequests) {
                     assertEquals(1, recordedRequests.size)
                     assertEquals("Bearer $aliceJwt", recordedRequests.single().authorization)
@@ -402,7 +563,7 @@ class HttpClientAuthGenerationTest {
                     async(dispatcher) {
                         h.client.get("/v1/protected-resource") { header("X-Test-Request", "second") }
                     }
-                bothInitialSent.await()
+                withTimeout(10_000) { bothInitialSent.await() }
 
                 // First request gets 401 -> refreshes token to aliceJwt2 and replays req1.
                 releaseFirst401.complete(Unit)
@@ -506,7 +667,7 @@ class HttpClientAuthGenerationTest {
                             }
                         }
                     }
-                boundToAliceAndPaused.await()
+                withTimeout(10_000) { boundToAliceAndPaused.await() }
 
                 // 3. Bob logs in (generation 2) while Alice's request is still in preparation.
                 h.commitLogin(user2, bobJwt, "refresh-bob-1")

@@ -20,7 +20,10 @@ import com.github.woodsmarshes.chat.core.model.UserSetting
 import com.github.woodsmarshes.chat.core.model.error.ContactError
 import com.github.woodsmarshes.chat.core.model.error.UserError
 import com.github.woodsmarshes.chat.core.network.api.websocket.RealtimeApi
+import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.chat.core.network.ktor.ServerEndpointProvider
+import com.github.woodsmarshes.chat.core.network.ktor.parseServerAddress
+import com.github.woodsmarshes.chat.core.network.ktor.serverKeyFor
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -191,6 +194,7 @@ class SessionManager(
     private class DesiredSession(
         val user: User,
         val credentialGeneration: Long,
+        val endpoint: NetworkConfig,
     ) {
         val userId: Uuid
             get() = user.id
@@ -198,7 +202,7 @@ class SessionManager(
         override fun equals(other: Any?): Boolean =
             other is DesiredSession &&
                 userId == other.userId &&
-                credentialGeneration == other.credentialGeneration
+                credentialGeneration == other.credentialGeneration && endpoint == other.endpoint
 
         override fun hashCode(): Int = 31 * userId.hashCode() + credentialGeneration.hashCode()
 
@@ -435,7 +439,14 @@ class SessionManager(
         val snapshot = authSessionFlow.first()
         if (!snapshot.isLoggedIn) return null
         val user = snapshot.user ?: return null
-        return DesiredSession(user = user, credentialGeneration = snapshot.generation)
+        val storedEndpoint = snapshot.serverBaseUrl
+        val endpoint =
+            if (storedEndpoint == null) {
+                serverEndpointProvider.current
+            } else {
+                parseServerAddress(storedEndpoint).getOrNull() ?: return null
+            }
+        return DesiredSession(user = user, credentialGeneration = snapshot.generation, endpoint = endpoint)
     }
 
     /**
@@ -735,7 +746,8 @@ class SessionManager(
         var messageSessionStarted = false
         // Captured before opening the DB: the serverKey must describe the
         // endpoint this session belongs to even if the selection changes later.
-        val serverKey = serverEndpointProvider.currentServerKey
+        val serverKey = serverKeyFor(desired.endpoint)
+        serverEndpointProvider.applyCommitted(desired.endpoint)
         try {
             val db = databaseHolder.getOrCreateDatabase(userId, serverKey, sessionGen)
             boundDatabaseIdentity = BoundDatabaseIdentity(userId, serverKey, sessionGen)

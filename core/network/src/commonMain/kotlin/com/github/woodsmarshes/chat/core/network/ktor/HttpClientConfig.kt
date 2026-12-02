@@ -29,22 +29,22 @@ import io.ktor.client.plugins.api.Send
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.auth.Auth
 import io.ktor.client.plugins.auth.AuthCircuitBreaker
-import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.plugins.observer.ResponseObserver
 import io.ktor.client.plugins.resources.Resources
 import io.ktor.client.plugins.websocket.WebSockets
-import io.ktor.client.request.header
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.URLBuilder
+import io.ktor.http.URLProtocol
 import io.ktor.http.isSuccess
 import io.ktor.http.parameters
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
@@ -57,6 +57,43 @@ import kotlin.contracts.InvocationKind
 import kotlin.contracts.contract
 
 private val RequestAuthSnapshotKey = AttributeKey<AuthTokenSnapshot>("RequestAuthSnapshot")
+
+private val ExpectedCredentialGenerationKey = AttributeKey<Long>("ExpectedCredentialGeneration")
+
+internal fun HttpRequestBuilder.requireCredentialGeneration(generation: Long) {
+    attributes.put(ExpectedCredentialGenerationKey, generation)
+}
+
+private val RequestEndpointKey = AttributeKey<NetworkConfig>("RequestEndpoint")
+
+private fun URLBuilder.setEndpoint(endpoint: NetworkConfig) {
+    host = endpoint.hostForUrl
+    port = endpoint.port
+    protocol = endpoint.protocol
+}
+
+internal fun HttpRequestBuilder.bindEndpoint(
+    endpoint: NetworkConfig,
+    websocket: Boolean = false,
+) {
+    attributes.put(AuthCircuitBreaker, Unit)
+    attributes.put(RequestEndpointKey, endpoint)
+    url.setEndpoint(endpoint)
+    if (websocket) url.protocol = if (endpoint.useTls) URLProtocol.WSS else URLProtocol.WS
+}
+
+private fun URLBuilder.matchesEndpoint(
+    endpoint: NetworkConfig,
+    websocket: Boolean = false,
+): Boolean {
+    val expectedProtocol =
+        if (websocket) {
+            if (endpoint.useTls) URLProtocol.WSS else URLProtocol.WS
+        } else {
+            endpoint.protocol
+        }
+    return protocol == expectedProtocol && host.equals(endpoint.hostForUrl, ignoreCase = true) && build().port == endpoint.port
+}
 
 internal fun interface RequestAuthBoundHook {
     suspend fun onBound()
@@ -83,6 +120,8 @@ class StaleRequestGenerationException(
     )
 
 expect fun httpEngine(): HttpClientEngineFactory<*>
+
+internal expect fun HttpRequestBuilder.disableEngineRedirects()
 
 fun createHttpClient(
     httpClientEngine: HttpClientEngine,
@@ -124,16 +163,6 @@ fun createHttpClient(
 
     install(Resources)
 
-    defaultRequest {
-        val endpoint = serverEndpointProvider.current
-        url {
-            host = endpoint.host
-            port = endpoint.port
-            protocol = endpoint.protocol
-        }
-        header(HttpHeaders.ContentType, ContentType.Application.ProtoBuf)
-    }
-
     install(UserAgent) {
         agent = "Ktor client"
     }
@@ -146,10 +175,23 @@ fun createHttpClient(
     install(
         createClientPlugin("RequestAuthBindingPlugin") {
             onRequest { request, _ ->
+                if (!request.headers.contains(HttpHeaders.ContentType)) {
+                    request.headers.append(HttpHeaders.ContentType, ContentType.Application.ProtoBuf.toString())
+                }
+                if (request.attributes.contains(RequestEndpointKey)) request.disableEngineRedirects()
                 if (!request.attributes.contains(AuthCircuitBreaker) &&
                     !request.attributes.contains(RequestAuthSnapshotKey)
                 ) {
-                    request.attributes.put(RequestAuthSnapshotKey, authTokenDataSource.currentSnapshot())
+                    val snapshot = authTokenDataSource.currentSnapshot()
+                    request.attributes.getOrNull(ExpectedCredentialGenerationKey)?.let { generation ->
+                        if (snapshot.generation != generation) throw StaleRequestGenerationException(generation, snapshot.generation)
+                        check(!snapshot.jwtToken.isNullOrBlank() && snapshot.serverBaseUrl != null) { "An active session is required" }
+                    }
+                    request.attributes.put(RequestAuthSnapshotKey, snapshot)
+                    if (request.url.host.isEmpty()) {
+                        val endpoint = snapshot.serverBaseUrl?.let { parseServerAddress(it).getOrThrow() }
+                        request.url.setEndpoint(endpoint ?: serverEndpointProvider.current)
+                    }
                     request.attributes.getOrNull(OnRequestAuthBoundHookKey)?.onBound()
                 }
             }
@@ -158,22 +200,12 @@ fun createHttpClient(
 
     install(Auth) {
         bearer {
-            // The token holder caches the first non-null token for the whole client lifetime
-            // when caching is on, so a later login as a different account would keep sending
-            // the previous JWT. Read the token from the data source on every request instead.
             cacheTokens = false
             sendWithoutRequest { request ->
                 !request.attributes.contains(AuthCircuitBreaker)
             }
-            loadTokens {
-                val snapshot = authTokenDataSource.currentSnapshot()
-                val jwt = snapshot.jwtToken
-                if (!jwt.isNullOrEmpty()) {
-                    BearerTokens(jwt, snapshot.refreshToken)
-                } else {
-                    null
-                }
-            }
+            // The send guard supplies the token only after matching the URL to its session.
+            loadTokens { null }
             // refreshTokens: on a 401 the bearer plugin re-runs the request
             // with whatever this returns; a null result (credentials dead or
             // request belonged to an older session generation) lets the
@@ -185,6 +217,13 @@ fun createHttpClient(
                     response.call.request.attributes
                         .getOrNull(RequestAuthSnapshotKey)
                         ?: return@refreshTokens null
+                val endpoint = boundSnapshot.serverBaseUrl?.let { parseServerAddress(it).getOrThrow() }
+                val failedUrl = response.call.request.url
+                if (endpoint == null || failedUrl.protocol != endpoint.protocol || failedUrl.port != endpoint.port ||
+                    !failedUrl.host.equals(endpoint.hostForUrl, ignoreCase = true)
+                ) {
+                    return@refreshTokens null
+                }
                 val sentAccessToken =
                     response.call.request.headers[HttpHeaders.Authorization]
                         ?.removePrefix("Bearer ")
@@ -193,6 +232,7 @@ fun createHttpClient(
                 tokenRefresher
                     .refreshAfter401(
                         client = client,
+                        endpoint = endpoint,
                         requestGeneration = boundSnapshot.generation,
                         requestAccessToken = sentAccessToken ?: boundSnapshot.jwtToken,
                     )?.let {
@@ -207,11 +247,15 @@ fun createHttpClient(
     // right before the engine transmits both initial requests and 401 replays.
     // Ensures a request bound to session A is refused if the active credential
     // generation changed before transmission (instead of going out with
-    // session B's Authorization header from loadTokens), while still allowing
+    // session B's Authorization header), while still allowing
     // same-generation token rotation.
     install(
         createClientPlugin("RequestAuthSendGuardPlugin") {
             on(Send) { request ->
+                request.attributes.getOrNull(RequestEndpointKey)?.let { endpoint ->
+                    val websocket = request.url.protocol == URLProtocol.WS || request.url.protocol == URLProtocol.WSS
+                    check(request.url.matchesEndpoint(endpoint, websocket)) { "Request endpoint changed" }
+                }
                 val bound = request.attributes.getOrNull(RequestAuthSnapshotKey)
                 if (bound != null) {
                     val latest = authTokenDataSource.currentSnapshot()
@@ -221,9 +265,10 @@ fun createHttpClient(
                             currentGeneration = latest.generation,
                         )
                     }
-                    val tokenToUse = latest.jwtToken ?: bound.jwtToken
+                    val endpoint = bound.serverBaseUrl?.let { parseServerAddress(it).getOrThrow() }
+                    val tokenToUse = latest.jwtToken
                     request.headers.remove(HttpHeaders.Authorization)
-                    if (!tokenToUse.isNullOrEmpty()) {
+                    if (endpoint != null && request.url.matchesEndpoint(endpoint) && !tokenToUse.isNullOrEmpty()) {
                         request.headers.append(HttpHeaders.Authorization, "Bearer $tokenToUse")
                     }
                 }

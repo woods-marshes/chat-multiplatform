@@ -9,7 +9,7 @@ actual fun httpEngine(): HttpClientEngineFactory<*> =
     OkHttp.config {
         duplexStreamingEnabled = true
         config {
-            followRedirects(true)
+            followRedirects(false)
             // HTTP/1.1 only for plain-text connections to the Ktor Netty server.
             // HTTP/2 (h2) is auto-negotiated via ALPN when TLS is enabled in production.
             // QUIC/HTTP_3 requires the okhttp-quic dependency + server-side UDP support,

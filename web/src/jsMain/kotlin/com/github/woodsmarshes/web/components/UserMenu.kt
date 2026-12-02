@@ -2,6 +2,8 @@ package com.github.woodsmarshes.web.components
 
 import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
 import com.github.woodsmarshes.chat.core.model.UserRole
+import com.github.woodsmarshes.chat.core.network.api.rest.AuthApi
+import com.github.woodsmarshes.chat.core.network.ktor.parseServerAddress
 import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.state.useCurrentContext
@@ -60,10 +62,15 @@ val UserMenu =
                 setOpen(false)
                 koinInject<CoroutineScope>().promise {
                     try {
-                        // One atomic write: token, profile and generation clear together.
-                        koinInject<AuthTokenDataSource>().clearLoginSession()
+                        val tokens = koinInject<AuthTokenDataSource>()
+                        val captured = tokens.withCredentialLock { tokens.invalidateAndClearLocked() }
+                        val endpoint = captured.serverBaseUrl?.let { parseServerAddress(it).getOrNull() }
+                        val refresh = captured.refreshToken
+                        if (endpoint != null && !refresh.isNullOrBlank()) {
+                            koinInject<AuthApi>().logout(refresh, endpoint)
+                        }
                     } catch (e: Exception) {
-                        console.log("Logout failed: ${e.message}")
+                        console.log("Logout could not be confirmed")
                     }
                     // UserProvider observes the Flow and updates to logged-out state.
                     Router.navigate("/login")

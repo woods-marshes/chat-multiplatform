@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.withLock
  */
 data class AuthTokenSnapshot(
     val generation: Long,
+    val serverBaseUrl: String?,
     val jwtToken: String?,
     val refreshToken: String?,
     val expiryTimestamp: Long?,
@@ -40,36 +41,13 @@ class AuthTokenDataSource(
     }
 
     internal object Keys {
+        val AUTH_SERVER_BASE_URL = stringPreferencesKey("authToken_serverBaseUrl")
         val JWT_TOKEN = stringPreferencesKey("authToken_jwtToken")
         val REFRESH_TOKEN = stringPreferencesKey("authToken_refreshToken")
         val EXPIRY_TIMESTAMP = longPreferencesKey("authToken_expiryTimestamp")
         val GENERATION = longPreferencesKey("authToken_generation")
         val AUTH_REQUEST_EPOCH = longPreferencesKey("authToken_requestEpoch")
     }
-
-    val authToken: Flow<AuthToken> =
-        dataStore.data.map { preferences ->
-            AuthToken(
-                jwtToken = preferences[Keys.JWT_TOKEN],
-                refreshToken = preferences[Keys.REFRESH_TOKEN],
-                expiryTimestamp = preferences[Keys.EXPIRY_TIMESTAMP],
-            )
-        }
-
-    val jwtToken: Flow<String?> =
-        dataStore.data.map { preferences ->
-            preferences[Keys.JWT_TOKEN]
-        }
-
-    val refreshToken: Flow<String?> =
-        dataStore.data.map { preferences ->
-            preferences[Keys.REFRESH_TOKEN]
-        }
-
-    val expiryTimestamp: Flow<Long?> =
-        dataStore.data.map { preferences ->
-            preferences[Keys.EXPIRY_TIMESTAMP]
-        }
 
     val generation: Flow<Long> =
         dataStore.data.map { preferences ->
@@ -78,13 +56,23 @@ class AuthTokenDataSource(
 
     val snapshot: Flow<AuthTokenSnapshot> =
         dataStore.data.map { preferences ->
+            val serverBaseUrl = preferences[Keys.AUTH_SERVER_BASE_URL]
             AuthTokenSnapshot(
                 generation = preferences[Keys.GENERATION] ?: 0L,
-                jwtToken = preferences[Keys.JWT_TOKEN],
-                refreshToken = preferences[Keys.REFRESH_TOKEN],
-                expiryTimestamp = preferences[Keys.EXPIRY_TIMESTAMP],
+                serverBaseUrl = serverBaseUrl,
+                jwtToken = serverBaseUrl?.let { preferences[Keys.JWT_TOKEN] },
+                refreshToken = serverBaseUrl?.let { preferences[Keys.REFRESH_TOKEN] },
+                expiryTimestamp = serverBaseUrl?.let { preferences[Keys.EXPIRY_TIMESTAMP] },
             )
         }
+
+    val authToken: Flow<AuthToken> = snapshot.map { AuthToken(it.jwtToken, it.refreshToken, it.expiryTimestamp) }
+
+    val jwtToken: Flow<String?> = snapshot.map { it.jwtToken }
+
+    val refreshToken: Flow<String?> = snapshot.map { it.refreshToken }
+
+    val expiryTimestamp: Flow<Long?> = snapshot.map { it.expiryTimestamp }
 
     /**
      * Emits a coherent [AuthSessionSnapshot] mapped from a single
@@ -93,12 +81,14 @@ class AuthTokenDataSource(
     val sessionSnapshot: Flow<AuthSessionSnapshot> =
         dataStore.data
             .map { preferences ->
+                val serverBaseUrl = preferences[Keys.AUTH_SERVER_BASE_URL]
                 AuthSessionSnapshot(
                     generation = preferences[Keys.GENERATION] ?: 0L,
-                    user = userSettingDataSource.decodeUserFromPreferences(preferences),
-                    jwtToken = preferences[Keys.JWT_TOKEN],
-                    refreshToken = preferences[Keys.REFRESH_TOKEN],
-                    expiryTimestamp = preferences[Keys.EXPIRY_TIMESTAMP],
+                    user = serverBaseUrl?.let { userSettingDataSource.decodeUserFromPreferences(preferences) },
+                    serverBaseUrl = serverBaseUrl,
+                    jwtToken = serverBaseUrl?.let { preferences[Keys.JWT_TOKEN] },
+                    refreshToken = serverBaseUrl?.let { preferences[Keys.REFRESH_TOKEN] },
+                    expiryTimestamp = serverBaseUrl?.let { preferences[Keys.EXPIRY_TIMESTAMP] },
                 )
             }.distinctUntilChanged()
 
@@ -130,7 +120,7 @@ class AuthTokenDataSource(
     }
 
     /**
-     * Commits [user] and [token] as a new credential session generation in a
+     * Commits [serverBaseUrl], [user] and [token] as a new credential session generation in a
      * single [DataStore] transaction if and only if [requestEpoch] is still
      * the active auth request epoch. Even a same-account re-login advances
      * [Keys.GENERATION], distinguishing the new session from any prior session
@@ -142,6 +132,7 @@ class AuthTokenDataSource(
         requestEpoch: Long,
         user: User,
         token: AuthToken,
+        serverBaseUrl: String,
     ): Long? {
         var committedGen: Long? = null
         dataStore.edit { preferences ->
@@ -149,8 +140,7 @@ class AuthTokenDataSource(
             if (currentEpoch == requestEpoch) {
                 val nextGen = (preferences[Keys.GENERATION] ?: 0L) + 1L
                 preferences[Keys.GENERATION] = nextGen
-                userSettingDataSource.writeUserInPlace(preferences, user)
-                writeTokenInPlace(preferences, token)
+                writeSessionInPlace(preferences, user, token, serverBaseUrl)
                 committedGen = nextGen
             }
         }
@@ -189,21 +179,20 @@ class AuthTokenDataSource(
     /**
      * Invalidates any in-flight login/register requests, advances the
      * credential session generation, clears stored token and user settings in
-     * one transaction, and returns the refresh token that belonged to the
+     * one transaction, and returns the credentials and endpoint that belonged to the
      * cleared session.
      *
      * Must be called while holding [withCredentialLock].
      */
-    suspend fun invalidateAndClearLocked(): String? {
-        var capturedRefresh: String? = null
+    suspend fun invalidateAndClearLocked(): AuthTokenSnapshot {
+        val captured = currentSnapshot()
         dataStore.edit { preferences ->
-            capturedRefresh = preferences[Keys.REFRESH_TOKEN]
             preferences[Keys.AUTH_REQUEST_EPOCH] = (preferences[Keys.AUTH_REQUEST_EPOCH] ?: 0L) + 1L
             preferences[Keys.GENERATION] = (preferences[Keys.GENERATION] ?: 0L) + 1L
             clearTokenInPlace(preferences)
             userSettingDataSource.clearPreferencesInPlace(preferences)
         }
-        return capturedRefresh
+        return captured
     }
 
     /**
@@ -260,45 +249,22 @@ class AuthTokenDataSource(
             cleared
         }
 
-    /**
-     * Persists all token fields in one DataStore transaction and advances the
-     * credential session generation so observers never see an inconsistent mix.
-     */
-    suspend fun setToken(token: AuthToken) {
-        credentialMutex.withLock {
-            dataStore.edit { preferences ->
-                preferences[Keys.GENERATION] = (preferences[Keys.GENERATION] ?: 0L) + 1L
-                writeTokenInPlace(preferences, token)
-            }
-        }
-    }
-
-    /**
-     * Persists a fresh login in ONE DataStore transaction: the credential
-     * generation advances (so every in-flight writer of the previous session
-     * sees a changed world) and token + profile land together — never a
-     * token without its user. This is the supported way to store a login
-     * result; per-field token setters were removed on purpose because their
-     * partial writes silently defeat the generation guards.
-     */
+    /** Persists the Web login in one transaction, including the credentials' endpoint. */
     suspend fun commitLoginSession(
         token: AuthToken,
         user: User,
+        serverBaseUrl: String,
     ) {
         credentialMutex.withLock {
             dataStore.edit { preferences ->
                 preferences[Keys.GENERATION] = (preferences[Keys.GENERATION] ?: 0L) + 1L
-                writeTokenInPlace(preferences, token)
-                userSettingDataSource.writeUserInPlace(preferences, user)
+                writeSessionInPlace(preferences, user, token, serverBaseUrl)
             }
         }
     }
 
     /**
-     * Atomic counterpart of [commitLoginSession]: token and profile clear
-     * together with a generation bump. Replaces the clearAuthToken() +
-     * clearUserSetting() pair, which could leave the previous user's profile
-     * behind if the process died between the two writes.
+     * Clears credentials, their endpoint and the user together while keeping the last server selection.
      */
     suspend fun clearLoginSession() {
         credentialMutex.withLock {
@@ -309,6 +275,18 @@ class AuthTokenDataSource(
                 userSettingDataSource.clearPreferencesInPlace(preferences)
             }
         }
+    }
+
+    private fun writeSessionInPlace(
+        preferences: MutablePreferences,
+        user: User,
+        token: AuthToken,
+        serverBaseUrl: String,
+    ) {
+        preferences[Keys.AUTH_SERVER_BASE_URL] = serverBaseUrl
+        preferences[ServerConfigDataSource.Keys.SERVER_BASE_URL] = serverBaseUrl
+        userSettingDataSource.writeUserInPlace(preferences, user)
+        writeTokenInPlace(preferences, token)
     }
 
     private fun writeTokenInPlace(
@@ -322,6 +300,7 @@ class AuthTokenDataSource(
     }
 
     private fun clearTokenInPlace(preferences: MutablePreferences) {
+        preferences.remove(Keys.AUTH_SERVER_BASE_URL)
         preferences.remove(Keys.JWT_TOKEN)
         preferences.remove(Keys.REFRESH_TOKEN)
         preferences.remove(Keys.EXPIRY_TIMESTAMP)

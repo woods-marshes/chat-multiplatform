@@ -1,10 +1,8 @@
 package com.github.woodsmarshes.web.state
 
 import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
-import com.github.woodsmarshes.chat.core.datastore.UserSettingDataSource
 import com.github.woodsmarshes.chat.core.model.User
 import com.github.woodsmarshes.web.koinInject
-import kotlinx.coroutines.flow.combine
 import react.Context
 import react.FC
 import react.PropsWithChildren
@@ -17,6 +15,8 @@ data class Status(
     val user: User?,
     val isLoggedIn: Boolean,
     val jwtToken: String? = null,
+    val initialized: Boolean = false,
+    val generation: Long = 0,
 )
 
 val Context: Context<Status> =
@@ -31,7 +31,7 @@ val Context: Context<Status> =
 fun useCurrentContext(): Status = use(Context)
 
 /**
- * 在组件树根部订阅一次 DataStore 的 user Flow 和 jwtToken Flow，
+ * 在组件树根部订阅一次 DataStore 的会话快照，
  * 通过 [Context]下发给整棵组件树。
  */
 val ContextProvider =
@@ -45,17 +45,8 @@ val ContextProvider =
         )
 
         useEffectOnce {
-            combine(
-                koinInject<AuthTokenDataSource>().jwtToken,
-                koinInject<UserSettingDataSource>().user,
-            ) { token, u ->
-                Status(
-                    user = u,
-                    isLoggedIn = token != null,
-                    jwtToken = token,
-                )
-            }.collect { newStatus ->
-                status = newStatus // 3. 统一更新状态
+            koinInject<AuthTokenDataSource>().sessionSnapshot.collect { session ->
+                status = Status(session.user, session.isLoggedIn, session.jwtToken, initialized = true, generation = session.generation)
             }
         }
 
