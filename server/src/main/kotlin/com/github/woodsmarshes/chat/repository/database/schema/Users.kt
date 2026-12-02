@@ -16,7 +16,7 @@ object Users : UuidTable(name = "users", uuidVersion = UuidVersion.V7) {
     val deletedAt = timestamp("deleted_at").nullable()
     val bannedAt = timestamp("banned_at").nullable()
     val role = enumerationByName("role", 32, UserRole::class)
-    val passwordHash = varchar("password_hash", length = 255)
+    val passwordHash = varchar("password_hash", length = 255).nullable()
     val salt = varchar("salt", length = 255)
 
     init {

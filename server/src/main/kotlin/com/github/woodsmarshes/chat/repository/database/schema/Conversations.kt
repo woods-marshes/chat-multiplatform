@@ -15,4 +15,10 @@ object Conversations : UuidTable(name = "conversations", uuidVersion = UuidVersi
     val createdAt = timestamp("created_at")
     val updatedAt = timestamp("updated_at").clientDefault { Clock.System.now() }
     val deletedAt = timestamp("deleted_at").nullable()
+    val archivedAt = timestamp("archived_at").nullable()
+    val activePrivatePair = varchar("active_private_pair", 73).nullable()
+
+    init {
+        uniqueIndex("idx_conversations_active_private_pair", activePrivatePair)
+    }
 }

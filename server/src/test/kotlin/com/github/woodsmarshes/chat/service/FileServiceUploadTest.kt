@@ -9,8 +9,8 @@ import com.github.woodsmarshes.chat.core.model.error.FileError
 import com.github.woodsmarshes.chat.repository.ConversationParticipantRepository
 import com.github.woodsmarshes.chat.repository.PrivateFileRepository
 import com.github.woodsmarshes.chat.utils.MediaProbe
-import com.github.woodsmarshes.chat.utils.TemporaryUploadStore
 import com.github.woodsmarshes.chat.utils.WaveformGenerator
+import com.github.woodsmarshes.chat.utils.isPrivateAttachmentKey
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -34,15 +34,11 @@ import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 class FileServiceUploadTest {
-    private val uploadStore = mockk<TemporaryUploadStore>(relaxUnitFun = true)
-    private val privateFileRepository = mockk<PrivateFileRepository>()
-    private val participantRepository = mockk<ConversationParticipantRepository>()
+    private val privateFileRepository = mockk<PrivateFileRepository>(relaxUnitFun = true)
 
     private val service =
         FileService(
-            uploadStore = uploadStore,
             privateFileRepository = privateFileRepository,
-            participantRepository = participantRepository,
         )
 
     private val stored = mutableListOf<File>()
@@ -65,6 +61,14 @@ class FileServiceUploadTest {
         assertNull(service.sanitizeFileName(""))
         assertNull(service.sanitizeFileName("."))
         assertEquals("report.pdf", service.sanitizeFileName("report.pdf"))
+    }
+
+    @Test
+    fun stageUploadProducesAValidKeyAtTheExtensionLimit() {
+        val staged = assertNotNull(service.stageUpload(FileType.FILE, "report.${"a".repeat(24)}").get())
+        assertEquals(61, staged.uniqueName.length)
+        assertTrue(isPrivateAttachmentKey(staged.uniqueName))
+        assertEquals(FileError.UnsupportedFormat, service.stageUpload(FileType.FILE, "report.${"a".repeat(25)}").getError())
     }
 
     @Test
@@ -92,6 +96,7 @@ class FileServiceUploadTest {
                     fileName = "quarterly report.pdf",
                     fileData = byteArrayOf(1, 2, 3),
                     mimeType = "application/pdf",
+                    uploaderId = Uuid.random(),
                 )
 
             val media = result.get()
@@ -103,7 +108,7 @@ class FileServiceUploadTest {
                 stored.add(file)
                 assertTrue(file.isFile, "the bytes must be on disk")
             }
-            coVerify(exactly = 1) { uploadStore.register(any(), any(), any()) }
+            coVerify(exactly = 1) { privateFileRepository.registerUpload(any(), any(), any()) }
         }
 
     private fun pngBytes(
@@ -122,9 +127,7 @@ class FileServiceUploadTest {
             // budget — the byte cap alone does not bound processing cost.
             val smallBudget =
                 FileService(
-                    uploadStore = uploadStore,
                     privateFileRepository = privateFileRepository,
-                    participantRepository = participantRepository,
                     maxImagePixels = 1_000_000L,
                 )
             smallBudget.ensureUploadDirectories()
@@ -146,9 +149,7 @@ class FileServiceUploadTest {
             // too — the 400x400 output size says nothing about decode cost.
             val smallBudget =
                 FileService(
-                    uploadStore = uploadStore,
                     privateFileRepository = privateFileRepository,
-                    participantRepository = participantRepository,
                     maxImagePixels = 1_000_000L,
                 )
             smallBudget.ensureUploadDirectories()
@@ -179,18 +180,20 @@ class FileServiceUploadTest {
         runBlocking {
             val bytes = pngBytes(640, 480)
 
-            val media = service.uploadFile(FileType.IMAGE, "photo.png", bytes, "image/png").get()
+            val media = service.uploadFile(FileType.IMAGE, "photo.png", bytes, "image/png", Uuid.random()).get()
 
             val image = assertNotNull(media) as ImageContent
             assertEquals(640, image.width)
             assertEquals(480, image.height)
             assertNotNull(image.blurHash)
             val thumbnailUrl = assertNotNull(image.thumbnailUrl)
-            val thumbFile = File(thumbnailUrl.removePrefix("/"))
+            assertEquals("${image.url}?variant=preview", thumbnailUrl)
+            val key = image.url.substringAfterLast('/')
+            val thumbFile = File("private-uploads/file", "thumb_$key")
             stored.add(thumbFile)
             assertTrue(thumbFile.isFile, "the thumbnail must be on disk")
-            stored += File(image.url.removePrefix("/"))
-            coVerify(exactly = 1) { uploadStore.register(any(), any(), any()) }
+            stored += File("private-uploads/file", key)
+            coVerify(exactly = 1) { privateFileRepository.registerUpload(any(), any(), any()) }
         }
 
     @Test
@@ -255,10 +258,11 @@ class FileServiceUploadTest {
                             fileName = "broken-waveform.wav",
                             fileData = byteArrayOf(1, 2, 3, 4),
                             mimeType = "audio/wav",
+                            uploaderId = Uuid.random(),
                         ).get()
 
                 val audio = assertNotNull(media) as AudioContent
-                stored += File(audio.url.removePrefix("/"))
+                stored += File("private-uploads/file", audio.url.substringAfterLast('/'))
                 assertEquals(1_000L, audio.duration)
                 assertEquals(emptyList(), audio.waveform)
             } finally {
@@ -281,10 +285,11 @@ class FileServiceUploadTest {
                         fileName = "tone.wav",
                         fileData = wavBytes,
                         mimeType = "audio/wav",
+                        uploaderId = Uuid.random(),
                     ).get()
 
             val audio = assertNotNull(media) as AudioContent
-            stored += File(audio.url.removePrefix("/"))
+            stored += File("private-uploads/file", audio.url.substringAfterLast('/'))
             assertTrue(audio.duration > 0L)
             assertEquals(80, audio.waveform.size)
             assertTrue(audio.waveform.any { it > 0 }, "valid tone must produce non-zero waveform samples")
@@ -299,9 +304,7 @@ class FileServiceUploadTest {
         // Isolated upload tree: the sweep must never touch the real ./uploads.
         val service =
             FileService(
-                uploadStore = uploadStore,
                 privateFileRepository = privateFileRepository,
-                participantRepository = participantRepository,
                 uploadDir = root.absolutePath,
             )
         val oldStamp = System.currentTimeMillis() - 2 * 60 * 60 * 1000

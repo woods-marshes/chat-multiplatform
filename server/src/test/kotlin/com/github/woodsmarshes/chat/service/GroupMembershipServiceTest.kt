@@ -33,6 +33,12 @@ class GroupMembershipServiceTest {
     private val contactRepository = mockk<ContactRepository>()
     private val eventBus = mockk<EventBus>(relaxUnitFun = true)
 
+    init {
+        coEvery { conversationRepository.lockConversation(any()) } answers {
+            groupContext(firstArg(), Uuid.random(), ConversationRole.OWNER, allowMemberInvite = true).third
+        }
+    }
+
     private val service =
         GroupMembershipService(
             conversationRepository = conversationRepository,

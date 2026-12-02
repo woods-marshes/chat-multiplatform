@@ -20,19 +20,17 @@ import com.github.woodsmarshes.chat.core.model.User
 import com.github.woodsmarshes.chat.core.model.VideoContent
 import com.github.woodsmarshes.chat.core.model.error.MessageError
 import com.github.woodsmarshes.chat.exceptions.AppException
+import com.github.woodsmarshes.chat.repository.database.schema.ChatUploads
 import com.github.woodsmarshes.chat.repository.database.schema.ConversationParticipants
 import com.github.woodsmarshes.chat.repository.database.schema.Conversations
 import com.github.woodsmarshes.chat.repository.database.schema.Messages
-import com.github.woodsmarshes.chat.repository.database.schema.PrivateFiles
 import com.github.woodsmarshes.chat.repository.database.schema.Users
-import com.github.woodsmarshes.chat.utils.PRIVATE_FILE_URL_PREFIX
 import com.github.woodsmarshes.chat.utils.dbQuery
+import com.github.woodsmarshes.chat.utils.privateAttachmentKey
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
-import org.jetbrains.exposed.v1.core.TextColumnType
 import org.jetbrains.exposed.v1.core.and
-import org.jetbrains.exposed.v1.core.castTo
 import org.jetbrains.exposed.v1.core.count
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greater
@@ -44,12 +42,12 @@ import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.core.like
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.core.or
+import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
-import org.jetbrains.exposed.v1.jdbc.upsert
 import java.sql.SQLException
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -102,16 +100,12 @@ interface MessageRepository {
         messageId: Uuid,
     ): Triple<Pair<Uuid, Message>, ConversationParticipant, Conversation>?
 
-    suspend fun revokeMessage(messageId: Uuid): Boolean
+    suspend fun revokeMessage(
+        messageId: Uuid,
+        allowArchived: Boolean = true,
+    ): Boolean
 
-    /**
-     * How many live non-revoked file messages still reference the private
-     * attachment stored under [fileName]. Matches the physical storage URL in
-     * `Messages.content` — not the user-supplied display name in `searchText`
-     * — and fails closed (returning a positive count) if any candidate row
-     * cannot be decoded.
-     */
-    suspend fun countLiveFileReferences(fileName: String): Long
+    suspend fun hasLiveAttachmentReference(fileName: String): Boolean
 
     suspend fun getReadMessageUsers(messageId: Uuid): Pair<Message, List<User>>?
 
@@ -188,14 +182,17 @@ class MessageDataSourceImpl(
             // Messages or SyncStreams. This also prevents unique-index races from
             // aborting the enclosing transaction under PostgreSQL when two
             // identical requestIds arrive concurrently.
-            val convExists =
+            val conversation =
                 Conversations
                     .selectAll()
                     .where { Conversations.id eq conversationId }
                     .forUpdate()
-                    .singleOrNull() != null
-            if (!convExists) {
+                    .singleOrNull()
+            if (conversation == null) {
                 throw AppException(MessageError.ConversationNotFound)
+            }
+            if (conversation[Conversations.archivedAt] != null || conversation[Conversations.deletedAt] != null) {
+                throw AppException(MessageError.ConversationDeleted)
             }
 
             val replyTo = replyToMessageId?.let { loadReplyMessage(it, conversationId) }
@@ -250,7 +247,7 @@ class MessageDataSourceImpl(
                 .insert {
                     it[Messages.conversationId] = conversationId
                     it[Messages.senderId] = senderId
-                    it[Messages.content] = content
+                    it.writeMessageContent(content)
                     it[Messages.searchText] = textToStore
                     it[Messages.category] = category
                     it[Messages.renderType] = renderType
@@ -263,14 +260,8 @@ class MessageDataSourceImpl(
                     val newMessageId = row[Messages.id].value
                     val message = row.toMessage(replyTo = replyTo)
 
-                    // Record which conversation each private attachment reached,
-                    // atomically with the message: the download authorization for
-                    // /v1/files/content/… is derived from these rows.
-                    content.privateFileNames().forEach { fileName ->
-                        PrivateFiles.upsert {
-                            it[this.fileName] = fileName
-                            it[this.conversationId] = conversationId
-                        }
+                    row[Messages.attachmentKey]?.let { fileName ->
+                        ChatUploads.update({ ChatUploads.fileName eq fileName }) { it[attached] = true }
                     }
 
                     Conversations.update({
@@ -356,28 +347,6 @@ class MessageDataSourceImpl(
         replace("\\", "\\\\")
             .replace("%", "\\%")
             .replace("_", "\\_")
-
-    /** File names of private attachments carried by this content, if any. */
-    private fun MessageContent.privateFileNames(): List<String> =
-        when (this) {
-            is Normal -> {
-                when (this) {
-                    is FileContent -> {
-                        listOfNotNull(
-                            url.takeIf { it.startsWith(PRIVATE_FILE_URL_PREFIX) }?.substringAfterLast('/'),
-                        )
-                    }
-
-                    else -> {
-                        emptyList()
-                    }
-                }
-            }
-
-            is System -> {
-                emptyList()
-            }
-        }
 
     override suspend fun getHistory(
         conversationId: Uuid,
@@ -477,8 +446,26 @@ class MessageDataSourceImpl(
                 }
         }
 
-    override suspend fun revokeMessage(messageId: Uuid): Boolean =
+    override suspend fun revokeMessage(
+        messageId: Uuid,
+        allowArchived: Boolean,
+    ): Boolean =
         dbQuery {
+            if (!allowArchived) {
+                val conversationId =
+                    Messages
+                        .select(Messages.conversationId)
+                        .where { Messages.id eq messageId }
+                        .singleOrNull()
+                        ?.get(Messages.conversationId) ?: return@dbQuery false
+                val conversation =
+                    Conversations
+                        .selectAll()
+                        .where { Conversations.id eq conversationId }
+                        .forUpdate()
+                        .single()
+                if (conversation[Conversations.archivedAt] != null || conversation[Conversations.deletedAt] != null) return@dbQuery false
+            }
             val existingRow =
                 Messages
                     .selectAll()
@@ -499,7 +486,7 @@ class MessageDataSourceImpl(
                     where = { (Messages.id eq messageId) and Messages.revokedAt.isNull() },
                 ) {
                     it[Messages.revokedAt] = now
-                    it[Messages.content] = TextContent("")
+                    it.writeMessageContent(TextContent(""))
                     it[Messages.searchText] = ""
                 } > 0
 
@@ -519,38 +506,13 @@ class MessageDataSourceImpl(
             updated
         }
 
-    override suspend fun countLiveFileReferences(fileName: String): Long =
+    override suspend fun hasLiveAttachmentReference(fileName: String): Boolean =
         dbQuery {
-            val expectedUrl = "$PRIVATE_FILE_URL_PREFIX$fileName"
-            var references = 0L
             Messages
-                .select(Messages.content)
-                .where {
-                    (Messages.renderType eq MessageRenderType.FILE) and
-                        Messages.revokedAt.isNull() and
-                        // SQL-side prefilter: a live reference's serialized content
-                        // must contain the file name, so all other rows are never
-                        // fetched or decoded. Rows that still fail to decode after
-                        // this filter count as references — never delete on doubt.
-                        (Messages.content.castTo(TextColumnType()) like "%$fileName%")
-                }.forEach { row ->
-                    val matchesOrUnreadable =
-                        try {
-                            when (val decoded = row[Messages.content]) {
-                                is FileContent -> decoded.url == expectedUrl
-                                else -> true
-                            }
-                        } catch (_: Exception) {
-                            // Fail closed if historical JSON cannot be decoded into the
-                            // current MessageContent schema: never delete a physical
-                            // attachment whose reference state is uncertain.
-                            true
-                        }
-                    if (matchesOrUnreadable) {
-                        references += 1L
-                    }
-                }
-            references
+                .select(Messages.id)
+                .where { (Messages.attachmentKey eq fileName) and Messages.revokedAt.isNull() }
+                .limit(1)
+                .any()
         }
 
     override suspend fun getReadMessageUsers(messageId: Uuid): Pair<Message, List<User>>? =
@@ -631,4 +593,15 @@ class MessageDataSourceImpl(
         dbQuery {
             Messages.selectAll().count()
         }
+}
+
+private fun UpdateBuilder<*>.writeMessageContent(content: MessageContent) {
+    val key =
+        if (content is MediaContent) {
+            privateAttachmentKey(content.url) ?: throw AppException(MessageError.InvalidContent)
+        } else {
+            null
+        }
+    this[Messages.content] = content
+    this[Messages.attachmentKey] = key
 }

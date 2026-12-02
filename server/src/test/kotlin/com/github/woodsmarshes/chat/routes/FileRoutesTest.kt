@@ -1,24 +1,39 @@
 package com.github.woodsmarshes.chat.routes
 
+import com.auth0.jwt.JWT
+import com.auth0.jwt.algorithms.Algorithm
+import com.github.michaelbull.result.Err
 import com.github.woodsmarshes.chat.base.jwt.TokenClaim
 import com.github.woodsmarshes.chat.base.jwt.TokenConfig
 import com.github.woodsmarshes.chat.base.jwt.TokenServiceImpl
+import com.github.woodsmarshes.chat.core.model.ImageContent
+import com.github.woodsmarshes.chat.core.model.MessageCategory
+import com.github.woodsmarshes.chat.core.model.MessageRenderType
+import com.github.woodsmarshes.chat.core.model.error.UserError
 import com.github.woodsmarshes.chat.events.ContactEvent
 import com.github.woodsmarshes.chat.events.ConversationEvent
 import com.github.woodsmarshes.chat.events.EventBus
 import com.github.woodsmarshes.chat.events.MessageEvent
+import com.github.woodsmarshes.chat.repository.AuthSessionSourceImpl
+import com.github.woodsmarshes.chat.repository.ConversationDataSourceImpl
 import com.github.woodsmarshes.chat.repository.ConversationParticipantDataSourceImpl
 import com.github.woodsmarshes.chat.repository.GroupProfileDataSourceImpl
+import com.github.woodsmarshes.chat.repository.MessageDataSourceImpl
 import com.github.woodsmarshes.chat.repository.database.schema.GroupProfiles
 import com.github.woodsmarshes.chat.service.ConversationSettingsService
 import com.github.woodsmarshes.chat.service.UserService
 import com.github.woodsmarshes.chat.support.TestDb
 import com.github.woodsmarshes.chat.utils.Keys
+import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
+import io.ktor.client.request.get
+import io.ktor.client.request.head
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
@@ -41,9 +56,12 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 
 class FileRoutesTest {
@@ -56,8 +74,15 @@ class FileRoutesTest {
             secret = "test-secret-key-for-unit-tests-only",
         )
 
-    private fun tokenFor(userId: Uuid = Uuid.random()): String =
-        TokenServiceImpl().generateToken(tokenConfig, TokenClaim(Keys.USER_ID, userId.toString()))
+    private suspend fun tokenFor(userId: Uuid? = null): String {
+        val owner = userId ?: TestDb.user("upload-${Uuid.random()}")
+        val sessionId = assertNotNull(AuthSessionSourceImpl().createSession(owner, Uuid.random().toString(), Clock.System.now() + 1.days))
+        return TokenServiceImpl().generateToken(
+            tokenConfig,
+            TokenClaim(Keys.USER_ID, owner.toString()),
+            TokenClaim(Keys.SESSION_ID, sessionId.toString()),
+        )
+    }
 
     private fun smallPng(): ByteArray =
         ByteArrayOutputStream().use { out ->
@@ -66,9 +91,94 @@ class FileRoutesTest {
         }
 
     @Test
+    fun privateMediaSupportsRangeAndHeadAndTheTicketStopsWorkingAfterWithdrawal() =
+        testApplication {
+            environment { config = ApplicationConfig("application-test.conf") }
+            startApplication()
+            val author = TestDb.user("media-author")
+            val member = TestDb.user("media-member")
+            val outsider = TestDb.user("media-outsider")
+            val conversation = TestDb.privateConversation(author, member)
+            val memberToken = tokenFor(member)
+            val outsiderToken = tokenFor(outsider)
+            val key = "test-${Uuid.random()}.jpg"
+            val original = File("private-uploads/file", key)
+            val thumb = File(original.parentFile, "thumb_$key")
+            try {
+                original.writeBytes(byteArrayOf(3, 4, 5, 6))
+                thumb.writeBytes(byteArrayOf(7, 8, 9))
+                val repo = MessageDataSourceImpl()
+                val message =
+                    assertNotNull(
+                        repo.insertMessage(
+                            conversation,
+                            author,
+                            ImageContent(
+                                "/v1/files/content/$key",
+                                "private.jpg",
+                                1,
+                                1,
+                                4,
+                                thumbnailUrl = "/v1/files/content/$key?variant=preview",
+                            ),
+                            MessageCategory.NORMAL,
+                            MessageRenderType.IMAGE,
+                            null,
+                            Uuid.random(),
+                        ),
+                    ).first
+                val scope = "conversationId=$conversation&variant=preview"
+                val ticketPath = "/v1/files/content/$key/ticket?$scope"
+                assertEquals(HttpStatusCode.NotFound, client.post(ticketPath) { bearerAuth(outsiderToken) }.status)
+                assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/files/content/$key?$scope").status)
+                val ticket = client.post(ticketPath) { bearerAuth(memberToken) }.bodyAsText()
+                val url = "/v1/files/play/$key?$scope&ticket=$ticket"
+                val issued = JWT.decode(ticket)
+                val expired =
+                    JWT
+                        .create()
+                        .withIssuer(tokenConfig.issuer)
+                        .withAudience("${tokenConfig.audience}:chat-media")
+                        .withSubject(issued.subject)
+                        .withClaim("scope", issued.getClaim("scope").asString())
+                        .withClaim("sid", issued.getClaim("sid").asString())
+                        .withExpiresAt(
+                            java.time.Instant
+                                .now()
+                                .minusSeconds(1),
+                        ).sign(Algorithm.HMAC256(tokenConfig.secret))
+                assertEquals(HttpStatusCode.NotFound, client.get(url.replace(ticket, expired)).status)
+                val range = client.get(url) { header(HttpHeaders.Range, "bytes=1-2") }
+                assertEquals(HttpStatusCode.PartialContent, range.status)
+                assertEquals("bytes 1-2/3", range.headers[HttpHeaders.ContentRange])
+                assertContentEquals(byteArrayOf(8, 9), range.body<ByteArray>())
+                assertEquals(HttpStatusCode.OK, client.head(url).status)
+                assertEquals(HttpStatusCode.NotFound, client.get(url.replace("variant=preview", "variant=original")).status)
+                val renewal = client.post(ticketPath) { bearerAuth(memberToken) }
+                assertEquals(HttpStatusCode.OK, renewal.status)
+                assertEquals(HttpStatusCode.OK, client.get(url.replace(ticket, renewal.bodyAsText())).status)
+
+                val sid = Uuid.parse(issued.getClaim("sid").asString())
+                assertTrue(AuthSessionSourceImpl().revokeById(sid, member))
+                assertEquals(HttpStatusCode.NotFound, client.get(url).status)
+                assertEquals(HttpStatusCode.Unauthorized, client.post(ticketPath) { bearerAuth(memberToken) }.status)
+
+                val activeToken = tokenFor(member)
+                val activeTicket = client.post(ticketPath) { bearerAuth(activeToken) }.bodyAsText()
+                assertTrue(repo.revokeMessage(message.id))
+                assertEquals(HttpStatusCode.NotFound, client.get(url.replace(ticket, activeTicket)).status)
+                assertEquals(HttpStatusCode.NotFound, client.post(ticketPath) { bearerAuth(activeToken) }.status)
+            } finally {
+                original.delete()
+                thumb.delete()
+            }
+        }
+
+    @Test
     fun oversizedUploadIsRejectedWithPayloadTooLarge() =
         testApplication {
             environment { config = ApplicationConfig("application-test.conf") }
+            startApplication()
 
             val imageDir = File("uploads/image").apply { mkdirs() }
             val before = imageDir.listFiles()?.size ?: 0
@@ -104,6 +214,7 @@ class FileRoutesTest {
     fun secondFilePartIsRejectedWithBadRequest() =
         testApplication {
             environment { config = ApplicationConfig("application-test.conf") }
+            startApplication()
 
             val bytes = smallPng()
             val response =
@@ -142,6 +253,7 @@ class FileRoutesTest {
     fun groupAvatarForNonParticipantWritesNoFile() =
         testApplication {
             environment { config = ApplicationConfig("application-test.conf") }
+            startApplication()
 
             val avatarDir = File("uploads/avatar").apply { mkdirs() }
             val before = avatarDir.listFiles()?.size ?: 0
@@ -175,6 +287,7 @@ class FileRoutesTest {
     fun secondAvatarPartRemovesTheFirstAvatarFromDisk() =
         testApplication {
             environment { config = ApplicationConfig("application-test.conf") }
+            startApplication()
 
             val avatarDir = File("uploads/avatar").apply { mkdirs() }
             val before = avatarDir.listFiles()?.size ?: 0
@@ -222,9 +335,14 @@ class FileRoutesTest {
             val avatarDir = File("uploads/avatar").apply { mkdirs() }
             val before = avatarDir.listFiles()?.size ?: 0
 
-            // The token user does not exist, so updateProfile returns Err only
-            // AFTER the avatar bytes are on disk. A returned Err means the
-            // reference was definitely not written, so the file must go.
+            val rejectingUserService = mockk<UserService>()
+            coEvery { rejectingUserService.updateProfile(any(), any()) } returns Err(UserError.NotFound)
+            application {
+                monitor.subscribe(ApplicationStarted) { app ->
+                    app.getKoin().loadModules(listOf(module { single { rejectingUserService } }))
+                }
+            }
+            startApplication()
             val response =
                 client.post("/v1/files/avatar?isGroup=false") {
                     bearerAuth(tokenFor())
@@ -270,6 +388,7 @@ class FileRoutesTest {
             val avatarDir = File("uploads/avatar").apply { mkdirs() }
             val before = avatarDir.listFiles()?.size ?: 0
 
+            startApplication()
             val response =
                 client.post("/v1/files/avatar?isGroup=false") {
                     bearerAuth(tokenFor())
@@ -310,6 +429,7 @@ class FileRoutesTest {
             // deleting it would leave a dangling reference.
             val crashingSettings =
                 ConversationSettingsService(
+                    conversationRepository = ConversationDataSourceImpl(),
                     conversationParticipantRepository = ConversationParticipantDataSourceImpl(),
                     groupProfileRepository = GroupProfileDataSourceImpl(),
                     eventBus = ExplodingConversationEventBus(),
@@ -323,6 +443,7 @@ class FileRoutesTest {
             val avatarDir = File("uploads/avatar").apply { mkdirs() }
             val before = avatarDir.listFiles()?.size ?: 0
 
+            startApplication()
             val response =
                 client.post("/v1/files/avatar?isGroup=true&targetId=$conversationId") {
                     bearerAuth(tokenFor(owner))

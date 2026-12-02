@@ -10,6 +10,7 @@ import com.github.woodsmarshes.chat.events.ConversationEvent
 import com.github.woodsmarshes.chat.events.EventBus
 import com.github.woodsmarshes.chat.events.MessageEvent
 import com.github.woodsmarshes.chat.events.getConversationId
+import com.github.woodsmarshes.chat.repository.AuthSessionRepository
 import com.github.woodsmarshes.chat.websocket.RealtimeDelivery
 import com.github.woodsmarshes.chat.websocket.WebSocketSessionManager
 import io.ktor.server.websocket.WebSocketServerSession
@@ -34,8 +35,10 @@ class RealtimeService(
     private val sessionManager: WebSocketSessionManager,
     private val scope: CoroutineScope,
     private val syncService: SyncService,
+    private val authSessions: AuthSessionRepository,
     private val typingDebounceMs: Long = 1_000L,
 ) {
+    private val deviceSessions = ConcurrentHashMap<WebSocketServerSession, Uuid>()
     private val typingDebounceMap = ConcurrentHashMap<Uuid, Job>()
 
     init {
@@ -86,10 +89,16 @@ class RealtimeService(
     suspend fun initializeWebSocketConnection(
         userId: Uuid,
         session: WebSocketServerSession,
+        sessionId: Uuid,
     ) {
+        deviceSessions[session] = sessionId
         sessionManager.addUserSession(userId, session)
         if (!delivery.registerSession(session)) {
             throw IllegalStateException("Failed to register websocket session for user $userId")
+        }
+        if (!authSessions.isActive(sessionId, userId)) {
+            delivery.closeSession(session)
+            throw CancellationException("Device session is no longer active")
         }
         val heads = syncService.getHeads(userId)
         delivery.sendToSession(
@@ -100,6 +109,17 @@ class RealtimeService(
                     timestamp = Clock.System.now(),
                 ),
         )
+    }
+
+    fun disconnectDevice(sessionId: Uuid) {
+        deviceSessions.forEach { (socket, id) -> if (id == sessionId) delivery.closeSession(socket) }
+    }
+
+    suspend fun disconnectRevokedDevices(userId: Uuid) {
+        sessionManager.getUserSessions(userId).forEach { socket ->
+            val id = deviceSessions[socket] ?: return@forEach
+            if (!authSessions.isActive(id, userId)) delivery.closeSession(socket)
+        }
     }
 
     /**
@@ -115,6 +135,7 @@ class RealtimeService(
      * 清理 WebSocket 连接
      */
     fun cleanupWebSocketConnection(session: WebSocketServerSession) {
+        deviceSessions.remove(session)
         val userId = sessionManager.getUserIdBySession(session)
         if (userId != null) {
             typingDebounceMap[userId]?.cancel()
@@ -213,6 +234,13 @@ class RealtimeService(
                             creatorId = event.creatorId,
                             timestamp = event.timestamp,
                         ),
+                )
+            }
+
+            is ConversationEvent.ConversationArchived -> {
+                delivery.sendToConversation(
+                    event.conversationId,
+                    ConversationEventResponse.ConversationArchived(event.conversationId, event.timestamp),
                 )
             }
 

@@ -4,6 +4,7 @@ import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.github.woodsmarshes.chat.base.ServerConfig
 import com.github.woodsmarshes.chat.base.UserAccessCache
+import com.github.woodsmarshes.chat.repository.AuthSessionRepository
 import com.github.woodsmarshes.chat.utils.Keys
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.auth.AuthScheme
@@ -20,6 +21,7 @@ import kotlin.uuid.Uuid
 fun Application.configureSecurity() {
     val appConfig by inject<ServerConfig>()
     val userAccessCache by inject<UserAccessCache>()
+    val sessions by inject<AuthSessionRepository>()
     val config = appConfig.tokenConfig
 
     authentication {
@@ -34,16 +36,17 @@ fun Application.configureSecurity() {
             )
             validate { credential ->
                 if (!credential.payload.audience.contains(config.audience)) return@validate null
-                // Stateless access tokens cannot be revoked individually, so
-                // a ban only takes effect here: the cached ban state rejects
-                // the token within the cache TTL (or immediately after an
-                // explicit invalidate on ban/unban).
                 val userId =
                     credential.payload
                         .getClaim(Keys.USER_ID)
                         .asString()
-                        ?.let { Uuid.parseOrNull(it) }
-                if (userId != null && userAccessCache.isBanned(userId)) return@validate null
+                        ?.let(Uuid::parseOrNull) ?: return@validate null
+                val sessionId =
+                    credential.payload
+                        .getClaim(Keys.SESSION_ID)
+                        .asString()
+                        ?.let(Uuid::parseOrNull) ?: return@validate null
+                if (userAccessCache.isBanned(userId) || !sessions.isActive(sessionId, userId)) return@validate null
                 JWTPrincipal(credential.payload)
             }
             challenge { _, _ ->

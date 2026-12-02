@@ -19,6 +19,12 @@ sealed class ConversationEventResponse : RealtimeEvent {
     ) : ConversationEventResponse()
 
     @Serializable
+    data class ConversationArchived(
+        @ProtoNumber(1) val conversationId: Uuid,
+        @ProtoNumber(2) val timestamp: Instant,
+    ) : ConversationEventResponse()
+
+    @Serializable
     data class ConversationDeleted(
         @ProtoNumber(1) val conversationId: Uuid,
         @ProtoNumber(2) val deleterId: Uuid,

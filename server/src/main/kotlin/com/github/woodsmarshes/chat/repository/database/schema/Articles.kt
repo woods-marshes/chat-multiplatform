@@ -3,6 +3,7 @@ package com.github.woodsmarshes.chat.repository.database.schema
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import com.github.woodsmarshes.chat.core.model.ArticleStats
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import org.jetbrains.exposed.v1.core.dao.id.UuidTable
 import org.jetbrains.exposed.v1.datetime.timestamp
@@ -12,6 +13,7 @@ import kotlin.time.Clock
 object Articles : UuidTable(name = "articles", uuidVersion = UuidVersion.V7) {
     val title = varchar("title", length = 512)
     val content = jsonb<JsonElement>("content", ProjectJson)
+    val publishedSnapshot = jsonb<PublishedArticle>("published_snapshot", ProjectJson).nullable()
     val authorId = reference("author_id", Users)
     val status = enumerationByName("status", 32, ArticleStatus::class)
     val excerpt = text("excerpt").nullable()
@@ -31,3 +33,11 @@ object Articles : UuidTable(name = "articles", uuidVersion = UuidVersion.V7) {
         uniqueIndex(slug)
     }
 }
+
+@Serializable
+data class PublishedArticle(
+    val title: String,
+    val content: JsonElement,
+    val excerpt: String?,
+    val coverImage: String?,
+)

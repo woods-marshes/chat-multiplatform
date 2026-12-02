@@ -6,6 +6,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.events.MessageEventRespons
 import com.github.woodsmarshes.chat.core.contract.dto.events.SyncScope
 import com.github.woodsmarshes.chat.core.model.ContactStatus
 import com.github.woodsmarshes.chat.core.model.FileContent
+import com.github.woodsmarshes.chat.core.model.FileType
 import com.github.woodsmarshes.chat.core.model.Message
 import com.github.woodsmarshes.chat.core.model.MessageCategory
 import com.github.woodsmarshes.chat.core.model.MessageContent
@@ -22,17 +23,13 @@ import com.github.woodsmarshes.chat.repository.PrivateFileSourceImpl
 import com.github.woodsmarshes.chat.repository.SyncDataSourceImpl
 import com.github.woodsmarshes.chat.repository.UserSettingDataSourceImpl
 import com.github.woodsmarshes.chat.repository.database.schema.Messages
-import com.github.woodsmarshes.chat.repository.database.schema.PrivateFiles
 import com.github.woodsmarshes.chat.support.TestDb
-import com.github.woodsmarshes.chat.utils.TemporaryUploadStoreImpl
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
-import org.jetbrains.exposed.v1.jdbc.upsert
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -59,22 +56,8 @@ class MessageFlowDatabaseTest {
     private val conversationRepository = ConversationDataSourceImpl()
     private val privateFileRepository = PrivateFileSourceImpl()
 
-    private val uploadStore = TemporaryUploadStoreImpl()
-    private val fileService =
-        FileService(
-            uploadStore = uploadStore,
-            privateFileRepository = privateFileRepository,
-            participantRepository = participantRepository,
-        )
-    private val attachments =
-        AttachmentLifecycle(
-            messageRepository = messageRepository,
-            fileService = fileService,
-            uploadStore = uploadStore,
-            privateFileRepository = privateFileRepository,
-            participantRepository = participantRepository,
-        )
-
+    private val fileService = FileService(privateFileRepository)
+    private val attachments = AttachmentLifecycle(messageRepository, fileService, privateFileRepository)
     private val service =
         MessageService(
             groupProfileRepository = GroupProfileDataSourceImpl(),
@@ -326,13 +309,13 @@ class MessageFlowDatabaseTest {
 
             // Simulate a completed upload: bytes on disk + pending registration
             // in the same store the service consults.
-            uploadStore.register(
+            privateFileRepository.registerUpload(
+                physical.name,
+                alice,
                 FileContent(url = url, fileName = "doc.pdf", mimeType = "application/pdf", size = 3),
-                listOf(physical.absolutePath),
-                uploaderId = alice,
             )
 
-            // Trusted through the pending store; the download mapping is
+            // Trusted through the pending store; the live attachment reference is
             // recorded in the same transaction as the message.
             val sent =
                 sendMessage(
@@ -341,7 +324,7 @@ class MessageFlowDatabaseTest {
                     FileContent(url = url, fileName = "doc.pdf", mimeType = "application/pdf", size = 3),
                 )
 
-            assertEquals(listOf(conversationId), privateFileRepository.getConversationsForFile(fileName))
+            assertTrue(messageRepository.hasLiveAttachmentReference(fileName))
 
             // Members of a conversation the file reached may download it; an
             // outsider holding the exact URL may not.
@@ -352,7 +335,24 @@ class MessageFlowDatabaseTest {
             service.withdrawMessage(alice, sent.id)
 
             assertFalse(physical.exists(), "unreferenced attachment must be deleted")
-            assertEquals(emptyList(), privateFileRepository.getConversationsForFile(fileName))
+            assertFalse(messageRepository.hasLiveAttachmentReference(fileName))
+        }
+
+    @Test
+    fun pendingMediaSurvivesANewServiceAndArchivedHistoryCanStillReadIt(): Unit =
+        runBlocking {
+            val alice = TestDb.user("author")
+            val bob = TestDb.user("reader")
+            TestDb.contacts(alice, bob)
+            val conversation = TestDb.privateConversation(alice, bob)
+            val original = assertNotNull(fileService.uploadFile(FileType.FILE, "restart.txt", byteArrayOf(1), "text/plain", alice).get())
+            val key = original.url.substringAfterLast('/')
+            storedFiles.add(File("private-uploads/file", key))
+            val newProcess = AttachmentLifecycle(MessageDataSourceImpl(), FileService(PrivateFileSourceImpl()), PrivateFileSourceImpl())
+            assertEquals(original, newProcess.resolveTrustedMedia(original, alice))
+            sendMessage(alice, conversation, original)
+            assertNotNull(conversationRepository.archiveConversation(conversation))
+            assertNotNull(fileService.resolveAuthorizedPrivateFile(key, bob, conversation))
         }
 
     @Test
@@ -372,10 +372,10 @@ class MessageFlowDatabaseTest {
             physical.writeBytes(byteArrayOf(1, 2, 3))
             storedFiles.add(physical)
 
-            uploadStore.register(
+            privateFileRepository.registerUpload(
+                physical.name,
+                alice,
                 FileContent(url = url, fileName = "quarterly-report.pdf", mimeType = "application/pdf", size = 3),
-                listOf(physical.absolutePath),
-                uploaderId = alice,
             )
 
             val firstMsg =
@@ -393,15 +393,17 @@ class MessageFlowDatabaseTest {
 
             // Withdraw only the first message: the forwarded message in conversationAC
             // still references the same storage URL (even with a different display
-            // fileName), so the file and conversation mappings must survive.
+            // fileName), so the file must survive.
             service.withdrawMessage(alice, firstMsg.id)
             assertTrue(physical.exists(), "file must survive while another live message still references its storage URL")
-            assertNotNull(fileService.resolveAuthorizedPrivateFile(uniqueName, carol))
+            assertNull(fileService.resolveAuthorizedPrivateFile(uniqueName, alice, conversationAB))
+            assertNull(fileService.resolveAuthorizedPrivateFile(uniqueName, bob, conversationAB))
+            assertNotNull(fileService.resolveAuthorizedPrivateFile(uniqueName, carol, conversationAC))
 
-            // Withdraw the last remaining reference: now the file and mappings are collected.
+            // Withdraw the last remaining reference: now the file is collected.
             service.withdrawMessage(alice, forwardedMsg.id)
             assertFalse(physical.exists(), "file must be collected once all referencing messages are withdrawn")
-            assertEquals(emptyList(), privateFileRepository.getConversationsForFile(uniqueName))
+            assertFalse(messageRepository.hasLiveAttachmentReference(uniqueName))
         }
 
     @Test
@@ -421,10 +423,10 @@ class MessageFlowDatabaseTest {
             physical.writeBytes(byteArrayOf(7, 8, 9))
             storedFiles.add(physical)
 
-            uploadStore.register(
+            privateFileRepository.registerUpload(
+                physical.name,
+                alice,
                 FileContent(url = url, fileName = "secret.pdf", mimeType = "application/pdf", size = 3),
-                listOf(physical.absolutePath),
-                uploaderId = alice,
             )
 
             // Mallory guesses the pending URL before Alice sends it: rejected.
@@ -443,8 +445,6 @@ class MessageFlowDatabaseTest {
                 conversationAB,
                 FileContent(url = url, fileName = "secret.pdf", mimeType = "application/pdf", size = 3),
             )
-            // Evict from pending store so forwarding goes through DB authorization.
-            uploadStore.cleanExpiredFiles(0)
 
             // Mallory is not a participant of conversationAB, so forwarding the URL
             // into conversationMB is rejected and grants no download access.
@@ -457,75 +457,6 @@ class MessageFlowDatabaseTest {
                 )
             assertEquals(MessageError.MediaExpired, hijackForward.getError())
             assertNull(fileService.resolveAuthorizedPrivateFile(uniqueName, mallory))
-        }
-
-    @Test
-    fun legacyFileMessageInOriginalSchemaSurvivesForwardedMessageWithdraw() =
-        runBlocking {
-            val alice = TestDb.user("alice")
-            val bob = TestDb.user("bob")
-            val carol = TestDb.user("carol")
-            TestDb.contacts(alice, bob)
-            TestDb.contacts(alice, carol)
-            val conversationAB = TestDb.privateConversation(alice, bob)
-            val conversationAC = TestDb.privateConversation(alice, carol)
-
-            val uniqueName = "legacy-${Uuid.random()}.pdf"
-            val url = "/v1/files/content/$uniqueName"
-            val physical = File("private-uploads/file", uniqueName)
-            physical.writeBytes(byteArrayOf(4, 5, 6))
-            storedFiles.add(physical)
-
-            // Seed a pre-existing message and its conversation-level mapping row
-            // directly in the current schema without a client request id,
-            // searchText = display name != uniqueName).
-            val legacyMessageId =
-                transaction(TestDb.database) {
-                    val insertedRow =
-                        Messages
-                            .insert {
-                                it[Messages.conversationId] = conversationAB
-                                it[Messages.senderId] = alice
-                                it[Messages.content] =
-                                    FileContent(
-                                        url = url,
-                                        fileName = "legacy-display-name.pdf",
-                                        mimeType = "application/pdf",
-                                        size = 3,
-                                    )
-                                it[Messages.searchText] = "legacy-display-name.pdf"
-                                it[Messages.category] = MessageCategory.NORMAL
-                                it[Messages.renderType] = MessageRenderType.FILE
-                                it[Messages.createdAt] =
-                                    kotlin.time.Clock.System
-                                        .now()
-                            }.resultedValues!!
-                            .single()
-                    PrivateFiles.upsert {
-                        it[this.fileName] = uniqueName
-                        it[this.conversationId] = conversationAB
-                    }
-                    insertedRow[Messages.id].value
-                }
-
-            // Alice forwards the legacy attachment into conversationAC under a new display name,
-            // then withdraws the forwarded copy.
-            val forwarded =
-                sendMessage(
-                    alice,
-                    conversationAC,
-                    FileContent(url = url, fileName = "forwarded-copy.pdf", mimeType = "application/pdf", size = 3),
-                )
-            service.withdrawMessage(alice, forwarded.id)
-
-            // The legacy message in conversationAB is still live, so the file and mappings stay intact.
-            assertTrue(physical.exists(), "legacy file message must prevent premature GC")
-            assertNotNull(fileService.resolveAuthorizedPrivateFile(uniqueName, bob))
-
-            // Once the legacy message itself is withdrawn, zero live references remain and GC cleans up.
-            service.withdrawMessage(alice, legacyMessageId)
-            assertFalse(physical.exists(), "file must be collected after the legacy message is also withdrawn")
-            assertEquals(emptyList(), privateFileRepository.getConversationsForFile(uniqueName))
         }
 
     @Test
@@ -542,10 +473,10 @@ class MessageFlowDatabaseTest {
             physical.writeBytes(byteArrayOf(1, 2, 3))
             storedFiles.add(physical)
 
-            uploadStore.register(
+            privateFileRepository.registerUpload(
+                physical.name,
+                alice,
                 FileContent(url = url, fileName = "once.pdf", mimeType = "application/pdf", size = 3),
-                listOf(physical.absolutePath),
-                uploaderId = alice,
             )
 
             val firstMsg =
@@ -581,11 +512,7 @@ class MessageFlowDatabaseTest {
             physical.writeBytes(byteArrayOf(1, 2, 3))
             storedFiles.add(physical)
 
-            uploadStore.register(
-                FileContent(url = url, fileName = "ownerless.pdf", mimeType = "application/pdf", size = 3),
-                listOf(physical.absolutePath),
-                uploaderId = null,
-            )
+            // A file without an upload record has no owner.
 
             val attempt =
                 service.sendMessage(

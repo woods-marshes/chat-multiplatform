@@ -71,6 +71,7 @@ class AdminServiceTest {
             sessionIndex,
             realtimeDelivery,
             adminAuditLogRepository,
+            mockk<AttachmentLifecycle>(relaxed = true),
         )
 
     private fun user(
@@ -216,6 +217,7 @@ class AdminServiceTest {
             val adminId = Uuid.random()
             val messageId = Uuid.random()
             coEvery { userRepository.getUserById(adminId) } returns user(UserRole.ADMIN)
+            coEvery { messageRepository.getMessageById(messageId) } returns null
             coEvery { messageRepository.revokeMessage(messageId) } returns false
 
             val result = service.revokeMessage(adminId, messageId)
@@ -383,13 +385,13 @@ class AdminServiceTest {
                     lastMessageId = null,
                 )
             coEvery { userRepository.getUserById(adminId) } returns user(UserRole.ADMIN)
-            coEvery { conversationRepository.getConversationIncludeDeleted(conversation.id) } returns conversation
-            coEvery { conversationRepository.softDeleteConversation(conversation.id, adminId) } returns true
+            coEvery { conversationRepository.lockConversation(conversation.id) } returns conversation
+            coEvery { conversationRepository.archiveConversation(conversation.id) } returns Clock.System.now()
 
             val result = service.deleteConversation(adminId, conversation.id)
 
             assertTrue(result.isOk)
-            coVerify(exactly = 1) { conversationRepository.softDeleteConversation(conversation.id, adminId) }
+            coVerify(exactly = 1) { conversationRepository.archiveConversation(conversation.id) }
         }
 
     @Test
@@ -398,7 +400,7 @@ class AdminServiceTest {
             val adminId = Uuid.random()
             val conversationId = Uuid.random()
             coEvery { userRepository.getUserById(adminId) } returns user(UserRole.ADMIN)
-            coEvery { conversationRepository.getConversationIncludeDeleted(conversationId) } returns null
+            coEvery { conversationRepository.lockConversation(conversationId) } returns null
 
             val result = service.deleteConversation(adminId, conversationId)
 
@@ -619,6 +621,7 @@ class AdminServiceTest {
             val adminId = Uuid.random()
             val messageId = Uuid.random()
             coEvery { userRepository.getUserById(adminId) } returns user(UserRole.ADMIN)
+            coEvery { messageRepository.getMessageById(messageId) } returns null
             coEvery { messageRepository.revokeMessage(messageId) } returns false
 
             val result = service.revokeMessage(adminId, messageId)

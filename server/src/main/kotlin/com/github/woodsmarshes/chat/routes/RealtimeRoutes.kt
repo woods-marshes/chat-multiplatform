@@ -7,8 +7,10 @@ import com.github.woodsmarshes.chat.core.contract.dto.events.RealtimeEvent
 import com.github.woodsmarshes.chat.core.contract.dto.events.SocketErrorResponse
 import com.github.woodsmarshes.chat.core.model.Message
 import com.github.woodsmarshes.chat.core.model.error.MessageError
+import com.github.woodsmarshes.chat.repository.AuthSessionRepository
 import com.github.woodsmarshes.chat.service.MessageService
 import com.github.woodsmarshes.chat.service.RealtimeService
+import com.github.woodsmarshes.chat.utils.extractSessionId
 import com.github.woodsmarshes.chat.utils.extractUserIdFromWebSocket
 import com.github.woodsmarshes.chat.utils.mapToStatus
 import io.ktor.serialization.WebsocketConverterNotFoundException
@@ -34,10 +36,12 @@ fun Route.realtimeRoutes() {
     val realtimeService by inject<RealtimeService>()
     val messageService by inject<MessageService>()
     val log by inject<Logger>()
+    val sessions by inject<AuthSessionRepository>()
     webSocket("/ws") {
         val userId = call.extractUserIdFromWebSocket()
-        if (userId == null) {
-            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "UserId missing"))
+        val sessionId = call.extractSessionId()
+        if (userId == null || sessionId == null) {
+            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Session identity missing"))
             return@webSocket
         }
 
@@ -45,11 +49,14 @@ fun Route.realtimeRoutes() {
             realtimeService.initializeWebSocketConnection(
                 userId = userId,
                 session = this,
+                sessionId = sessionId,
             )
 
             while (isActive) {
                 try {
-                    when (val result = receiveDeserialized<MessageRequest>()) {
+                    val result = receiveDeserialized<MessageRequest>()
+                    if (!sessions.isActive(sessionId, userId)) break
+                    when (result) {
                         is MessageRequest.Send -> {
                             messageService
                                 .sendMessage(
@@ -151,6 +158,8 @@ fun Route.realtimeRoutes() {
                     break
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             realtimeService.handleWebSocketException(e, userId, this)
         } finally {

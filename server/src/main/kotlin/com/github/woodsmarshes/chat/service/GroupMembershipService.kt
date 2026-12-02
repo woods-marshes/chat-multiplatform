@@ -38,18 +38,23 @@ class GroupMembershipService(
         userIds: List<Uuid>,
     ): Result<Unit, ConversationError> =
         coroutineBinding {
-            val (participant, group, conversation) =
-                conversationParticipantRepository.getGroupParticipantContext(
-                    inviterId,
-                    conversationId,
-                ) ?: Err(ConversationError.NotParticipant).bind()
-            conversation.deletedAt?.let { Err(ConversationError.Deleted).bind() }
-            val inviterRole = participant.role
-            if (!group.settings.allowMemberInvite && inviterRole !in setOf(ConversationRole.OWNER, ConversationRole.ADMIN)) {
-                Err(ConversationError.PermissionDenied).bind()
-            }
-            val friendIds = userIds.intersect(contactRepository.getFriendIds(inviterId).toSet())
-            val invited = conversationParticipantRepository.inviteUsersToConversation(conversationId, inviterId, friendIds)
+            val invited =
+                inTransaction {
+                    val locked = conversationRepository.lockConversation(conversationId) ?: Err(ConversationError.NotParticipant).bind()
+                    if (locked.archivedAt != null || locked.deletedAt != null) Err(ConversationError.Deleted).bind()
+                    val (participant, group, conversation) =
+                        conversationParticipantRepository.getGroupParticipantContext(
+                            inviterId,
+                            conversationId,
+                        ) ?: Err(ConversationError.NotParticipant).bind()
+                    if (conversation.archivedAt != null || conversation.deletedAt != null) Err(ConversationError.Deleted).bind()
+                    val inviterRole = participant.role
+                    if (!group.settings.allowMemberInvite && inviterRole !in setOf(ConversationRole.OWNER, ConversationRole.ADMIN)) {
+                        Err(ConversationError.PermissionDenied).bind()
+                    }
+                    val friendIds = userIds.intersect(contactRepository.getFriendIds(inviterId).toSet())
+                    conversationParticipantRepository.inviteUsersToConversation(conversationId, inviterId, friendIds)
+                }
             if (invited.isNotEmpty()) {
                 eventBus.publishConversationEvent(
                     ConversationEvent.UserJoinedConversation(
@@ -76,54 +81,37 @@ class GroupMembershipService(
         message: String?,
     ): Result<Unit, ConversationError> =
         coroutineBinding {
-            val (conversation, groupProfile) =
-                conversationRepository.getConversationWithGroupProfile(conversationId)
-                    ?: Err(ConversationError.NotFound).bind()
-            val existingParticipant =
-                conversationParticipantRepository.getConversationParticipant(
-                    conversationId = conversationId,
-                    userId = userId,
-                )
-            if (existingParticipant != null) {
-                Err(ConversationError.UserAlreadyMember).bind()
-            }
-            if (groupProfile.settings.joinApprovalRequired) {
-                val request =
-                    groupJoinRequestRepository
-                        .insertGroupJoinRequest(
-                            conversationId = conversationId,
-                            applicantId = userId,
-                            message = message,
-                        ) ?: Err(ConversationError.RequestAlreadyPending).bind()
-                eventBus.publishConversationEvent(
-                    ConversationEvent.GroupJoinRequest(
-                        requestId = request.id,
-                        conversationId = conversationId,
-                        applicantId = request.applicantId,
-                        message = message,
-                        timestamp = Clock.System.now(),
-                    ),
-                )
-            } else {
-                conversationParticipantRepository.insertConversationParticipant(
-                    ConversationParticipant(
-                        conversationId = conversationId,
-                        userId = userId,
-                        role = ConversationRole.MEMBER,
-                        lastReadMessageId = null,
-                        joinedAt = Clock.System.now(),
-                        settings = ParticipantSettings(),
-                    ),
-                ) ?: Err(ConversationError.OperationFailed).bind()
-                eventBus.publishConversationEvent(
-                    ConversationEvent.UserJoinedConversation(
-                        conversationId = conversationId,
-                        userId = listOf(userId),
-                        inviterId = null,
-                        timestamp = Clock.System.now(),
-                    ),
-                )
-            }
+            val event =
+                inTransaction {
+                    val locked = conversationRepository.lockConversation(conversationId) ?: Err(ConversationError.NotFound).bind()
+                    if (locked.archivedAt != null || locked.deletedAt != null) Err(ConversationError.Deleted).bind()
+                    val (_, groupProfile) =
+                        conversationRepository.getConversationWithGroupProfile(conversationId)
+                            ?: Err(ConversationError.NotFound).bind()
+                    if (conversationParticipantRepository.getConversationParticipant(userId, conversationId) != null) {
+                        Err(ConversationError.UserAlreadyMember).bind()
+                    }
+                    val now = Clock.System.now()
+                    if (groupProfile.settings.joinApprovalRequired) {
+                        val request =
+                            groupJoinRequestRepository.insertGroupJoinRequest(conversationId, userId, message)
+                                ?: Err(ConversationError.RequestAlreadyPending).bind()
+                        ConversationEvent.GroupJoinRequest(request.id, conversationId, request.applicantId, message, now)
+                    } else {
+                        conversationParticipantRepository.insertConversationParticipant(
+                            ConversationParticipant(
+                                conversationId,
+                                userId,
+                                ConversationRole.MEMBER,
+                                null,
+                                now,
+                                settings = ParticipantSettings(),
+                            ),
+                        ) ?: Err(ConversationError.OperationFailed).bind()
+                        ConversationEvent.UserJoinedConversation(conversationId, listOf(userId), null, now)
+                    }
+                }
+            eventBus.publishConversationEvent(event)
         }
 
     suspend fun leaveGroup(
@@ -131,26 +119,31 @@ class GroupMembershipService(
         userId: Uuid,
     ): Result<Unit, ConversationError> =
         coroutineBinding {
-            val (conversation, _) =
-                conversationRepository.getConversationWithGroupProfile(conversationId)
-                    ?: Err(ConversationError.NotFound).bind()
-            if (conversation.type != ConversationType.GROUP) {
-                Err(ConversationError.InvalidRequest).bind()
-            }
-            val participant =
-                conversationParticipantRepository.getConversationParticipant(
-                    conversationId = conversationId,
-                    userId = userId,
-                ) ?: Err(ConversationError.NotParticipant).bind()
-            if (participant.role == ConversationRole.OWNER) {
-                // The owner cannot leave: doing so would orphan the group.
-                Err(ConversationError.PermissionDenied).bind()
-            }
             val success =
-                conversationParticipantRepository.deleteConversationParticipant(
-                    userId = userId,
-                    conversationId = conversationId,
-                )
+                inTransaction {
+                    val locked = conversationRepository.lockConversation(conversationId) ?: Err(ConversationError.NotFound).bind()
+                    if (locked.archivedAt != null || locked.deletedAt != null) Err(ConversationError.Deleted).bind()
+                    val (conversation, _) =
+                        conversationRepository.getConversationWithGroupProfile(conversationId)
+                            ?: Err(ConversationError.NotFound).bind()
+                    if (conversation.archivedAt != null) Err(ConversationError.Deleted).bind()
+                    if (conversation.type != ConversationType.GROUP) {
+                        Err(ConversationError.InvalidRequest).bind()
+                    }
+                    val participant =
+                        conversationParticipantRepository.getConversationParticipant(
+                            conversationId = conversationId,
+                            userId = userId,
+                        ) ?: Err(ConversationError.NotParticipant).bind()
+                    if (participant.role == ConversationRole.OWNER) {
+                        // The owner cannot leave: doing so would orphan the group.
+                        Err(ConversationError.PermissionDenied).bind()
+                    }
+                    conversationParticipantRepository.deleteConversationParticipant(
+                        userId = userId,
+                        conversationId = conversationId,
+                    )
+                }
             if (success) {
                 eventBus.publishConversationEvent(
                     ConversationEvent.UserLeftConversation(
@@ -272,6 +265,12 @@ class GroupMembershipService(
             // instead of returning null and committing half-applied batches.
             val approvedJoinRequests =
                 inTransaction {
+                    conversationIds.sortedBy { it.toString() }.forEach { id ->
+                        val locked = conversationRepository.lockConversation(id) ?: Err(ConversationError.NotFound).bind()
+                        if (locked.archivedAt != null || locked.deletedAt != null) Err(ConversationError.Deleted).bind()
+                        val role = conversationParticipantRepository.getConversationParticipant(adminId, id)?.role
+                        if (role !in setOf(ConversationRole.ADMIN, ConversationRole.OWNER)) Err(ConversationError.PermissionDenied).bind()
+                    }
                     val success = groupJoinRequestRepository.updateGroupJoinRequests(adminId, updates)
                     if (!success) {
                         Err(ConversationError.OperationFailed).bind()

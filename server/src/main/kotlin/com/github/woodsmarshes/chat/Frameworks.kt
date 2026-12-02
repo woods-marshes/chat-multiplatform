@@ -10,11 +10,12 @@ import com.github.woodsmarshes.chat.repository.AdminAuditLogRepository
 import com.github.woodsmarshes.chat.repository.AuthSessionRepository
 import com.github.woodsmarshes.chat.repository.SyncRepository
 import com.github.woodsmarshes.chat.repository.UserRepository
-import com.github.woodsmarshes.chat.repository.database.schema.ALL_SCHEMA_TABLES
-import com.github.woodsmarshes.chat.repository.database.schema.PrivateFiles
+import com.github.woodsmarshes.chat.repository.database.schema.migrateSchema
+import com.github.woodsmarshes.chat.service.AttachmentLifecycle
 import com.github.woodsmarshes.chat.service.FileService
 import com.github.woodsmarshes.chat.service.RealtimeService
-import com.github.woodsmarshes.chat.utils.TemporaryUploadStore
+import com.github.woodsmarshes.chat.storage.AttachmentStorage
+import com.github.woodsmarshes.chat.storage.configureAttachmentStorage
 import com.github.woodsmarshes.chat.utils.closeHikariDataSource
 import com.github.woodsmarshes.chat.utils.connectToH2Database
 import com.github.woodsmarshes.chat.utils.connectToPostgresDatabase
@@ -36,9 +37,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jetbrains.exposed.v1.jdbc.Database
-import org.jetbrains.exposed.v1.jdbc.SchemaUtils
-import org.jetbrains.exposed.v1.jdbc.selectAll
-import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.koin.core.annotation.KoinExperimentalAPI
 import org.koin.fileProperties
 import org.koin.ktor.ext.getKoin
@@ -50,7 +48,6 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
 private const val DEFAULT_JWT_EXPIRY_MS = 1L * 60 * 60 * 1000 // 1 hour access token
-private const val EXPIRED_FILE_CLEANUP_MINUTES = 30L
 private const val SESSION_SWEEP_MINUTES = 60L
 private const val ARTIFACT_SWEEP_MINUTES = 60L
 private const val JOURNAL_SWEEP_MINUTES = 360L
@@ -69,10 +66,16 @@ fun Application.configureFrameworks() {
     requireProductionConfiguration(appConfig)
     val dbType = environment.config.propertyOrNull("database.type")?.getString() ?: "h2"
     val database = configureDatabase(appConfig, dbType)
-    configureSchema(database)
-    configurePrivateFileBackfill(database, dbType)
-    configureDependencyInjection(appConfig, environment.config, database, environment.log)
-    configureAdminBootstrap()
+    val attachmentStorage =
+        try {
+            migrateSchema(database)
+            configureAttachmentStorage(environment.config, database, dbType == "postgres")
+        } catch (e: Exception) {
+            closeHikariDataSource(database)
+            throw e
+        }
+    configureDependencyInjection(appConfig, environment.config, database, environment.log, attachmentStorage)
+    configureAdminBootstrap(database)
     configureUploadDirectories()
     configureSessionCleanup()
     configureFileCleanup()
@@ -161,68 +164,13 @@ private fun Application.configureDatabase(
         }
     }
 
-private fun configurePrivateFileBackfill(
-    database: Database,
-    dbType: String,
-) {
-    // One-time backfill: attachments sent before download authorization was
-    // introduced have no private_files rows. Runs only on PostgreSQL (the
-    // production dialect — H2 dev/test data is disposable) and only while the
-    // mapping table is still empty, so steady-state boots pay one COUNT.
-    if (dbType != "postgres") return
-    transaction(database) {
-        if (PrivateFiles.selectAll().count() > 0) return@transaction
-        exec(
-            """
-            INSERT INTO private_files (file_name, conversation_id, created_at)
-            SELECT DISTINCT substring(m.content->>'url' from '[^/]+$'), m.conversation_id, now()
-            FROM messages m
-            WHERE m.content->>'type' = 'FILE' AND m.content->>'url' LIKE '/v1/files/content/%'
-            ON CONFLICT DO NOTHING
-            """.trimIndent(),
-        )
-    }
-}
-
-private fun configureSchema(database: Database) {
-    transaction(database) {
-        // Creates tables that do not exist yet (e.g. private_files on a
-        // fresh database). createMissingTablesAndColumns was considered for
-        // widening this to existing tables, but it re-issues named unique
-        // constraints that H2 has already created, so new columns on
-        // existing databases are applied with explicit idempotent DDL below.
-        // The same defects (FK-index drops, constraint re-issue, unmapped
-        // column drops) were measured in the newer MigrationUtils diff on
-        // exposed-migration 1.5.0 — see SchemaDiffTest, the tripwire that
-        // flags when Exposed's H2 metadata readback is fixed and this block
-        // can finally be diff-driven.
-        SchemaUtils.create(*ALL_SCHEMA_TABLES.toTypedArray())
-        // SchemaUtils.create skips existing tables, so databases created
-        // before these additions never receive them from the schema objects.
-        exec("CREATE INDEX IF NOT EXISTS idx_conversation_participants_user_id ON conversation_participants (user_id)")
-        exec("ALTER TABLE messages ADD COLUMN IF NOT EXISTS client_request_id UUID")
-        // Unique across (sender, conversation, client_request_id): NULLs are
-        // distinct in both H2 and PostgreSQL, so system messages coexist.
-        exec(
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_request_id ON messages (user_id, conversation_id, client_request_id)",
-        )
-        exec("CREATE INDEX IF NOT EXISTS idx_sync_changes_created_at ON sync_changes (created_at)")
-        // Soft-ban flag and per-device session metadata, added after the
-        // original tables shipped; idempotent for existing databases.
-        exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS banned_at TIMESTAMP")
-        exec("ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS device_name VARCHAR(100)")
-        exec("ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS user_agent VARCHAR(500)")
-        exec("ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS ip_address VARCHAR(64)")
-        exec("ALTER TABLE auth_sessions ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMP")
-    }
-}
-
 @OptIn(KoinExperimentalAPI::class)
 private fun Application.configureDependencyInjection(
     appConfig: ServerConfig,
     serverConfig: ApplicationConfig,
     database: Database,
     log: Logger,
+    attachmentStorage: AttachmentStorage,
 ) {
     // Background consumers (realtime event collectors, delivery dispatch,
     // typing debounce) all run here; cancelled together on shutdown so tests
@@ -231,6 +179,7 @@ private fun Application.configureDependencyInjection(
 
     dependencies {
         provide<Logger> { log }
+        provide<AttachmentStorage> { attachmentStorage }
         provide<Database> { database }
         provide<ApplicationConfig> { serverConfig }
         provide<ServerConfig> { appConfig }
@@ -264,28 +213,13 @@ private fun Application.configureDependencyInjection(
 
     monitor.subscribe(ApplicationStopped) {
         realtimeScope.cancel()
+        runCatching { attachmentStorage.close() }.onFailure { log.error("Failed to close attachment storage", it) }
         it.getKoin().close()
         // Release THIS application's pooled connections and housekeeping
         // threads; repeated boots in one JVM (tests, restarts) otherwise
         // accumulate idle pools forever. Only the pool created above is
         // ours to stop — other Database instances in the JVM are not.
         closeHikariDataSource(database)
-    }
-}
-
-private fun Application.configureAdminBootstrap() {
-    launch(Dispatchers.IO) {
-        val userRepository = getKoin().get<UserRepository>()
-        val adminEmails = getKoin().get<ServerConfig>().adminEmails
-        if (adminEmails.isEmpty()) return@launch
-        try {
-            val promoted = userRepository.promoteByEmails(adminEmails)
-            if (promoted > 0) log.info("Promoted {} user(s) to ADMIN via admin.emails", promoted)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.error("Admin bootstrap failed; retry on next restart", e)
-        }
     }
 }
 
@@ -318,10 +252,10 @@ private fun Application.configureSessionCleanup() {
 
 private fun Application.configureFileCleanup() {
     launch(Dispatchers.IO) {
-        val uploadStore = getKoin().get<TemporaryUploadStore>()
+        val attachments = getKoin().get<AttachmentLifecycle>()
         while (isActive) {
             try {
-                uploadStore.cleanExpiredFiles(EXPIRED_FILE_CLEANUP_MINUTES.toInt())
+                attachments.sweepExpiredUploads()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -391,15 +325,6 @@ private fun Application.extractServerConfig(): ServerConfig {
                         ?: error("jwt.secret must be configured in application.conf"),
             ),
         development = development,
-        adminEmails =
-            config
-                .propertyOrNull("admin.emails")
-                ?.getString()
-                ?.split(',')
-                ?.map { it.trim().lowercase() }
-                ?.filter { it.isNotEmpty() }
-                ?.toSet()
-                ?: emptySet(),
         databaseConfig =
             DatabaseConfig(
                 url = config.propertyOrNull("postgres.url")?.getString() ?: "",

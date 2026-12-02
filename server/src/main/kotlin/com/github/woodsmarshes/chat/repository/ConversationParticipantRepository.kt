@@ -49,6 +49,7 @@ enum class ReadCursorUpdate { ADVANCED, UNCHANGED, INVALID }
 data class ReadCursorResult(
     val outcome: ReadCursorUpdate,
     val unreadCount: Long,
+    val isArchived: Boolean = false,
 )
 
 interface ConversationParticipantRepository {
@@ -280,7 +281,12 @@ class ConversationParticipantDataSourceImpl(
                             unreadCount = unreadCount.toInt(),
                         ),
                 )
-                ReadCursorResult(ReadCursorUpdate.ADVANCED, unreadCount)
+                val archived =
+                    Conversations
+                        .select(Conversations.archivedAt)
+                        .where { Conversations.id eq conversationId }
+                        .single()[Conversations.archivedAt] != null
+                ReadCursorResult(ReadCursorUpdate.ADVANCED, unreadCount, isArchived = archived)
             } else {
                 ReadCursorResult(ReadCursorUpdate.UNCHANGED, 0L)
             }

@@ -13,6 +13,7 @@ import com.github.woodsmarshes.chat.base.jwt.TokenService
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthResponse
 import com.github.woodsmarshes.chat.core.contract.dto.auth.LoginRequest
 import com.github.woodsmarshes.chat.core.contract.dto.auth.RegisterRequest
+import com.github.woodsmarshes.chat.core.model.User
 import com.github.woodsmarshes.chat.core.model.UserRole
 import com.github.woodsmarshes.chat.core.model.error.AuthError
 import com.github.woodsmarshes.chat.exceptions.AppException
@@ -77,7 +78,7 @@ class AuthService(
                                 email = request.email,
                                 passwordHash = saltedHash.hash,
                                 salt = saltedHash.salt,
-                                role = if (request.email.lowercase() in appConfig.adminEmails) UserRole.ADMIN else UserRole.MEMBER,
+                                role = UserRole.MEMBER,
                             ) ?: Err(AuthError.InsertionFailed).bind()
                         userSettingRepository.initSettings(user.id)
                             ?: Err(AuthError.InsertionFailed).bind()
@@ -113,7 +114,7 @@ class AuthService(
                 hashingService.verify(
                     request.password,
                     SaltedHash(
-                        hash = authInfo.passwordHash,
+                        hash = authInfo.passwordHash ?: Err(AuthError.InvalidCredentials).bind(),
                         salt = authInfo.salt,
                     ),
                 )
@@ -137,8 +138,7 @@ class AuthService(
 
     /**
      * Exchanges a live refresh token for a fresh access JWT and a rotated
-     * refresh token. The old session is revoked inside the same transaction,
-     * so a replayed token stops working immediately.
+     * refresh token. An atomic conditional update consumes the previous token without replacing the session.
      */
     suspend fun refreshSession(refreshToken: String): Result<AuthResponse, AuthError> =
         coroutineBinding {
@@ -153,36 +153,37 @@ class AuthService(
             // session survived (e.g. the ban-time revocation raced a rotation).
             if (user.bannedAt != null) Err(AuthError.AccountBanned).bind()
 
-            val rotated =
-                inTransaction {
-                    val revoked = authSessionRepository.revokeSession(tokenHash)
-                    val newRefreshToken = newOpaqueToken()
-                    // Rotation keeps the same device identity: the new session row
-                    // inherits the metadata of the one it replaces.
-                    val newSessionId =
-                        authSessionRepository.createSession(
-                            userId = session.userId,
-                            tokenHash = sha256(newRefreshToken),
-                            expiresAt = Clock.System.now() + REFRESH_TOKEN_TTL_DAYS.days,
-                            deviceName = session.deviceName,
-                            userAgent = session.userAgent,
-                            ipAddress = session.ipAddress,
-                        )
-                    if (!revoked || newSessionId == null) throw AppException(AuthError.InsertionFailed)
-                    newRefreshToken to newSessionId
-                }
-
+            val newRefreshToken = newOpaqueToken()
+            if (!authSessionRepository.rotateRefreshToken(
+                    tokenHash,
+                    sha256(newRefreshToken),
+                    Clock.System.now() + REFRESH_TOKEN_TTL_DAYS.days,
+                )
+            ) {
+                Err(AuthError.InvalidCredentials).bind()
+            }
             AuthResponse(
                 user = user,
-                accessToken = issueAccessToken(session.userId, rotated.second),
-                refreshToken = rotated.first,
+                accessToken = issueAccessToken(session.userId, session.id),
+                refreshToken = newRefreshToken,
             )
         }
 
+    internal suspend fun issueExternalSession(
+        user: User,
+        deviceInfo: DeviceInfo,
+    ): AuthResponse {
+        check(user.deletedAt == null && user.bannedAt == null && user.role == UserRole.MEMBER)
+        val (refreshToken, sessionId) = checkNotNull(issueRefreshToken(user.id, deviceInfo))
+        return AuthResponse(user = user, accessToken = issueAccessToken(user.id, sessionId), refreshToken = refreshToken)
+    }
+
     /** Revokes the session behind [refreshToken]; idempotent. */
-    suspend fun logoutSession(refreshToken: String): Result<Unit, AuthError> =
+    suspend fun logoutSession(refreshToken: String): Result<Uuid?, AuthError> =
         coroutineBinding {
-            authSessionRepository.revokeSession(sha256(refreshToken))
+            val hash = sha256(refreshToken)
+            val session = authSessionRepository.findActiveSession(hash)
+            session?.id?.takeIf { authSessionRepository.revokeSession(hash) }
         }
 
     /**

@@ -6,9 +6,9 @@ import org.jetbrains.exposed.v1.datetime.timestamp
 import kotlin.time.Clock
 
 /**
- * One row per issued refresh token. Only the SHA-256 hash of the opaque
+ * One row per device session. Only the SHA-256 hash of the opaque
  * token is stored, so a database leak does not leak usable credentials;
- * rotation marks the old row revoked and mints a fresh one.
+ * rotation replaces the stored hash without changing the session ID.
  */
 object AuthSessions : Table("auth_sessions") {
     val id = uuid("id")

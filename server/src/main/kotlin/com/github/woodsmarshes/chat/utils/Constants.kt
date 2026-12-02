@@ -13,3 +13,15 @@ const val PRIVATE_FILE_URL_PREFIX = "/v1/files/content/"
 
 /** URL prefix of the public static upload tree (images, media, avatars). */
 const val PUBLIC_UPLOAD_URL_PREFIX = "/uploads/"
+
+const val PRIVATE_ATTACHMENT_KEY_MAX_LENGTH = 80
+
+fun isPrivateAttachmentKey(key: String): Boolean =
+    key.length in 1..PRIVATE_ATTACHMENT_KEY_MAX_LENGTH && key.first().isLetterOrDigit() && ".." !in key &&
+        key.all { it.isLetterOrDigit() || it in "-_." }
+
+fun privateAttachmentKey(url: String): String? =
+    url
+        .takeIf { it.startsWith(PRIVATE_FILE_URL_PREFIX) }
+        ?.removePrefix(PRIVATE_FILE_URL_PREFIX)
+        ?.takeIf(::isPrivateAttachmentKey)

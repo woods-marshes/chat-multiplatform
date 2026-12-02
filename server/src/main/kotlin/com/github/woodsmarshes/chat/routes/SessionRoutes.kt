@@ -2,10 +2,9 @@ package com.github.woodsmarshes.chat.routes
 
 import com.github.woodsmarshes.chat.core.contract.api.V1
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthSessionListResponse
-import com.github.woodsmarshes.chat.exceptions.getOrThrow
 import com.github.woodsmarshes.chat.repository.AuthSessionRepository
-import com.github.woodsmarshes.chat.repository.UserRepository
 import com.github.woodsmarshes.chat.repository.toAuthSessionInfo
+import com.github.woodsmarshes.chat.service.RealtimeService
 import com.github.woodsmarshes.chat.utils.extractSessionId
 import com.github.woodsmarshes.chat.utils.extractUserId
 import io.ktor.server.auth.authenticate
@@ -15,6 +14,7 @@ import io.ktor.server.resources.post
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import org.koin.ktor.ext.inject
+import kotlin.time.Clock
 
 /**
  * Self-service login-session ("my devices") management. Users can list
@@ -23,7 +23,7 @@ import org.koin.ktor.ext.inject
  */
 fun Route.sessionRoutes() {
     val authSessionRepository by inject<AuthSessionRepository>()
-    val userRepository by inject<UserRepository>()
+    val realtimeService by inject<RealtimeService>()
 
     authenticate {
         get<V1.Users.Me.Sessions> {
@@ -34,7 +34,7 @@ fun Route.sessionRoutes() {
             val sessions =
                 authSessionRepository
                     .listByUser(userId)
-                    .filter { it.revokedAt == null }
+                    .filter { it.revokedAt == null && it.expiresAt > Clock.System.now() }
             call.respond(
                 AuthSessionListResponse(
                     items = sessions.map { it.toAuthSessionInfo(isCurrent = it.id == currentSessionId) },
@@ -47,14 +47,17 @@ fun Route.sessionRoutes() {
             val userId = call.extractUserId()
             // revokeById is ownership-scoped: a session id belonging to
             // another user simply does not match.
-            authSessionRepository.revokeById(params.sessionId, userId)
+            if (authSessionRepository.revokeById(params.sessionId, userId)) {
+                realtimeService.disconnectDevice(params.sessionId)
+            }
             call.respond(mapOf("success" to true))
         }
 
         post<V1.Users.Me.Sessions.RevokeOthers> {
             val userId = call.extractUserId()
             val currentSessionId = call.extractSessionId()
-            authSessionRepository.revokeAllByUser(userId, exceptSessionId = currentSessionId)
+            authSessionRepository.revokeAllByUser(userId, exceptSessionId = requireNotNull(currentSessionId))
+            realtimeService.disconnectRevokedDevices(userId)
             call.respond(mapOf("success" to true))
         }
     }

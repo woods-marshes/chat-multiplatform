@@ -237,7 +237,7 @@ class AuthServiceTest {
         }
 
     @Test
-    fun refreshRotatesTheSessionAndIssuesANewAccessToken() =
+    fun refreshRotatesTheCredentialAndIssuesAnAccessToken() =
         runBlocking {
             coEvery { authSessionRepository.findActiveSession(any()) } returns
                 com.github.woodsmarshes.chat.repository.AuthSession(
@@ -248,10 +248,7 @@ class AuthServiceTest {
                     userAgent = null,
                     ipAddress = null,
                 )
-            coEvery { authSessionRepository.revokeSession(any()) } returns true
-            coEvery {
-                authSessionRepository.createSession(eq(userId), any(), any(), any(), any(), any())
-            } returns Uuid.random()
+            coEvery { authSessionRepository.rotateRefreshToken(any(), any(), any()) } returns true
             coEvery { userRepository.getUserById(userId) } returns user()
 
             val result = service.refreshSession("live-refresh-token")
@@ -268,9 +265,13 @@ class AuthServiceTest {
     @Test
     fun logoutSessionRevokesTheToken() =
         runBlocking {
+            val sessionId = Uuid.random()
+            coEvery { authSessionRepository.findActiveSession(any()) } returns
+                com.github.woodsmarshes.chat.repository
+                    .AuthSession(sessionId, userId, now + 30.days, null, null, null)
             coEvery { authSessionRepository.revokeSession(any()) } returns true
 
-            service.logoutSession("some-refresh-token")
+            assertEquals(sessionId, service.logoutSession("some-refresh-token").get())
 
             coVerify(exactly = 1) { authSessionRepository.revokeSession(any()) }
         }

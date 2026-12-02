@@ -121,7 +121,7 @@ class AuthFlowDatabaseTest {
 
     private class NeverCreateSessionsRepository(
         private val delegate: AuthSessionRepository,
-    ) : AuthSessionRepository {
+    ) : AuthSessionRepository by delegate {
         override suspend fun createSession(
             userId: Uuid,
             tokenHash: String,
@@ -130,30 +130,6 @@ class AuthFlowDatabaseTest {
             userAgent: String?,
             ipAddress: String?,
         ): Uuid? = null
-
-        override suspend fun findActiveSession(tokenHash: String) = delegate.findActiveSession(tokenHash)
-
-        override suspend fun revokeSession(tokenHash: String) = delegate.revokeSession(tokenHash)
-
-        override suspend fun deleteExpiredSessions(): Int = delegate.deleteExpiredSessions()
-
-        override suspend fun listByUser(userId: Uuid) = delegate.listByUser(userId)
-
-        override suspend fun revokeAllByUser(
-            userId: Uuid,
-            exceptSessionId: Uuid?,
-        ) = delegate.revokeAllByUser(userId, exceptSessionId)
-
-        override suspend fun revokeById(
-            sessionId: Uuid,
-            userId: Uuid,
-        ) = delegate.revokeById(sessionId, userId)
-
-        override suspend fun countActiveByUsers(userIds: List<Uuid>) = delegate.countActiveByUsers(userIds)
-
-        override suspend fun getLastActiveAt(userId: Uuid) = delegate.getLastActiveAt(userId)
-
-        override suspend fun countActiveSessions() = delegate.countActiveSessions()
     }
 
     @Test
@@ -166,6 +142,7 @@ class AuthFlowDatabaseTest {
             val secondRefresh = assertNotNull(login.refreshToken)
             assertNotEquals(firstRefresh, secondRefresh)
 
+            val sessionId = assertNotNull(authSessionRepository.findActiveSession(sha256(secondRefresh))).id
             val refreshed = service.refreshSession(secondRefresh).get()!!
             val thirdRefresh = assertNotNull(refreshed.refreshToken)
             assertNotEquals(secondRefresh, thirdRefresh)
@@ -173,7 +150,7 @@ class AuthFlowDatabaseTest {
             // Rotation revokes the presented token and mints a fresh one. The
             // repo is queried by hash, so raw tokens are hashed before lookup.
             assertNull(authSessionRepository.findActiveSession(sha256(secondRefresh)))
-            assertNotNull(authSessionRepository.findActiveSession(sha256(thirdRefresh)))
+            assertEquals(sessionId, assertNotNull(authSessionRepository.findActiveSession(sha256(thirdRefresh))).id)
 
             assertEquals(register.user.id, refreshed.user.id)
         }

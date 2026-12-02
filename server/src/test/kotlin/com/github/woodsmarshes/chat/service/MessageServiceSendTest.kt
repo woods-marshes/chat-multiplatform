@@ -1,4 +1,4 @@
-﻿package com.github.woodsmarshes.chat.service
+package com.github.woodsmarshes.chat.service
 
 import com.github.michaelbull.result.get
 import com.github.michaelbull.result.getError
@@ -135,7 +135,7 @@ class MessageServiceSendTest {
                     participantForRevocation(),
                     conversationForRevocation(),
                 )
-            coEvery { messageRepository.revokeMessage(fileMessage.id) } returns true
+            coEvery { messageRepository.revokeMessage(fileMessage.id, allowArchived = false) } returns true
             coJustRun { attachments.gcAfterWithdraw(any()) }
 
             service.withdrawMessage(userId, fileMessage.id)
@@ -156,7 +156,7 @@ class MessageServiceSendTest {
                     conversationForRevocation(),
                 )
             // revokeMessage reports false because the row is already revoked.
-            coEvery { messageRepository.revokeMessage(revokedMessage.id) } returns false
+            coEvery { messageRepository.revokeMessage(revokedMessage.id, allowArchived = false) } returns false
             coJustRun { attachments.gcAfterWithdraw(revokedMessage) }
 
             val result = service.withdrawMessage(userId, revokedMessage.id)

@@ -27,6 +27,7 @@ data class ConversationResponse(
     @ProtoNumber(6) val conversationInfo: ConversationInfo,
     /** Server-computed unread: others' non-revoked messages after the reader's cursor. */
     @ProtoNumber(7) val unreadCount: Int = 0,
+    @ProtoNumber(8) val archivedAt: Instant? = null,
 )
 
 @Serializable

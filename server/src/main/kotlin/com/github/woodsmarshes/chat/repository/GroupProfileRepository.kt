@@ -184,7 +184,7 @@ class GroupProfileDataSourceImpl(
             (GroupProfiles innerJoin Conversations)
                 .selectAll()
                 .where {
-                    (Conversations.deletedAt.isNull()) and (
+                    (Conversations.deletedAt.isNull()) and Conversations.archivedAt.isNull() and (
                         (GroupProfiles.handle.lowerCase() like pattern) or
                             (GroupProfiles.name.lowerCase() like pattern) or
                             (GroupProfiles.description.lowerCase() like pattern)

@@ -4,13 +4,15 @@ import org.jetbrains.exposed.v1.core.Table
 
 /**
  * Every table the server owns, in creation order (children may reference
- * parents). configureSchema creates from this list and clearDatabaseData
+ * parents). migrateSchema creates from this list and clearDatabaseData
  * drops it in reverse — adding a table here is what wires both, so the two
  * lists can never drift apart again.
  */
 val ALL_SCHEMA_TABLES: List<Table> =
     listOf(
         Users,
+        ExternalIdentities,
+        OidcAttempts,
         AuthSessions,
         Conversations,
         UserSettings,
@@ -20,10 +22,12 @@ val ALL_SCHEMA_TABLES: List<Table> =
         ConversationParticipants,
         Contacts,
         ContactRequests,
-        PrivateFiles,
+        ChatUploads,
+        AttachmentStoreBinding,
         Articles,
         YjsDocuments,
         SyncStreams,
         SyncChanges,
         AdminAuditLogs,
+        AdminBootstrap,
     )

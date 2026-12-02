@@ -17,7 +17,6 @@ import com.github.woodsmarshes.chat.core.model.ConversationType
 import com.github.woodsmarshes.chat.core.model.GroupMetadata
 import com.github.woodsmarshes.chat.core.model.GroupProfile
 import com.github.woodsmarshes.chat.core.model.ParticipantSettings
-import com.github.woodsmarshes.chat.core.model.PrivateMetadata
 import com.github.woodsmarshes.chat.core.model.error.ConversationError
 import com.github.woodsmarshes.chat.events.ConversationEvent
 import com.github.woodsmarshes.chat.events.EventBus
@@ -105,56 +104,19 @@ class ConversationLifecycleService(
                     }
 
                     is CreatePrivateRequest -> {
-                        val existingConversation =
-                            conversationRepository.getExistingPrivateConversation(userId, req.targetUserId)
-                        if (existingConversation != null) {
-                            existingConversation
-                        } else {
-                            var createdNew = false
-                            val conversation =
-                                inTransaction {
-                                    conversationRepository.getExistingPrivateConversation(userId, req.targetUserId)
-                                        ?: conversationRepository
-                                            .insertConversation(ConversationType.PRIVATE, PrivateMetadata())
-                                            .also { conv ->
-                                                createdNew = true
-                                                val participants =
-                                                    listOf(
-                                                        ConversationParticipant(
-                                                            conversationId = conv.id,
-                                                            userId = userId,
-                                                            role = ConversationRole.PARTICIPANT,
-                                                            lastReadMessageId = null,
-                                                            joinedAt = Clock.System.now(),
-                                                            settings = ParticipantSettings(),
-                                                        ),
-                                                        ConversationParticipant(
-                                                            conversationId = conv.id,
-                                                            userId = req.targetUserId,
-                                                            role = ConversationRole.PARTICIPANT,
-                                                            lastReadMessageId = null,
-                                                            joinedAt = Clock.System.now(),
-                                                            settings = ParticipantSettings(),
-                                                        ),
-                                                    )
-                                                participants.forEach { participant ->
-                                                    conversationParticipantRepository.insertConversationParticipant(participant)
-                                                        ?: Err(ConversationError.OperationFailed).bind()
-                                                }
-                                            }
-                                }
-                            if (createdNew) {
-                                eventBus.publishConversationEvent(
-                                    ConversationEvent.UserJoinedConversation(
-                                        conversationId = conversation.id,
-                                        userId = listOf(req.targetUserId),
-                                        inviterId = userId,
-                                        timestamp = Clock.System.now(),
-                                    ),
-                                )
-                            }
-                            conversation
+                        if (req.targetUserId == userId) Err(ConversationError.InvalidRequest).bind()
+                        val (conversation, created) = conversationRepository.getOrCreatePrivateConversation(userId, req.targetUserId)
+                        if (created) {
+                            eventBus.publishConversationEvent(
+                                ConversationEvent.UserJoinedConversation(
+                                    conversationId = conversation.id,
+                                    userId = listOf(req.targetUserId),
+                                    inviterId = userId,
+                                    timestamp = Clock.System.now(),
+                                ),
+                            )
                         }
+                        conversation
                     }
                 }
 
@@ -202,6 +164,7 @@ class ConversationLifecycleService(
                 type = conversation.type,
                 lastMessage = null,
                 metadata = conversation.metadata,
+                archivedAt = conversation.archivedAt,
                 participant = participant,
                 conversationInfo = conversationInfo,
                 unreadCount = messageRepository.getUnreadCount(conversation.id, userId).toInt(),
@@ -275,6 +238,7 @@ class ConversationLifecycleService(
                                 )
                             },
                         metadata = conversation.metadata,
+                        archivedAt = conversation.archivedAt,
                         participant = participant,
                         conversationInfo = conversationInfo,
                         unreadCount = (unreadCounts[conversation.id] ?: 0L).toInt(),
@@ -287,34 +251,26 @@ class ConversationLifecycleService(
         userId: Uuid,
     ): Result<Unit, ConversationError> =
         coroutineBinding {
-            val conversation =
-                conversationRepository.getConversation(conversationId)
-                    ?: Err(ConversationError.NotFound).bind()
-            val participant =
-                conversationParticipantRepository.getConversationParticipant(conversationId = conversationId, userId = userId)
-                    ?: Err(ConversationError.NotParticipant).bind()
-            when (conversation.type) {
-                ConversationType.GROUP -> {
-                    if (participant.role !in listOf(ConversationRole.OWNER, ConversationRole.ADMIN)) {
+            val archivedAt =
+                inTransaction {
+                    val conversation =
+                        conversationRepository
+                            .lockConversation(conversationId)
+                            ?.takeIf { it.deletedAt == null } ?: Err(ConversationError.NotFound).bind()
+                    val participant =
+                        conversationParticipantRepository.getConversationParticipant(userId, conversationId)
+                            ?: Err(ConversationError.NotParticipant).bind()
+                    if (conversation.type == ConversationType.PRIVATE) Err(ConversationError.PrivateChatDeleteNotAllowed).bind()
+                    if (participant.role !in
+                        setOf(ConversationRole.OWNER, ConversationRole.ADMIN)
+                    ) {
                         Err(ConversationError.PermissionDenied).bind()
                     }
-                    val deleted = conversationRepository.softDeleteConversation(conversationId, userId)
-                    if (deleted) {
-                        eventBus.publishConversationEvent(
-                            ConversationEvent.ConversationDeleted(
-                                conversationId = conversationId,
-                                deleterId = userId,
-                                timestamp = Clock.System.now(),
-                            ),
-                        )
-                    } else {
-                        Err(ConversationError.OperationFailed).bind()
-                    }
+                    if (conversation.archivedAt != null) return@inTransaction null
+                    conversationRepository.archiveConversation(conversationId) ?: Err(ConversationError.OperationFailed).bind()
                 }
-
-                ConversationType.PRIVATE -> {
-                    Err(ConversationError.PrivateChatDeleteNotAllowed).bind()
-                }
+            if (archivedAt != null) {
+                eventBus.publishConversationEvent(ConversationEvent.ConversationArchived(conversationId, archivedAt))
             }
         }
 

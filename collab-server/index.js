@@ -36,7 +36,28 @@ dotenv.config();
 
 const dbPool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
+  query_timeout: 3000,
 });
+
+const authorizationIntervalMs = 15_000;
+
+async function authenticate(token, documentName) {
+  if (!token || !UUID_REGEX.test(documentName)) throw new Error('Forbidden');
+  const authUrl = process.env.KTOR_AUTH_URL || 'http://localhost:9051/v1/auth/verify';
+  const response = await fetch(authUrl, {
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!response.ok) throw new Error('Unauthorized');
+  const { userId } = await response.json();
+  const result = await dbPool.query(
+    'SELECT 1 FROM articles WHERE id = $1::uuid AND author_id = $2::uuid AND deleted_at IS NULL',
+    [documentName, userId],
+  );
+  if (!result.rowCount) throw new Error('Forbidden');
+  return userId;
+}
 
 const server = new Server({
   name: 'chat-collab-server',
@@ -44,62 +65,43 @@ const server = new Server({
   debounce: 2000,      // 防抖：2 秒内无人打字则落库
   maxDebounce: 10000,  // 强制落库：打字不停时，最长 10 秒强制备份一次
 
-  // 鉴权 Hook
-  async onAuthenticate({ token, documentName, connectionConfig }) {
-    if (!token) {
-      throw new Error('Not authorized: Token missing');
-    }
+  async onAuthenticate({ token, documentName }) {
+    return { userId: await authenticate(token, documentName), token, timer: null };
+  },
 
-    const ktorAuthUrl = process.env.KTOR_AUTH_URL || 'http://localhost:9051/v1/auth/verify';
-    let userId;
-    try {
-      // 远程调用 Ktor 服务端校验 JWT 合法性
-      const response = await fetch(ktorAuthUrl, {
-        headers: {
-          'Authorization': `Bearer ${token}` ,
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        }
-      });
-      if (!response.ok) {
-        throw new Error('Unauthorized');
+  async connected({ context, connection, documentName }) {
+    let checking = false;
+    context.timer = setInterval(async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        if (await authenticate(context.token, documentName) !== context.userId) throw new Error('Forbidden');
+      } catch {
+        clearInterval(context.timer);
+        connection.close({ code: 4403, reason: 'Authorization no longer valid' });
+      } finally {
+        checking = false;
       }
-      const user = await response.json();
-      userId = user.userId;
-    } catch (e) {
-      console.error('Authentication failed:', e.message);
-      throw new Error('Unauthorized');
-    }
+    }, authorizationIntervalMs);
+    context.timer.unref();
+  },
 
-    if (!UUID_REGEX.test(documentName)) {
-      throw new Error('Forbidden: invalid document name');
-    }
-
-    // 按房间授权：作者可写；已发布文章的其他登录用户只读。
-    // 草稿必须拒绝：只放行写入是不够的，onLoadDocument 会把 articles.content
-    // （未发布正文）作为初始文档推给任何连上房间的人。
-    let article;
+  async beforeHandleMessage({ context, connection, documentName }) {
     try {
-      const ownership = await dbPool.query(
-        'SELECT author_id, status, deleted_at FROM articles WHERE id = $1::uuid',
-        [documentName]
-      );
-      article = ownership.rows[0];
-    } catch (e) {
-      console.error('[onAuthenticate] Ownership lookup failed:', e.message);
-      throw new Error('Authorization unavailable');
-    }
-
-    const isAuthor = article?.author_id === userId;
-    const isPublished = article?.status === 'PUBLISHED' && article?.deleted_at == null;
-    if (!isAuthor && !isPublished) {
+      if (await authenticate(context.token, documentName) !== context.userId) throw new Error('Forbidden');
+    } catch {
+      connection.close({ code: 4403, reason: 'Authorization no longer valid' });
       throw new Error('Forbidden');
     }
-    if (!isAuthor && connectionConfig) {
-      connectionConfig.readOnly = true;
-    }
+  },
 
-    return { userId }; // 注入上下文
+  async onTokenSync({ context, token, documentName }) {
+    if (await authenticate(token, documentName) !== context.userId) throw new Error('Forbidden');
+    context.token = token;
+  },
+
+  async onDisconnect({ context }) {
+    clearInterval(context.timer);
   },
 
   async onLoadDocument({ documentName }) {
@@ -130,7 +132,8 @@ const server = new Server({
           return ydoc; 
       }
     } catch (e) {
-      console.error('[onLoadDocument] Database query failed:', e.message);
+      console.error('[onLoadDocument] Database query failed');
+      throw new Error('Document unavailable', { cause: e });
     }
 
     return null;
@@ -140,8 +143,8 @@ const server = new Server({
   async onStoreDocument({ documentName, document }) {
     const state = Y.encodeStateAsUpdate(document);
     await dbPool.query(
-      `INSERT INTO yjs_documents (article_id, state, updated_at) 
-       VALUES ($1::uuid, $2, NOW())
+      `INSERT INTO yjs_documents (article_id, state, updated_at)
+       SELECT id, $2, NOW() FROM articles WHERE id = $1::uuid AND deleted_at IS NULL
        ON CONFLICT (article_id) DO UPDATE SET state = $2, updated_at = NOW()`,
       [documentName, state]
     );

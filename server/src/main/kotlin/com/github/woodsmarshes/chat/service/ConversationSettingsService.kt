@@ -12,6 +12,7 @@ import com.github.woodsmarshes.chat.events.ConversationEvent
 import com.github.woodsmarshes.chat.events.EventBus
 import com.github.woodsmarshes.chat.exceptions.AppException
 import com.github.woodsmarshes.chat.repository.ConversationParticipantRepository
+import com.github.woodsmarshes.chat.repository.ConversationRepository
 import com.github.woodsmarshes.chat.repository.GroupProfileRepository
 import com.github.woodsmarshes.chat.utils.inTransaction
 import kotlin.time.Clock
@@ -19,6 +20,7 @@ import kotlin.uuid.Uuid
 
 class ConversationSettingsService(
     private val conversationParticipantRepository: ConversationParticipantRepository,
+    private val conversationRepository: ConversationRepository,
     private val groupProfileRepository: GroupProfileRepository,
     private val eventBus: EventBus,
 ) {
@@ -36,7 +38,7 @@ class ConversationSettingsService(
                 userId,
                 conversationId,
             ) ?: return Err(ConversationError.NotParticipant)
-        if (conversation.deletedAt != null) return Err(ConversationError.Deleted)
+        if (conversation.deletedAt != null || conversation.archivedAt != null) return Err(ConversationError.Deleted)
         if (participant.role != ConversationRole.OWNER) return Err(ConversationError.PermissionDenied)
         return Ok(Unit)
     }
@@ -47,28 +49,19 @@ class ConversationSettingsService(
         req: UpdateConversationSettingsRequest,
     ): Result<Unit, ConversationError> =
         coroutineBinding {
-            val (participant, conversation) =
-                conversationParticipantRepository.getConversationParticipantWithConversation(
-                    userId,
-                    conversationId,
-                ) ?: Err(ConversationError.NotParticipant).bind()
-            if (conversation.deletedAt != null) Err(ConversationError.Deleted).bind()
-            if (participant.role != ConversationRole.OWNER) {
-                Err(ConversationError.PermissionDenied).bind()
-            }
-
-            // An ownerId different from the caller is an ownership transfer, which
-            // is validated and applied atomically together with the plain profile
-            // fields in a single transaction; self-ownership just rewrites the
-            // same value.
-            val transferRequested = req.ownerId != null && req.ownerId != userId
-            if (transferRequested) {
-                if (conversationParticipantRepository.getConversationParticipant(req.ownerId!!, conversationId) == null) {
+            inTransaction {
+                val conversation = conversationRepository.lockConversation(conversationId) ?: Err(ConversationError.NotParticipant).bind()
+                if (conversation.deletedAt != null || conversation.archivedAt != null) Err(ConversationError.Deleted).bind()
+                val (participant, _) =
+                    conversationParticipantRepository.getConversationParticipantWithConversation(userId, conversationId)
+                        ?: Err(ConversationError.NotParticipant).bind()
+                if (participant.role != ConversationRole.OWNER) Err(ConversationError.PermissionDenied).bind()
+                val transferRequested = req.ownerId != null && req.ownerId != userId
+                if (transferRequested &&
+                    conversationParticipantRepository.getConversationParticipant(req.ownerId!!, conversationId) == null
+                ) {
                     throw AppException(ConversationError.NotParticipant)
                 }
-            }
-
-            inTransaction {
                 if (transferRequested) {
                     transferOwnership(conversationId, currentOwnerId = userId, newOwnerId = req.ownerId!!)
                 }

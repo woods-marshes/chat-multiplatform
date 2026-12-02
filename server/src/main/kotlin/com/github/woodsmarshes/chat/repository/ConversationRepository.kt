@@ -4,10 +4,13 @@ import com.github.woodsmarshes.chat.core.contract.dto.events.ConversationEventRe
 import com.github.woodsmarshes.chat.core.contract.dto.events.SyncScope
 import com.github.woodsmarshes.chat.core.model.Conversation
 import com.github.woodsmarshes.chat.core.model.ConversationMetadata
+import com.github.woodsmarshes.chat.core.model.ConversationParticipant
 import com.github.woodsmarshes.chat.core.model.ConversationRole
 import com.github.woodsmarshes.chat.core.model.ConversationType
 import com.github.woodsmarshes.chat.core.model.GroupProfile
 import com.github.woodsmarshes.chat.core.model.Message
+import com.github.woodsmarshes.chat.core.model.ParticipantSettings
+import com.github.woodsmarshes.chat.core.model.PrivateMetadata
 import com.github.woodsmarshes.chat.core.model.SimpleUser
 import com.github.woodsmarshes.chat.repository.database.schema.ConversationParticipants
 import com.github.woodsmarshes.chat.repository.database.schema.Conversations
@@ -26,10 +29,12 @@ import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.leftJoin
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 interface ConversationRepository {
@@ -47,16 +52,25 @@ interface ConversationRepository {
 
     suspend fun getConversation(conversationId: Uuid): Conversation?
 
+    suspend fun lockConversation(conversationId: Uuid): Conversation?
+
     suspend fun getConversationWithGroupProfile(conversationId: Uuid): Pair<Conversation, GroupProfile>?
 
     suspend fun getConversations(): List<Conversation>
 
     suspend fun getConversations(conversationList: List<Uuid>): List<Pair<Conversation, Message?>>
 
+    suspend fun getOrCreatePrivateConversation(
+        userId: Uuid,
+        peerId: Uuid,
+    ): Pair<Conversation, Boolean>
+
     suspend fun getExistingPrivateConversation(
         userId1: Uuid,
         userId2: Uuid,
     ): Conversation?
+
+    suspend fun archiveConversation(conversationId: Uuid): Instant?
 
     suspend fun softDeleteConversation(
         conversationId: Uuid,
@@ -132,6 +146,16 @@ class ConversationDataSourceImpl(
                 .singleOrNull()
         }
 
+    override suspend fun lockConversation(conversationId: Uuid): Conversation? =
+        dbQuery {
+            Conversations
+                .selectAll()
+                .where { Conversations.id eq conversationId }
+                .forUpdate()
+                .singleOrNull()
+                ?.toConversation()
+        }
+
     override suspend fun getConversationWithGroupProfile(conversationId: Uuid): Pair<Conversation, GroupProfile>? =
         dbQuery {
             (Conversations innerJoin GroupProfiles)
@@ -180,6 +204,52 @@ class ConversationDataSourceImpl(
                 }
         }
 
+    override suspend fun getOrCreatePrivateConversation(
+        userId: Uuid,
+        peerId: Uuid,
+    ): Pair<Conversation, Boolean> =
+        dbQuery {
+            require(userId != peerId)
+            val pairKey = listOf(userId.toString(), peerId.toString()).sorted().joinToString(":")
+            val participants = ConversationParticipantDataSourceImpl(syncRepository)
+            getExistingPrivateConversation(userId, peerId)?.let { return@dbQuery it to false }
+            val now = Clock.System.now()
+            val created =
+                Conversations
+                    .insertIgnore {
+                        it[type] = ConversationType.PRIVATE
+                        it[metadata] = PrivateMetadata()
+                        it[createdAt] = now
+                        it[activePrivatePair] = pairKey
+                    }.resultedValues
+                    ?.singleOrNull()
+                    ?.toConversation()
+            if (created == null) {
+                val existing =
+                    Conversations
+                        .selectAll()
+                        .where { Conversations.activePrivatePair eq pairKey }
+                        .single()
+                        .toConversation()
+                return@dbQuery existing to false
+            }
+            listOf(userId, peerId).forEach { member ->
+                checkNotNull(
+                    participants.insertConversationParticipant(
+                        ConversationParticipant(
+                            conversationId = created.id,
+                            userId = member,
+                            role = ConversationRole.PARTICIPANT,
+                            lastReadMessageId = null,
+                            joinedAt = now,
+                            settings = ParticipantSettings(),
+                        ),
+                    ),
+                )
+            }
+            created to true
+        }
+
     override suspend fun getExistingPrivateConversation(
         userId1: Uuid,
         userId2: Uuid,
@@ -198,6 +268,27 @@ class ConversationDataSourceImpl(
                 .firstOrNull()
         }
 
+    override suspend fun archiveConversation(conversationId: Uuid): Instant? =
+        dbQuery {
+            val now = Clock.System.now()
+            val updated =
+                Conversations.update({
+                    (Conversations.id eq conversationId) and Conversations.deletedAt.isNull() and Conversations.archivedAt.isNull()
+                }) { it[archivedAt] = now }
+            if (updated == 0) return@dbQuery null
+            val members =
+                ConversationParticipants
+                    .select(ConversationParticipants.userId)
+                    .where { ConversationParticipants.conversationId eq conversationId }
+                    .map { it[ConversationParticipants.userId].value }
+            val event = ConversationEventResponse.ConversationArchived(conversationId, now)
+            syncRepository.appendChanges(
+                listOf(SyncAppendTarget(SyncScope.CONVERSATION, conversationId, event)) +
+                    members.map { SyncAppendTarget(SyncScope.USER, it, event) },
+            )
+            now
+        }
+
     override suspend fun softDeleteConversation(
         conversationId: Uuid,
         deleterId: Uuid,
@@ -207,6 +298,7 @@ class ConversationDataSourceImpl(
             val updated =
                 Conversations.update({ Conversations.id eq conversationId }) {
                     it[deletedAt] = now
+                    it[activePrivatePair] = null
                 } > 0
             if (updated) {
                 val memberIds =

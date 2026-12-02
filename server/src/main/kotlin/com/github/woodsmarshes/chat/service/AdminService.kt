@@ -18,6 +18,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.admin.AdminUserListItem
 import com.github.woodsmarshes.chat.core.contract.dto.admin.AdminUserListResponse
 import com.github.woodsmarshes.chat.core.contract.dto.admin.ResetPasswordResponse
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthSessionListResponse
+import com.github.woodsmarshes.chat.core.contract.dto.events.ConversationEventResponse
 import com.github.woodsmarshes.chat.core.model.ConversationType
 import com.github.woodsmarshes.chat.core.model.UserRole
 import com.github.woodsmarshes.chat.core.model.error.UserError
@@ -61,6 +62,7 @@ class AdminService(
     private val sessionIndex: SessionIndex,
     private val realtimeDelivery: RealtimeDelivery,
     private val adminAuditLogRepository: AdminAuditLogRepository,
+    private val attachments: AttachmentLifecycle,
 ) {
     private val secureRandom = SecureRandom()
 
@@ -355,9 +357,7 @@ class AdminService(
         }
 
     /**
-     * Soft-deletes a conversation for everyone (sets deletedAt and syncs the
-     * deletion event). Unlike a group owner's delete this works for PRIVATE
-     * conversations too — the admin is a moderator, not a participant.
+     * Archives the conversation for all members while preserving its history.
      */
     suspend fun deleteConversation(
         adminId: Uuid,
@@ -365,19 +365,22 @@ class AdminService(
     ): Result<Unit, UserError> =
         coroutineBinding {
             requireAdmin(adminId).bind()
-            inTransaction {
-                deleteConversationTx(adminId, conversationId)
-            }.bind()
-        }
-
-    private suspend fun deleteConversationTx(
-        adminId: Uuid,
-        conversationId: Uuid,
-    ): Result<Unit, UserError> =
-        coroutineBinding {
-            conversationRepository.getConversationIncludeDeleted(conversationId) ?: Err(UserError.NotFound).bind()
-            if (!conversationRepository.softDeleteConversation(conversationId, adminId)) Err(UserError.UpdateFailed).bind()
-            adminAuditLogRepository.record(adminId, "delete-conversation", conversationId)
+            val archivedAt =
+                inTransaction {
+                    val conversation =
+                        conversationRepository.lockConversation(conversationId)?.takeIf { it.deletedAt == null }
+                            ?: Err(UserError.NotFound).bind()
+                    if (conversation.archivedAt != null) return@inTransaction null
+                    val timestamp = conversationRepository.archiveConversation(conversationId) ?: Err(UserError.UpdateFailed).bind()
+                    adminAuditLogRepository.record(adminId, "archive-conversation", conversationId)
+                    timestamp
+                }
+            if (archivedAt != null) {
+                realtimeDelivery.sendToConversation(
+                    conversationId,
+                    ConversationEventResponse.ConversationArchived(conversationId, archivedAt),
+                )
+            }
         }
 
     /**
@@ -391,9 +394,9 @@ class AdminService(
     ): Result<Unit, UserError> =
         coroutineBinding {
             requireAdmin(adminId).bind()
-            inTransaction {
-                revokeMessageTx(adminId, messageId)
-            }.bind()
+            val original = messageRepository.getMessageById(messageId)
+            inTransaction { revokeMessageTx(adminId, messageId) }.bind()
+            original?.let { attachments.gcAfterWithdraw(it) }
         }
 
     private suspend fun revokeMessageTx(

@@ -4,6 +4,7 @@ import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import com.github.woodsmarshes.chat.core.model.MessageCategory
 import com.github.woodsmarshes.chat.core.model.MessageContent
 import com.github.woodsmarshes.chat.core.model.MessageRenderType
+import com.github.woodsmarshes.chat.utils.PRIVATE_ATTACHMENT_KEY_MAX_LENGTH
 import org.jetbrains.exposed.v1.core.dao.id.UuidTable
 import org.jetbrains.exposed.v1.datetime.timestamp
 import org.jetbrains.exposed.v1.json.jsonb
@@ -16,6 +17,7 @@ object Messages : UuidTable(name = "messages", uuidVersion = UuidVersion.V7) {
 
     val content = jsonb<MessageContent>("content", ProjectJson)
 
+    val attachmentKey = varchar("attachment_key", PRIVATE_ATTACHMENT_KEY_MAX_LENGTH).nullable()
     val searchText = text("search_text").nullable()
     val replyToMessageId = reference("reply_to_message_id", Messages).nullable()
     val createdAt = timestamp("created_at")
@@ -27,7 +29,8 @@ object Messages : UuidTable(name = "messages", uuidVersion = UuidVersion.V7) {
     val clientRequestId = uuid("client_request_id").nullable()
 
     init {
+        index("idx_messages_attachment_key", false, attachmentKey)
         uniqueIndex(conversationId, id)
-        uniqueIndex(senderId, conversationId, clientRequestId)
+        uniqueIndex("idx_messages_client_request_id", senderId, conversationId, clientRequestId)
     }
 }

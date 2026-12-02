@@ -15,6 +15,7 @@ data class Conversation(
     @ProtoNumber(5) val updatedAt: Instant,
     @ProtoNumber(6) val deletedAt: Instant?,
     @ProtoNumber(7) val lastMessageId: Uuid?,
+    @ProtoNumber(8) val archivedAt: Instant? = null,
 )
 
 enum class ConversationType {

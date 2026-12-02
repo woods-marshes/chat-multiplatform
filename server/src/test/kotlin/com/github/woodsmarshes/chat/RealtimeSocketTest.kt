@@ -2,6 +2,8 @@ package com.github.woodsmarshes.chat
 
 import com.github.woodsmarshes.chat.core.contract.dto.admin.UpdateBanRequest
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthResponse
+import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthSessionListResponse
+import com.github.woodsmarshes.chat.core.contract.dto.auth.LoginRequest
 import com.github.woodsmarshes.chat.core.contract.dto.auth.RegisterRequest
 import com.github.woodsmarshes.chat.core.contract.dto.conversation.CreateConversationRequest
 import com.github.woodsmarshes.chat.core.contract.dto.conversation.CreatePrivateRequest
@@ -24,6 +26,8 @@ import io.ktor.client.plugins.websocket.receiveDeserialized
 import io.ktor.client.plugins.websocket.sendSerialized
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -247,6 +251,71 @@ class RealtimeSocketTest {
 
                 aJob.cancel()
             }
+        }
+
+    @Test
+    fun revokingOneDeviceClosesItsSocketAndRejectsItsAccessToken() =
+        testApplication {
+            environment { config = ApplicationConfig("application-test.conf") }
+            val client = wsClient()
+            val (firstToken, user) = registerUser(client, "device")
+            val secondToken =
+                client
+                    .post("/v1/auth/login") {
+                        contentType(ContentType.Application.Json)
+                        setBody(LoginRequest(requireNotNull(user.email), "password-123"))
+                    }.body<AuthResponse>()
+                    .accessToken
+            val sid =
+                com.auth0.jwt.JWT
+                    .decode(firstToken)
+                    .getClaim("sessionId")
+                    .asString()
+
+            client.webSocket("/ws?access_token=$firstToken") {
+                receiveDeserialized<RealtimeEvent>()
+                val revoked = client.delete("/v1/users/me/sessions/$sid") { bearerAuth(secondToken) }
+                assertEquals(HttpStatusCode.OK, revoked.status)
+                assertNotNull(withTimeoutOrNull(5.seconds) { closeReason.await() })
+            }
+
+            assertEquals(HttpStatusCode.Unauthorized, client.get("/v1/auth/verify") { bearerAuth(firstToken) }.status)
+            assertEquals(HttpStatusCode.OK, client.get("/v1/auth/verify") { bearerAuth(secondToken) }.status)
+        }
+
+    @Test
+    fun revokeOtherDevicesPreservesTheCurrentSessionAndRejectsTheirRefreshTokens() =
+        testApplication {
+            environment { config = ApplicationConfig("application-test.conf") }
+            val client = wsClient()
+            val (currentToken, user) = registerUser(client, "device-management")
+            val other =
+                client
+                    .post("/v1/auth/login") {
+                        contentType(ContentType.Application.Json)
+                        setBody(LoginRequest(requireNotNull(user.email), "password-123", deviceName = "Test phone"))
+                    }.body<AuthResponse>()
+            val before = client.get("/v1/users/me/sessions") { bearerAuth(currentToken) }.body<AuthSessionListResponse>()
+            val currentId = assertNotNull(before.currentSessionId)
+            assertEquals(currentId, before.items.single { it.isCurrent }.id)
+            assertEquals("Test phone", before.items.single { !it.isCurrent }.deviceName)
+
+            client.webSocket("/ws?access_token=$currentToken") {
+                receiveDeserialized<RealtimeEvent>()
+                val currentSocket = this
+                client.webSocket("/ws?access_token=${other.accessToken}") {
+                    receiveDeserialized<RealtimeEvent>()
+                    val response = client.post("/v1/users/me/sessions/revoke-others") { bearerAuth(currentToken) }
+                    assertEquals(HttpStatusCode.OK, response.status)
+                    assertNotNull(withTimeoutOrNull(5.seconds) { closeReason.await() })
+                    assertTrue(!currentSocket.closeReason.isCompleted)
+                }
+            }
+
+            val after = client.get("/v1/users/me/sessions") { bearerAuth(currentToken) }.body<AuthSessionListResponse>()
+            assertEquals(listOf(currentId), after.items.map { it.id })
+            val rejected = client.post("/v1/auth/refresh") { bearerAuth(assertNotNull(other.refreshToken)) }
+            assertEquals(HttpStatusCode.Unauthorized, rejected.status)
         }
 
     private fun ClientProvider.wsClient(): HttpClient =

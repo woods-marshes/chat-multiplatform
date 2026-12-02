@@ -105,14 +105,12 @@ class ContactServiceTest {
             coEvery {
                 contactRepository.upsertContact(eq(senderId), eq(userId), any(), any(), eq(ContactStatus.FRIEND))
             } returns true
-            coEvery { conversationRepository.getExistingPrivateConversation(userId, senderId) } returns null
-            coEvery { conversationRepository.insertConversation(ConversationType.PRIVATE, PrivateMetadata()) } returns conversation()
-            coEvery { participantRepository.insertConversationParticipant(any()) } answers { firstArg() }
+            coEvery { conversationRepository.getOrCreatePrivateConversation(userId, senderId) } returns (conversation() to true)
 
             val result = service.handleFriendRequest(userId, requestId, ContactRequestAction.APPROVE, null)
 
             assertEquals(Unit, result.get())
-            coVerify(exactly = 2) { participantRepository.insertConversationParticipant(any()) }
+            coVerify(exactly = 1) { conversationRepository.getOrCreatePrivateConversation(userId, senderId) }
             coVerify {
                 eventBus.publishConversationEvent(match { it is ConversationEvent.UserJoinedConversation })
                 eventBus.publishContactEvent(match { it is ContactEvent.FriendRequestAccepted })
@@ -126,7 +124,7 @@ class ContactServiceTest {
             coEvery { contactRequestRepository.updateRequestStatus(requestId, RequestStatus.ACCEPTED, null) } returns true
             coEvery { contactRequestRepository.getRequestsBySenderAndReceiver(senderId, userId) } returns emptyList()
             coEvery { contactRepository.upsertContact(any(), any(), any(), any(), any()) } returns true
-            coEvery { conversationRepository.getExistingPrivateConversation(userId, senderId) } returns conversation()
+            coEvery { conversationRepository.getOrCreatePrivateConversation(userId, senderId) } returns (conversation() to false)
 
             service.handleFriendRequest(userId, requestId, ContactRequestAction.APPROVE, null)
 

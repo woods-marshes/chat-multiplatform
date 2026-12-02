@@ -62,6 +62,7 @@ fun ResultRow.toConversation(): Conversation =
         createdAt = this[Conversations.createdAt],
         updatedAt = this[Conversations.updatedAt],
         deletedAt = this[Conversations.deletedAt],
+        archivedAt = this[Conversations.archivedAt],
         lastMessageId = this[Conversations.lastMessageId],
     )
 

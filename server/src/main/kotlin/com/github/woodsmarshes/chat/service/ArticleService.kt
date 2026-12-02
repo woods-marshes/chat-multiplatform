@@ -60,12 +60,7 @@ class ArticleService(
 
     suspend fun getArticle(id: Uuid): Result<Article, ArticleError> =
         coroutineBinding {
-            articleRepository
-                .getById(id)
-                .let {
-                    if (it?.deletedAt == null && it?.status == ArticleStatus.PUBLISHED) it else null
-                }
-                ?: Err(ArticleError.NotFound).bind()
+            articleRepository.getPublishedById(id) ?: Err(ArticleError.NotFound).bind()
         }
 
     suspend fun listArticles(
@@ -119,6 +114,7 @@ class ArticleService(
     ): Result<Article, ArticleError> =
         coroutineBinding {
             val existing = articleRepository.getById(id)
+            if (existing?.deletedAt != null) Err(ArticleError.NotFound).bind()
             if (existing != null && existing.author.id != userId) {
                 Err(ArticleError.PermissionDenied).bind<Article>()
             }

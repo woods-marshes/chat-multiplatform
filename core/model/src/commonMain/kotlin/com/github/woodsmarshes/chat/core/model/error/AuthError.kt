@@ -14,6 +14,10 @@ sealed interface AuthError : DomainError {
 
     @Serializable data object AccountBanned : AuthError
 
+    @Serializable data object OidcExpired : AuthError
+
+    @Serializable data object OidcRejected : AuthError
+
     @Serializable data class Unknown(
         override val message: String? = null,
     ) : AuthError

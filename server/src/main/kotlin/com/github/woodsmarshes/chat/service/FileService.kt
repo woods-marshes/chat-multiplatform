@@ -19,16 +19,22 @@ import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.model.MediaContent
 import com.github.woodsmarshes.chat.core.model.VideoContent
 import com.github.woodsmarshes.chat.core.model.error.FileError
-import com.github.woodsmarshes.chat.repository.ConversationParticipantRepository
 import com.github.woodsmarshes.chat.repository.PrivateFileRepository
+import com.github.woodsmarshes.chat.storage.AttachmentStorage
+import com.github.woodsmarshes.chat.storage.LocalAttachmentStorage
 import com.github.woodsmarshes.chat.utils.BlurHashEncoder
 import com.github.woodsmarshes.chat.utils.FfmpegExecutableResolver
 import com.github.woodsmarshes.chat.utils.FileUploadConfig
 import com.github.woodsmarshes.chat.utils.MediaProbe
+import com.github.woodsmarshes.chat.utils.PRIVATE_FILE_URL_PREFIX
 import com.github.woodsmarshes.chat.utils.PUBLIC_UPLOAD_URL_PREFIX
-import com.github.woodsmarshes.chat.utils.TemporaryUploadStore
 import com.github.woodsmarshes.chat.utils.WaveformGenerator
+import com.github.woodsmarshes.chat.utils.isPrivateAttachmentKey
+import io.ktor.http.ContentType
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.defaultForFileExtension
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -80,14 +86,13 @@ private fun stageTimeoutMs(
 }
 
 class FileService(
-    private val uploadStore: TemporaryUploadStore,
     private val privateFileRepository: PrivateFileRepository,
-    private val participantRepository: ConversationParticipantRepository,
     private val maxImagePixels: Long = FileUploadConfig.MAX_IMAGE_PIXELS,
     // Injectable so tests can isolate the filesystem instead of touching the
     // process working directory.
     private val uploadDir: String = "uploads",
     private val privateUploadDir: String = "private-uploads",
+    private val storage: AttachmentStorage = LocalAttachmentStorage(File(privateUploadDir, "file")),
 ) {
     private val logger = LoggerFactory.getLogger(FileService::class.java)
 
@@ -210,53 +215,96 @@ class FileService(
         return deleted
     }
 
-    fun resolvePrivateFile(fileName: String): File? {
-        if (!isSafeFileName(fileName)) return null
+    suspend fun privateFileExists(fileName: String): Boolean = isPrivateAttachmentKey(fileName) && storage.exists(fileName)
+
+    private fun resolvePrivateFile(fileName: String): File? {
+        if (!isPrivateAttachmentKey(fileName)) return null
         val file = File("$privateUploadDir/file", fileName)
         return if (file.isFile) file else null
     }
 
-    /**
-     * Private attachments are downloadable only by members of a conversation
-     * the file was actually sent to. The mapping is recorded when the message
-     * is persisted, so a leaked URL alone grants nothing.
-     */
     suspend fun resolveAuthorizedPrivateFile(
         fileName: String,
         requesterId: Uuid,
-    ): File? {
-        val conversations = privateFileRepository.getConversationsForFile(fileName)
-        if (conversations.isEmpty()) return null
-        val isMember =
-            conversations.any { conversationId ->
-                participantRepository.getConversationParticipant(requesterId, conversationId) != null
+        conversationId: Uuid? = null,
+    ): File? = resolveAuthorizedMedia(fileName, requesterId, conversationId, null)?.first?.let(::resolvePrivateFile)
+
+    suspend fun canReadMedia(
+        fileName: String,
+        requester: Uuid,
+        conversation: Uuid,
+        variant: String?,
+    ): Boolean {
+        val key = resolveAuthorizedMedia(fileName, requester, conversation, variant)?.first ?: return false
+        return storage.exists(key)
+    }
+
+    suspend fun openMedia(
+        fileName: String,
+        requester: Uuid,
+        conversation: Uuid,
+        variant: String?,
+        scope: CoroutineScope,
+    ): Pair<OutgoingContent.ReadChannelContent, MediaContent>? {
+        val (key, media) = resolveAuthorizedMedia(fileName, requester, conversation, variant) ?: return null
+        val type =
+            if (media is FileContent) {
+                ContentType.Application.OctetStream
+            } else {
+                ContentType.defaultForFileExtension(key.substringAfterLast('.', ""))
             }
-        if (!isMember) return null
-        return resolvePrivateFile(fileName)
+        return storage.content(key, type, scope)?.let { it to media }
     }
 
-    /**
-     * Removes a private attachment that no live message references anymore:
-     * the bytes on disk and every conversation mapping recorded for it.
-     */
+    private suspend fun resolveAuthorizedMedia(
+        fileName: String,
+        requesterId: Uuid,
+        conversationId: Uuid?,
+        variant: String?,
+    ): Pair<String, MediaContent>? {
+        if (!isPrivateAttachmentKey(fileName)) return null
+        val content = privateFileRepository.findReadableMedia(fileName, requesterId, conversationId) ?: return null
+        val physicalName =
+            when (variant) {
+                null, "original" -> {
+                    fileName
+                }
+
+                "preview" -> {
+                    when (content) {
+                        is ImageContent -> content.thumbnailUrl?.let { "thumb_$fileName" }
+                        is VideoContent -> content.coverUrl?.let { "cover_${fileName.substringBeforeLast('.')}.jpg" }
+                        else -> null
+                    } ?: return null
+                }
+
+                else -> {
+                    return null
+                }
+            }
+        return physicalName to content
+    }
+
     suspend fun deletePrivateFile(fileName: String) {
-        if (!isSafeFileName(fileName)) return
-        val file = File("$privateUploadDir/file", fileName)
-        if (file.isFile) file.delete()
-        privateFileRepository.deleteMappings(fileName)
+        if (!isPrivateAttachmentKey(fileName)) return
+        val files = listOf(fileName, "thumb_$fileName", "cover_${fileName.substringBeforeLast('.')}.jpg")
+        for (name in files) {
+            storage.delete(name)
+            if (storage !is LocalAttachmentStorage) {
+                java.nio.file.Files
+                    .deleteIfExists(File("$privateUploadDir/file", name).toPath())
+            }
+        }
+        privateFileRepository.deleteUpload(fileName)
     }
 
-    /**
-     * Whether a public /uploads/… URL currently resolves to a file on disk.
-     * Used to let old messages re-attach their media; the tree is public by
-     * design, so existence here grants no new access.
-     */
-    fun publicFileExists(url: String): Boolean {
-        if (!url.startsWith(PUBLIC_UPLOAD_URL_PREFIX)) return false
-        val relative = url.removePrefix("/").replace('/', File.separatorChar)
-        if (relative.contains("..")) return false
-        return File(relative).isFile
-    }
+    fun stalePrivateOriginals(olderThanMillis: Long): List<String> =
+        File("$privateUploadDir/file").listFiles().orEmpty().mapNotNull { file ->
+            file.name.takeIf {
+                file.isFile && file.lastModified() <= olderThanMillis && !it.startsWith("thumb_") && !it.startsWith("cover_") &&
+                    Uuid.parseOrNull(it.substringBefore('.')) != null
+            }
+        }
 
     /**
      * Removes an unreferenced public upload — e.g. an avatar whose profile or
@@ -302,12 +350,13 @@ class FileService(
             sanitizeFileName(rawFileName)
                 ?: return Err(FileError.NoFileProvided)
         val extension = sanitized.substringAfterLast(".", "").lowercase()
-        if (extension in blockedUploadExtensions) {
+        if (extension in blockedUploadExtensions || extension.length > 24 || extension.any { !it.isLetterOrDigit() }) {
             return Err(FileError.UnsupportedFormat)
         }
         val fileUuid = Uuid.random().toString()
         val uniqueName = if (extension.isNotEmpty()) "$fileUuid.$extension" else fileUuid
-        val isPrivate = fileType == FILE
+        check(isPrivateAttachmentKey(uniqueName)) { "Generated an invalid attachment key" }
+        val isPrivate = fileType != AVATAR
         val targetDir = if (isPrivate) "$privateUploadDir/file" else "$uploadDir/${fileType.name.lowercase()}"
         return Ok(
             StagedUpload(
@@ -338,7 +387,7 @@ class FileService(
                     coroutineBinding {
                         try {
                             val url =
-                                if (staged.fileType == FILE) {
+                                if (staged.fileType != AVATAR) {
                                     "/v1/files/content/${staged.uniqueName}"
                                 } else {
                                     "/$uploadDir/${staged.fileType.name.lowercase()}/${staged.uniqueName}"
@@ -421,14 +470,26 @@ class FileService(
                                 }
 
                             if (staged.fileType != FileType.AVATAR) {
-                                registerToTempStore(media, staged.file, uploaderId)
+                                val owner = requireNotNull(uploaderId)
+                                if (storage is LocalAttachmentStorage) {
+                                    privateFileRepository.registerUpload(staged.uniqueName, owner, media)
+                                } else {
+                                    // Record the incomplete upload before writing remote bytes so cleanup can retry after a crash.
+                                    privateFileRepository.registerIncompleteUpload(staged.uniqueName, owner, media)
+                                    (listOf(staged.file) + derivedArtifactFiles(staged).filter(File::isFile)).forEach { file ->
+                                        storage.put(file.name, file)
+                                    }
+                                    privateFileRepository.markReady(staged.uniqueName)
+                                    cleanupStagedUpload(staged)
+                                }
                             }
 
                             media
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            Err(FileError.Unknown(e.message)).bind()
+                            logger.warn("Failed to finalize upload", e)
+                            Err(FileError.Unknown("Upload could not be finalized")).bind()
                         }
                     }
                 result.mapBoth(
@@ -456,8 +517,8 @@ class FileService(
      */
     private fun derivedArtifactFiles(staged: StagedUpload): List<File> =
         when (staged.fileType) {
-            FileType.IMAGE -> listOf(File("$uploadDir/thumbnails", "thumb_${staged.uniqueName}"))
-            FileType.VIDEO -> listOf(File("$uploadDir/covers", "cover_${staged.uniqueName.substringBeforeLast(".")}.jpg"))
+            FileType.IMAGE -> listOf(File("$privateUploadDir/file", "thumb_${staged.uniqueName}"))
+            FileType.VIDEO -> listOf(File("$privateUploadDir/file", "cover_${staged.uniqueName.substringBeforeLast(".")}.jpg"))
             else -> emptyList()
         }
 
@@ -579,7 +640,7 @@ class FileService(
             val width = img.width
             val height = img.height
             val ratio = width.toDouble() / height
-            val url = "/$uploadDir/image/$uniqueName"
+            val url = "$PRIVATE_FILE_URL_PREFIX$uniqueName"
 
             // Decode once: the blurhash source is scaled down eagerly and the
             // thumbnail reuses the decoded image instead of re-reading and
@@ -595,7 +656,7 @@ class FileService(
             val thumbTask =
                 async<String?>(Dispatchers.Default) {
                     val thumbName = "thumb_$uniqueName"
-                    val thumbFile = File("$uploadDir/thumbnails", thumbName)
+                    val thumbFile = File("$privateUploadDir/file", thumbName)
                     try {
                         when {
                             ratio < 0.4 -> {
@@ -624,7 +685,7 @@ class FileService(
                                     .toFile(thumbFile)
                             }
                         }
-                        "/$uploadDir/thumbnails/$thumbName"
+                        "$url?variant=preview"
                     } catch (e: Exception) {
                         logger.error("Failed to generate thumbnail for $fileName", e)
                         null
@@ -740,7 +801,7 @@ class FileService(
                         }
                     }
 
-                val coverFile = File("$uploadDir/covers", "cover_$fileUuid.jpg")
+                val coverFile = File("$privateUploadDir/file", "cover_$fileUuid.jpg")
 
                 val coverTimeoutMs = stageTimeoutMs(deadlineNanos, FFMPEG_COVER_TIMEOUT_MS)
                 if (coverTimeoutMs == null) {
@@ -754,9 +815,9 @@ class FileService(
                 }
 
                 VideoContent(
-                    url = "/$uploadDir/video/${file.name}",
+                    url = "$PRIVATE_FILE_URL_PREFIX${file.name}",
                     fileName = fileName,
-                    coverUrl = if (coverFile.exists()) "/$uploadDir/covers/${coverFile.name}" else null,
+                    coverUrl = if (coverFile.exists()) "$PRIVATE_FILE_URL_PREFIX${file.name}?variant=preview" else null,
                     width = info.width ?: 0,
                     height = info.height ?: 0,
                     duration = info.durationMs,
@@ -813,7 +874,7 @@ class FileService(
                     }
 
                 AudioContent(
-                    url = "/$uploadDir/audio/${file.name}",
+                    url = "$PRIVATE_FILE_URL_PREFIX${file.name}",
                     fileName = fileName,
                     duration = info.durationMs,
                     waveform = waveformData,
@@ -826,26 +887,4 @@ class FileService(
                 Err(FileError.ProcessingFailed).bind()
             }
         }
-
-    private fun registerToTempStore(
-        media: MediaContent,
-        originalFile: File,
-        uploaderId: Uuid?,
-    ) {
-        val paths = mutableListOf(originalFile.absolutePath)
-        when (media) {
-            is ImageContent -> {
-                media.thumbnailUrl?.let { paths.add(toPhysicalPath(it)) }
-            }
-
-            is VideoContent -> {
-                media.coverUrl?.let { paths.add(toPhysicalPath(it)) }
-            }
-
-            else -> {}
-        }
-        uploadStore.register(media, paths, uploaderId)
-    }
-
-    private fun toPhysicalPath(url: String): String = url.removePrefix("/").replace("/", File.separator)
 }

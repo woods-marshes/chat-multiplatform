@@ -16,6 +16,11 @@ sealed class ConversationEvent {
         val timestamp: Instant,
     ) : ConversationEvent()
 
+    data class ConversationArchived(
+        val conversationId: Uuid,
+        val timestamp: Instant,
+    ) : ConversationEvent()
+
     /** 删除会话 */
     data class ConversationDeleted(
         val conversationId: Uuid,
@@ -78,6 +83,7 @@ sealed class ConversationEvent {
 fun ConversationEvent.getConversationId(): Uuid =
     when (this) {
         is ConversationEvent.ConversationCreated -> this.conversationId
+        is ConversationEvent.ConversationArchived -> this.conversationId
         is ConversationEvent.ConversationDeleted -> this.conversationId
         is ConversationEvent.UserJoinedConversation -> this.conversationId
         is ConversationEvent.UserLeftConversation -> this.conversationId

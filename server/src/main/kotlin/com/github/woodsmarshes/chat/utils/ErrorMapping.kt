@@ -26,6 +26,8 @@ fun AuthError.mapToStatus(): HttpStatusCode =
     when (this) {
         AuthError.InvalidCredentials -> HttpStatusCode.Unauthorized
 
+        AuthError.OidcExpired, AuthError.OidcRejected -> HttpStatusCode.BadRequest
+
         // 401
         AuthError.UserAlreadyExists -> HttpStatusCode.Conflict
 

@@ -38,6 +38,10 @@ class AdminAuditLogRepositoryTest {
         runBlocking {
             createSchema()
             repository.record(adminId, "ban", Uuid.random(), "banned=true")
+            val first = repository.listRecent(10).single()
+            transaction(database) {
+                AdminAuditLogs.update({ AdminAuditLogs.id eq first.id }) { it[createdAt] = Clock.System.now().minus(1.days) }
+            }
             repository.record(adminId, "unban", Uuid.random())
 
             val items = repository.listRecent(10)

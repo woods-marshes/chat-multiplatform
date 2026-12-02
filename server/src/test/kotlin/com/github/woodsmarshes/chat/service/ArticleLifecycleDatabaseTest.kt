@@ -81,6 +81,28 @@ class ArticleLifecycleDatabaseTest {
         }
 
     @Test
+    fun savingADraftKeepsThePreviouslyPublishedSnapshotUntilRepublished() =
+        runBlocking {
+            val author = TestDb.user("author")
+            val article = service.createArticle(author, "Public", content, "Public excerpt", ArticleStatus.PUBLISHED).get()!!
+            val draft = kotlinx.serialization.json.JsonPrimitive("Draft text")
+            assertNotNull(service.saveArticle(author, article.id, "Draft", draft, ArticleStatus.DRAFT, "Draft excerpt").get())
+            assertEquals("Public", service.getArticle(article.id).get()?.title)
+            assertEquals(content, service.getArticle(article.id).get()?.content)
+            assertEquals(
+                "Public",
+                service
+                    .listArticles()
+                    .get()
+                    ?.single()
+                    ?.title,
+            )
+            assertEquals(draft, service.getMyArticle(article.id, author).get()?.content)
+            assertNotNull(service.saveArticle(author, article.id, null, null, ArticleStatus.PUBLISHED, null).get())
+            assertEquals(draft, service.getArticle(article.id).get()?.content)
+        }
+
+    @Test
     fun deletionHidesTheArticleFromEveryReadPath(): Unit =
         runBlocking {
             val alice = TestDb.user("alice")
@@ -130,7 +152,7 @@ class ArticleLifecycleDatabaseTest {
                     excerpt = "ex",
                 )
 
-            assertEquals(article.id, saved.get()!!.id)
+            assertEquals(ArticleError.NotFound, saved.getError())
             assertNotNull(articleRepository.getById(article.id)!!.deletedAt)
             assertEquals(ArticleError.NotFound, service.getArticle(article.id).getError())
             assertEquals(emptyList(), service.listArticles(limit = 10).get()!!.map { it.id })

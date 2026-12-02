@@ -13,6 +13,7 @@ import com.github.woodsmarshes.chat.events.ConversationEvent
 import com.github.woodsmarshes.chat.events.EventBus
 import com.github.woodsmarshes.chat.events.EventBusImpl
 import com.github.woodsmarshes.chat.events.MessageEvent
+import com.github.woodsmarshes.chat.repository.AuthSessionRepository
 import com.github.woodsmarshes.chat.websocket.RealtimeDelivery
 import com.github.woodsmarshes.chat.websocket.WebSocketSessionManager
 import io.ktor.util.logging.Logger
@@ -61,6 +62,7 @@ class RealtimeServiceTest {
                 mockk<SyncService> {
                     coEvery { getHeads(any()) } returns emptyList()
                 },
+            authSessions = mockk(),
             typingDebounceMs = typingDebounceMs,
         )
 
@@ -110,9 +112,10 @@ class RealtimeServiceTest {
                     sessionManager = sessionManager,
                     scope = CoroutineScope(Dispatchers.Unconfined),
                     syncService = syncService,
+                    authSessions = mockk<AuthSessionRepository> { coEvery { isActive(any(), any()) } returns true },
                 )
 
-            service.initializeWebSocketConnection(userId, session)
+            service.initializeWebSocketConnection(userId, session, Uuid.random())
 
             coVerify(exactly = 1) { sessionManager.addUserSession(userId, session) }
             coVerify(exactly = 1) {

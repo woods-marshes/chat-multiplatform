@@ -20,4 +20,19 @@ jwt:
 metrics:
   token: ${METRICS_TOKEN:}
 admin:
-  emails: ${ADMIN_EMAILS:}
+  bootstrap:
+    username: ${BOOTSTRAP_ADMIN_USERNAME:}
+    email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    passwordFile: ${BOOTSTRAP_ADMIN_PASSWORD_FILE:}
+
+storage:
+  driver: ${STORAGE_DRIVER:local}
+  s3:
+    bucket: ${STORAGE_S3_BUCKET:}
+    region: ${STORAGE_S3_REGION:us-east-1}
+    endpoint: ${STORAGE_S3_ENDPOINT:}
+    pathStyle: ${STORAGE_S3_PATH_STYLE:false}
+
+oidc:
+  publicOrigin: ${OIDC_PUBLIC_ORIGIN:}
+  providersFile: ${OIDC_PROVIDERS_FILE:}

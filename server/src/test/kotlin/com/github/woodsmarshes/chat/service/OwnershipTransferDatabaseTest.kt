@@ -2,19 +2,40 @@ package com.github.woodsmarshes.chat.service
 
 import com.github.michaelbull.result.get
 import com.github.michaelbull.result.getError
+import com.github.woodsmarshes.chat.base.DatabaseConfig
 import com.github.woodsmarshes.chat.core.contract.dto.conversation.UpdateConversationSettingsRequest
+import com.github.woodsmarshes.chat.core.contract.dto.events.SyncScope
 import com.github.woodsmarshes.chat.core.model.ConversationRole
 import com.github.woodsmarshes.chat.core.model.GroupSettings
+import com.github.woodsmarshes.chat.core.model.MessageCategory
+import com.github.woodsmarshes.chat.core.model.MessageRenderType
 import com.github.woodsmarshes.chat.core.model.ParticipantSettings
+import com.github.woodsmarshes.chat.core.model.TextContent
+import com.github.woodsmarshes.chat.core.model.UserRole
 import com.github.woodsmarshes.chat.core.model.error.ConversationError
+import com.github.woodsmarshes.chat.core.model.error.MessageError
 import com.github.woodsmarshes.chat.events.EventBus
 import com.github.woodsmarshes.chat.exceptions.AppException
+import com.github.woodsmarshes.chat.repository.ConversationDataSourceImpl
 import com.github.woodsmarshes.chat.repository.ConversationParticipantDataSourceImpl
 import com.github.woodsmarshes.chat.repository.GroupProfileDataSourceImpl
+import com.github.woodsmarshes.chat.repository.MessageDataSourceImpl
+import com.github.woodsmarshes.chat.repository.SyncDataSourceImpl
+import com.github.woodsmarshes.chat.repository.UserDataSourceImpl
+import com.github.woodsmarshes.chat.repository.database.schema.ALL_SCHEMA_TABLES
 import com.github.woodsmarshes.chat.support.TestDb
+import com.github.woodsmarshes.chat.utils.closeHikariDataSource
+import com.github.woodsmarshes.chat.utils.connectToPostgresDatabase
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.junit.Assume.assumeTrue
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,6 +55,7 @@ class OwnershipTransferDatabaseTest {
 
     private val service =
         ConversationSettingsService(
+            conversationRepository = ConversationDataSourceImpl(),
             conversationParticipantRepository = participantRepository,
             groupProfileRepository = groupProfileRepository,
             eventBus = eventBus,
@@ -51,6 +73,111 @@ class OwnershipTransferDatabaseTest {
         TestDb.groupConversation(ownerId = alice, members = listOf(bob, carol))
         return Triple(alice, bob, carol)
     }
+
+    @Test
+    fun archivedGroupKeepsMembersAndSyncHeadButRejectsNewMessages() =
+        runBlocking {
+            val (owner, member, _) = seed()
+            val conversationId = participantRepository.getUserConversationParticipants(owner).single().conversationId
+            val conversations = ConversationDataSourceImpl()
+            val messages = MessageDataSourceImpl()
+            val before =
+                assertNotNull(
+                    messages.insertMessage(
+                        conversationId,
+                        owner,
+                        TextContent("History"),
+                        MessageCategory.NORMAL,
+                        MessageRenderType.TEXT,
+                        null,
+                        Uuid.random(),
+                    ),
+                ).first
+            val archivedAt = assertNotNull(conversations.archiveConversation(conversationId))
+            assertEquals(archivedAt, conversations.getConversation(conversationId)?.archivedAt)
+            assertNotNull(participantRepository.getConversationParticipant(member, conversationId))
+            val sync = SyncDataSourceImpl()
+            assertEquals(conversationId, sync.getHeadsForUser(member).single { it.scope == SyncScope.CONVERSATION }.id)
+            assertEquals(
+                MessageError.ConversationDeleted,
+                assertFailsWith<AppException> {
+                    messages.insertMessage(
+                        conversationId,
+                        member,
+                        TextContent("Late"),
+                        MessageCategory.NORMAL,
+                        MessageRenderType.TEXT,
+                        null,
+                        Uuid.random(),
+                    )
+                }.error,
+            )
+            kotlin.test.assertFalse(messages.revokeMessage(before.id, allowArchived = false))
+        }
+
+    @Test
+    fun postgresKeepsOnePrivateConversationAndOneOwnerUnderConcurrency() =
+        runBlocking {
+            val configuredUrl = System.getenv("TEST_POSTGRES_URL")
+            assumeTrue("TEST_POSTGRES_URL is required for PostgreSQL tests", !configuredUrl.isNullOrBlank())
+            val previous = TransactionManager.defaultDatabase
+            val db =
+                connectToPostgresDatabase(
+                    DatabaseConfig(requireNotNull(configuredUrl), "postgres", System.getenv("TEST_POSTGRES_PASSWORD").orEmpty()),
+                )
+            try {
+                TransactionManager.defaultDatabase = db
+                transaction(db) { SchemaUtils.create(*ALL_SCHEMA_TABLES.toTypedArray()) }
+                val users = UserDataSourceImpl()
+                val a = assertNotNull(users.insertUser("parallel-a", "parallel-a@test.local", "hash", "", UserRole.MEMBER)).id
+                val b = assertNotNull(users.insertUser("parallel-b", "parallel-b@test.local", "hash", "", UserRole.MEMBER)).id
+                val c = assertNotNull(users.insertUser("parallel-c", "parallel-c@test.local", "hash", "", UserRole.MEMBER)).id
+                val repo = ConversationDataSourceImpl()
+                val results =
+                    listOf(
+                        async(Dispatchers.IO) { repo.getOrCreatePrivateConversation(a, b) },
+                        async(Dispatchers.IO) { repo.getOrCreatePrivateConversation(b, a) },
+                    ).awaitAll()
+                assertEquals(1, results.count { it.second })
+                assertEquals(1, results.map { it.first.id }.distinct().size)
+                val lifecycle =
+                    ConversationLifecycleService(
+                        repo,
+                        participantRepository,
+                        groupProfileRepository,
+                        users,
+                        com.github.woodsmarshes.chat.repository
+                            .ContactSourceImpl(),
+                        MessageDataSourceImpl(),
+                        eventBus,
+                    )
+                val group =
+                    assertNotNull(
+                        lifecycle
+                            .createConversation(
+                                a,
+                                com.github.woodsmarshes.chat.core.contract.dto.conversation
+                                    .CreateGroupRequest(name = "Parallel"),
+                            ).get(),
+                    )
+                listOf(b, c).forEach { member ->
+                    assertNotNull(participantRepository.inviteUserToConversation(group.id, a, member))
+                }
+                val transfers =
+                    listOf(b, c)
+                        .map { candidate ->
+                            async(
+                                Dispatchers.IO,
+                            ) { service.updateGroupSettings(group.id, a, UpdateConversationSettingsRequest(ownerId = candidate)) }
+                        }.awaitAll()
+                assertEquals(1, transfers.count { it.get() != null })
+                val owner = participantRepository.getConversationParticipants(group.id).single { it.role == ConversationRole.OWNER }
+                assertEquals(owner.userId, groupProfileRepository.getGroupProfile(group.id)?.ownerId)
+            } finally {
+                closeHikariDataSource(db)
+                TransactionManager.defaultDatabase = previous
+            }
+        }
 
     @Test
     fun transferSwapsRolesAndRepointsTheProfileRow(): Unit =
@@ -230,6 +357,7 @@ class OwnershipTransferDatabaseTest {
 
             val atomicService =
                 ConversationSettingsService(
+                    conversationRepository = ConversationDataSourceImpl(),
                     conversationParticipantRepository = participantRepository,
                     groupProfileRepository = failingProfileRepo,
                     eventBus = eventBus,

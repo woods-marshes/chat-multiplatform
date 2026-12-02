@@ -8,10 +8,11 @@ import com.github.woodsmarshes.chat.core.model.MessageRenderType
 import com.github.woodsmarshes.chat.core.model.PrivateMetadata
 import com.github.woodsmarshes.chat.core.model.TextContent
 import com.github.woodsmarshes.chat.core.model.UserRole
+import com.github.woodsmarshes.chat.core.model.error.MessageError
+import com.github.woodsmarshes.chat.exceptions.AppException
 import com.github.woodsmarshes.chat.repository.database.schema.ALL_SCHEMA_TABLES
 import com.github.woodsmarshes.chat.repository.database.schema.Conversations
 import com.github.woodsmarshes.chat.repository.database.schema.Messages
-import com.github.woodsmarshes.chat.repository.database.schema.PrivateFiles
 import com.github.woodsmarshes.chat.repository.database.schema.Users
 import com.github.woodsmarshes.chat.utils.connectToH2Database
 import kotlinx.coroutines.runBlocking
@@ -26,13 +27,13 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
-/**
- * Persists messages carrying a private attachment and asserts that the
- * (file_name, conversation_id) download-authorization mapping is recorded in
- * the same transaction — including one file forwarded into two conversations.
- */
 class MessageRepositoryAttachmentMappingTest {
     private val database = connectToH2Database()
     private val repository = MessageDataSourceImpl()
@@ -76,7 +77,6 @@ class MessageRepositoryAttachmentMappingTest {
     fun tearDown() {
         runBlocking {
             transaction(database) {
-                PrivateFiles.deleteWhere { PrivateFiles.conversationId inList listOf(conversationA, conversationB) }
                 Messages.deleteWhere { Messages.conversationId inList listOf(conversationA, conversationB) }
                 Conversations.deleteWhere { Conversations.id inList listOf(conversationA, conversationB) }
                 Users.deleteWhere { Users.id eq senderId }
@@ -87,16 +87,16 @@ class MessageRepositoryAttachmentMappingTest {
     private fun fileContent(url: String): MessageContent =
         FileContent(url = url, fileName = "report.pdf", mimeType = "application/pdf", size = 3)
 
-    private fun mappingsFor(fileName: String): List<Uuid> =
+    private fun referencingConversations(fileName: String): List<Uuid> =
         transaction(database) {
-            PrivateFiles
+            Messages
                 .selectAll()
-                .where { PrivateFiles.fileName eq fileName }
-                .map { it[PrivateFiles.conversationId].value }
+                .where { Messages.attachmentKey eq fileName }
+                .map { it[Messages.conversationId].value }
         }
 
     @Test
-    fun sendingAFileMessageRecordsTheDownloadMapping() {
+    fun sendingAFileMessageDerivesTheAttachmentKey() {
         runBlocking {
             val url = "/v1/files/content/report-${Uuid.random()}.pdf"
 
@@ -110,12 +110,12 @@ class MessageRepositoryAttachmentMappingTest {
                 )
             kotlin.test.assertNotNull(inserted)
 
-            assertEquals(listOf(conversationA), mappingsFor(url.substringAfterLast('/')))
+            assertEquals(listOf(conversationA), referencingConversations(url.substringAfterLast('/')))
         }
     }
 
     @Test
-    fun forwardingTheSameFileIntoAnotherConversationAddsARow() {
+    fun forwardingRetainsAReferenceInBothConversations() {
         runBlocking {
             val url = "/v1/files/content/forwarded-${Uuid.random()}.pdf"
             val fileName = url.substringAfterLast('/')
@@ -135,74 +135,65 @@ class MessageRepositoryAttachmentMappingTest {
                 renderType = MessageRenderType.FILE,
             )
 
-            assertEquals(setOf(conversationA, conversationB), mappingsFor(fileName).toSet())
+            assertEquals(setOf(conversationA, conversationB), referencingConversations(fileName).toSet())
         }
     }
 
     @Test
-    fun textMessagesRecordNoMapping() {
+    fun textMentioningAnAttachmentUrlIsNotAReference() {
         runBlocking {
             repository.insertMessage(
                 conversationId = conversationA,
                 senderId = senderId,
-                content = TextContent(text = "hello"),
+                content = TextContent(text = "/v1/files/content/file_a.pdf"),
                 category = MessageCategory.NORMAL,
                 renderType = MessageRenderType.TEXT,
             )
 
-            assertEquals(0, transaction(database) { PrivateFiles.selectAll().count() }.toInt())
+            assertFalse(repository.hasLiveAttachmentReference("file_a.pdf"))
         }
     }
 
     @Test
-    fun liveReferenceCountPrefiltersInSqlButStaysFailClosed() {
+    fun withdrawalClearsTheKeyWithoutConfusingSimilarFileNames() {
         runBlocking {
-            val targetUrl = "/v1/files/content/target-${Uuid.random()}.pdf"
-            val targetFile = targetUrl.substringAfterLast('/')
-            val otherUrl = "/v1/files/content/other-${Uuid.random()}.pdf"
+            val message =
+                assertNotNull(
+                    repository.insertMessage(
+                        conversationA,
+                        senderId,
+                        fileContent("/v1/files/content/file_a.pdf"),
+                        MessageCategory.NORMAL,
+                        MessageRenderType.FILE,
+                    ),
+                ).first
+            assertTrue(repository.hasLiveAttachmentReference("file_a.pdf"))
+            assertFalse(repository.hasLiveAttachmentReference("fileXa.pdf"))
+            assertTrue(repository.revokeMessage(message.id))
+            val row = transaction(database) { Messages.selectAll().where { Messages.id eq message.id }.single() }
+            assertNull(row[Messages.attachmentKey])
+            assertEquals(TextContent(""), row[Messages.content])
+            assertFalse(repository.hasLiveAttachmentReference("file_a.pdf"))
+        }
+    }
 
-            // Note: fileContent() pins fileName="report.pdf" while the URL varies,
-            // so the JSON text — not the search-text mirror — is the only reliable
-            // prefilter key; this test would catch a regression to that idea.
-            repository.insertMessage(
-                conversationId = conversationA,
-                senderId = senderId,
-                content = fileContent(targetUrl),
-                category = MessageCategory.NORMAL,
-                renderType = MessageRenderType.FILE,
-            )
-            repository.insertMessage(
-                conversationId = conversationB,
-                senderId = senderId,
-                content = fileContent(targetUrl),
-                category = MessageCategory.NORMAL,
-                renderType = MessageRenderType.FILE,
-            )
-            repository.insertMessage(
-                conversationId = conversationA,
-                senderId = senderId,
-                content = fileContent(otherUrl),
-                category = MessageCategory.NORMAL,
-                renderType = MessageRenderType.FILE,
-            )
-
-            // A legacy row whose JSON is undecodable but mentions the target: it
-            // must still count — deleting a physical file on a decode failure is
-            // forbidden (fail closed).
-            val corruptId = Uuid.random()
-            transaction(database) {
-                exec(
-                    """
-                    INSERT INTO messages (id, conversation_id, user_id, content, category, render_type, search_text, created_at)
-                    VALUES ('$corruptId', '$conversationA', '$senderId',
-                            '{"broken": "still mentions $targetFile', 'NORMAL', 'FILE', '$targetFile', CURRENT_TIMESTAMP)
-                    """.trimIndent(),
-                )
+    @Test
+    fun invalidMediaKeysAreRejectedBeforeInsert() {
+        runBlocking {
+            for (key in listOf("a".repeat(81), "_file.jpg", "file..jpg", "file.jpg?variant=preview", "file%25.jpg")) {
+                val failure =
+                    assertFailsWith<AppException> {
+                        repository.insertMessage(
+                            conversationA,
+                            senderId,
+                            fileContent("/v1/files/content/$key"),
+                            MessageCategory.NORMAL,
+                            MessageRenderType.FILE,
+                        )
+                    }
+                assertEquals(MessageError.InvalidContent, failure.error)
             }
-
-            // 2 decodable references + 1 undecodable-but-matching row; the
-            // unrelated file's row is skipped entirely by the SQL prefilter.
-            assertEquals(3L, repository.countLiveFileReferences(targetFile))
+            assertTrue(repository.getHistory(conversationA, 10).isEmpty())
         }
     }
 }

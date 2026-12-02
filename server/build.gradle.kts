@@ -100,6 +100,7 @@ dependencies {
     implementation(libs.kotlin.css)
     implementation(ktorLibs.server.auth)
     implementation(ktorLibs.server.auth.jwt)
+    implementation(libs.nimbus.jose)
     implementation(ktorLibs.server.swagger)
     implementation(ktorLibs.server.partialContent)
     implementation(ktorLibs.server.openapi)
@@ -127,8 +128,6 @@ dependencies {
     testImplementation(libs.kotlin.test.junit)
     testImplementation(ktorLibs.client.contentNegotiation)
     testImplementation(ktorLibs.client.websockets)
-    testImplementation(libs.exposed.migration.jdbc)
-    testImplementation(libs.exposed.migration.core)
     testImplementation(libs.mockk)
 
     implementation(libs.h2)
@@ -137,6 +136,8 @@ dependencies {
     implementation(libs.exposed.jdbc)
     implementation(libs.exposed.kotlin.datetime)
     implementation(libs.exposed.json)
+    implementation(libs.exposed.migration.core)
+    implementation(libs.exposed.migration.jdbc)
 
     //Commons Codec - Password Hash
     implementation(libs.commons.codec)
@@ -146,6 +147,8 @@ dependencies {
 
     //HikariCP
     implementation(libs.hikariCP)
+    implementation(libs.aws.s3)
+    implementation(libs.aws.url.connection)
 
     //jave2
     implementation(libs.jave.core)

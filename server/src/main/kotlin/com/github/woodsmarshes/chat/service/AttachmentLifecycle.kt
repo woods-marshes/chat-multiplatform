@@ -1,116 +1,76 @@
 package com.github.woodsmarshes.chat.service
 
-import com.github.woodsmarshes.chat.core.model.FileContent
 import com.github.woodsmarshes.chat.core.model.MediaContent
 import com.github.woodsmarshes.chat.core.model.Message
-import com.github.woodsmarshes.chat.repository.ConversationParticipantRepository
 import com.github.woodsmarshes.chat.repository.MessageRepository
 import com.github.woodsmarshes.chat.repository.PrivateFileRepository
-import com.github.woodsmarshes.chat.utils.PRIVATE_FILE_URL_PREFIX
-import com.github.woodsmarshes.chat.utils.PUBLIC_UPLOAD_URL_PREFIX
-import com.github.woodsmarshes.chat.utils.TemporaryUploadStore
+import com.github.woodsmarshes.chat.utils.privateAttachmentKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.slf4j.LoggerFactory
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 
-/**
- * Everything that happens to an uploaded file between upload and deletion:
- * trusting a URL at send time, and garbage-collecting it when its last
- * message is withdrawn. Extracted from MessageService so the send/read
- * business rules stay separate from attachment bookkeeping.
- */
 class AttachmentLifecycle(
     private val messageRepository: MessageRepository,
     private val fileService: FileService,
-    private val uploadStore: TemporaryUploadStore,
     private val privateFileRepository: PrivateFileRepository,
-    private val participantRepository: ConversationParticipantRepository,
 ) {
-    /**
-     * Fixed-size striped coroutine mutexes keyed by storage `fileName`.
-     * Bounded in memory (unlike an ever-growing per-file map), stable for a
-     * given `fileName`, and only serializes operations on the same stripe
-     * rather than locking all attachment sends globally.
-     */
-    private val attachmentLockStripes = Array(LOCK_STRIPE_COUNT) { Mutex() }
+    // shortcut: locks are process-local; use durable claims before sharing a store across instances.
+    private val locks = Array(64) { Mutex() }
+    private val pendingLifetime = 30.minutes
+    private val logger = LoggerFactory.getLogger(AttachmentLifecycle::class.java)
 
     suspend fun <T> withAttachmentLock(
-        fileName: String,
+        key: String,
         action: suspend () -> T,
-    ): T {
-        val stripeIndex = (fileName.hashCode() and Int.MAX_VALUE) % attachmentLockStripes.size
-        return attachmentLockStripes[stripeIndex].withLock {
-            action()
-        }
-    }
+    ): T = locks[(key.hashCode() and Int.MAX_VALUE) % locks.size].withLock { action() }
 
-    /**
-     * An upload is trusted either while it is still pending in the upload
-     * store for [senderId] (first send) or once it has already been persisted
-     * as part of a message in a conversation [senderId] belongs to
-     * (forwarding / re-attaching an old URL), provided the underlying file
-     * still exists on disk. Public /uploads media additionally accepts an
-     * existing file on disk, since that tree is public by design.
-     */
     suspend fun resolveTrustedMedia(
         content: MediaContent,
         senderId: Uuid,
     ): MediaContent? {
-        val fromPending = uploadStore.retrieveAndConfirm(content.url, senderId)
-        if (fromPending != null) {
-            if (content.url.startsWith(PRIVATE_FILE_URL_PREFIX)) {
-                val fileName = content.url.substringAfterLast('/')
-                if (fileService.resolvePrivateFile(fileName) == null) {
-                    uploadStore.invalidate(content.url)
-                    return null
-                }
-            }
-            return fromPending
+        val key = privateAttachmentKey(content.url) ?: return null
+        if (!fileService.privateFileExists(key)) return null
+        val upload = privateFileRepository.getUpload(key)
+        if (upload != null && upload.ready && !upload.attached && upload.owner == senderId &&
+            Clock.System.now() - upload.createdAt < pendingLifetime
+        ) {
+            return upload.content
         }
-        return when {
-            content.url.startsWith(PRIVATE_FILE_URL_PREFIX) -> {
-                val fileName = content.url.substringAfterLast('/')
-                if (fileService.resolvePrivateFile(fileName) == null) {
-                    return null
-                }
-                val conversations = privateFileRepository.getConversationsForFile(fileName)
-                val authorized =
-                    conversations.isNotEmpty() &&
-                        conversations.any { convId ->
-                            participantRepository.getConversationParticipant(senderId, convId) != null
-                        }
-                content.takeIf { authorized }
-            }
-
-            content.url.startsWith(PUBLIC_UPLOAD_URL_PREFIX) -> {
-                content.takeIf { fileService.publicFileExists(content.url) }
-            }
-
-            else -> {
-                null
-            }
-        }
+        return privateFileRepository.findReadableMedia(key, senderId)
     }
 
-    /**
-     * When the withdrawn message was the last live reference to a private
-     * attachment, invalidate any cached pending/confirmed upload entry and
-     * delete both the conversation mappings and the bytes on disk under the
-     * striped per-attachment lock.
-     */
     suspend fun gcAfterWithdraw(message: Message) {
-        val content = message.content as? FileContent ?: return
-        if (!content.url.startsWith(PRIVATE_FILE_URL_PREFIX)) return
-        val fileName = content.url.substringAfterLast('/')
-        withAttachmentLock(fileName) {
-            if (messageRepository.countLiveFileReferences(fileName) == 0L) {
-                uploadStore.invalidate(content.url)
-                fileService.deletePrivateFile(fileName)
+        val key = (message.content as? MediaContent)?.url?.let(::privateAttachmentKey) ?: return
+        withAttachmentLock(key) { deleteIfUnreferenced(key) }
+    }
+
+    suspend fun sweepExpiredUploads() {
+        val cutoff = Clock.System.now() - pendingLifetime
+        for (key in privateFileRepository.findCleanupCandidates(cutoff)) {
+            withAttachmentLock(key) {
+                val upload = privateFileRepository.getUpload(key) ?: return@withAttachmentLock
+                if (upload.attached || upload.createdAt <= cutoff) deleteIfUnreferenced(key)
+            }
+        }
+        // An interrupted upload may leave bytes before its metadata is committed.
+        for (key in fileService.stalePrivateOriginals((cutoff - pendingLifetime).toEpochMilliseconds())) {
+            withAttachmentLock(key) {
+                if (privateFileRepository.getUpload(key) == null) deleteIfUnreferenced(key)
             }
         }
     }
 
-    private companion object {
-        const val LOCK_STRIPE_COUNT = 64
+    private suspend fun deleteIfUnreferenced(key: String) {
+        try {
+            if (!messageRepository.hasLiveAttachmentReference(key)) fileService.deletePrivateFile(key)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("Private attachment cleanup will retry", e)
+        }
     }
 }

@@ -48,8 +48,7 @@ fun ApplicationCall.extractUserIdFromWebSocket(): Uuid? {
 
 /**
  * The auth_sessions id carried by the access token's session claim, used to
- * mark "this device" in session listings. Null for tokens issued before the
- * claim existed.
+ * mark "this device" in session listings. Authentication rejects missing claims.
  */
 fun ApplicationCall.extractSessionId(): Uuid? {
     val principal = this.principal<JWTPrincipal>()

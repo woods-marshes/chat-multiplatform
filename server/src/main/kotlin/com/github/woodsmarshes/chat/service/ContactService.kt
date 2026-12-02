@@ -8,12 +8,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.contact.ContactRequestActi
 import com.github.woodsmarshes.chat.core.model.Contact
 import com.github.woodsmarshes.chat.core.model.ContactRequest
 import com.github.woodsmarshes.chat.core.model.ContactStatus
-import com.github.woodsmarshes.chat.core.model.ConversationParticipant
-import com.github.woodsmarshes.chat.core.model.ConversationRole
-import com.github.woodsmarshes.chat.core.model.ConversationType
 import com.github.woodsmarshes.chat.core.model.FriendRequestPolicy
-import com.github.woodsmarshes.chat.core.model.ParticipantSettings
-import com.github.woodsmarshes.chat.core.model.PrivateMetadata
 import com.github.woodsmarshes.chat.core.model.RequestStatus
 import com.github.woodsmarshes.chat.core.model.User
 import com.github.woodsmarshes.chat.core.model.error.ContactError
@@ -180,36 +175,7 @@ class ContactService(
                                 ?.let { reverse ->
                                     contactRequestRepository.updateRequestStatus(reverse.id, RequestStatus.CANCELED, null)
                                 }
-                            conversationRepository.getExistingPrivateConversation(userId, contactRequest.senderId)?.id
-                                ?: conversationRepository
-                                    .insertConversation(
-                                        ConversationType.PRIVATE,
-                                        PrivateMetadata(),
-                                    ).also { conversation ->
-                                        val participants =
-                                            listOf(
-                                                ConversationParticipant(
-                                                    conversationId = conversation.id,
-                                                    userId = userId,
-                                                    role = ConversationRole.PARTICIPANT,
-                                                    lastReadMessageId = null,
-                                                    joinedAt = Clock.System.now(),
-                                                    settings = ParticipantSettings(),
-                                                ),
-                                                ConversationParticipant(
-                                                    conversationId = conversation.id,
-                                                    userId = contactRequest.senderId,
-                                                    role = ConversationRole.PARTICIPANT,
-                                                    lastReadMessageId = null,
-                                                    joinedAt = Clock.System.now(),
-                                                    settings = ParticipantSettings(),
-                                                ),
-                                            )
-                                        participants.forEach { participant ->
-                                            conversationParticipantRepository.insertConversationParticipant(participant)
-                                                ?: Err(ContactError.OperationFailed).bind()
-                                        }
-                                    }.id
+                            conversationRepository.getOrCreatePrivateConversation(userId, contactRequest.senderId).first.id
                         }
 
                     eventBus.publishConversationEvent(

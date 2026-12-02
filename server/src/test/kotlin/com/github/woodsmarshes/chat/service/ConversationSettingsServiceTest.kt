@@ -12,6 +12,7 @@ import com.github.woodsmarshes.chat.core.model.error.ConversationError
 import com.github.woodsmarshes.chat.events.EventBus
 import com.github.woodsmarshes.chat.exceptions.AppException
 import com.github.woodsmarshes.chat.repository.ConversationParticipantRepository
+import com.github.woodsmarshes.chat.repository.ConversationRepository
 import com.github.woodsmarshes.chat.repository.GroupProfileRepository
 import com.github.woodsmarshes.chat.utils.connectToH2Database
 import io.mockk.coEvery
@@ -36,8 +37,10 @@ class ConversationSettingsServiceTest {
     private val groupProfileRepository = mockk<GroupProfileRepository>()
     private val eventBus = mockk<EventBus>(relaxUnitFun = true)
 
+    private val conversationRepository = mockk<ConversationRepository>()
     private val service =
         ConversationSettingsService(
+            conversationRepository = conversationRepository,
             conversationParticipantRepository = participantRepository,
             groupProfileRepository = groupProfileRepository,
             eventBus = eventBus,
@@ -64,6 +67,7 @@ class ConversationSettingsServiceTest {
         role: ConversationRole = ConversationRole.OWNER,
         callerId: Uuid = ownerId,
     ) {
+        coEvery { conversationRepository.lockConversation(conversationId) } returns conversation()
         coEvery {
             participantRepository.getConversationParticipantWithConversation(callerId, conversationId)
         } returns Pair(participant(callerId, role), conversation())

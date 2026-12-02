@@ -32,6 +32,7 @@ import com.github.woodsmarshes.chat.repository.MessageRepository
 import com.github.woodsmarshes.chat.repository.ReadCursorUpdate
 import com.github.woodsmarshes.chat.repository.UserSettingRepository
 import com.github.woodsmarshes.chat.repository.sanitizedForBroadcast
+import com.github.woodsmarshes.chat.utils.privateAttachmentKey
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -63,7 +64,7 @@ class MessageService(
                     conversationId = conversationId,
                 ) ?: Err(MessageError.NotParticipant).bind()
 
-            if (conversation.deletedAt != null) {
+            if (conversation.deletedAt != null || conversation.archivedAt != null) {
                 Err(MessageError.ConversationDeleted).bind()
             }
 
@@ -137,11 +138,7 @@ class MessageService(
                 return@coroutineBinding persisted.withSenderContext(user, participant)
             }
 
-            val privateFileName =
-                (content as? FileContent)
-                    ?.url
-                    ?.takeIf { it.startsWith(com.github.woodsmarshes.chat.utils.PRIVATE_FILE_URL_PREFIX) }
-                    ?.substringAfterLast('/')
+            val privateFileName = (content as? MediaContent)?.url?.let(::privateAttachmentKey)
 
             val persistBlock: suspend () -> Message = {
                 val trustedContent =
@@ -210,6 +207,7 @@ class MessageService(
                 messageRepository.getMessageRevokeContext(userId, messageId)
                     ?: Err(MessageError.MessageNotFound).bind()
 
+            if (conversation.archivedAt != null || conversation.deletedAt != null) Err(MessageError.ConversationDeleted).bind()
             val (senderId, message) = messageContext
 
             val canRevoke =
@@ -220,7 +218,7 @@ class MessageService(
                 Err(MessageError.PermissionDenied).bind()
             }
 
-            val revoked = messageRepository.revokeMessage(messageId)
+            val revoked = messageRepository.revokeMessage(messageId, allowArchived = false)
             if (!revoked && message.revokedAt == null) {
                 // Failing on a live message is a real error; failing on an
                 // already-revoked one is a retried request and must succeed.
@@ -306,7 +304,7 @@ class MessageService(
                     conversationId = conversationId,
                     messageId = messageId,
                 )
-            if (result.outcome == ReadCursorUpdate.ADVANCED) {
+            if (result.outcome == ReadCursorUpdate.ADVANCED && !result.isArchived) {
                 // The unread comes from the same transaction as the cursor update,
                 // so the sync journal and this broadcast always carry one value.
                 val unreadCount = result.unreadCount.toInt()
@@ -331,7 +329,10 @@ class MessageService(
     ) {
         // Membership guard: otherwise any authenticated user could spoof
         // typing indicators into a conversation they do not belong to.
-        if (conversationParticipantRepository.getConversationParticipant(senderId, conversationId) == null) {
+        val (_, conversation) =
+            conversationParticipantRepository.getConversationParticipantWithConversation(senderId, conversationId)
+                ?: return
+        if (conversation.archivedAt != null || conversation.deletedAt != null) {
             return
         }
         eventBus.publishMessageEvent(

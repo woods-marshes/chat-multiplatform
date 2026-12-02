@@ -22,7 +22,9 @@ windowCore = "1.5.1"
 
 androidx-datastore = "1.3.0"
 
-exposed-version = "1.6.0"
+exposed-version = "1.6.1"
+aws-sdk = "2.43.0"
+nimbus-jose = "10.11"
 h2-version = "2.5.252"
 koin-version = "4.2.2"
 kotlin-version = "2.4.21"
@@ -81,6 +83,7 @@ aboutLibraries = "15.3.0"
 spotless = "8.11.0"
 
 [libraries]
+nimbus-jose = { module = "com.nimbusds:nimbus-jose-jwt", version.ref = "nimbus-jose" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin-version" }
 kotlin-css = { module = "org.jetbrains.kotlin-wrappers:kotlin-css-jvm", version.ref = "kotlin-css-version" }
 micrometer-registry-prometheus = { module = "io.micrometer:micrometer-registry-prometheus", version.ref = "micrometer-version" }
@@ -113,6 +116,10 @@ androidx-navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigat
 androidx-navigationevent = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version.ref = "navigationEvent" }
 androidx-savedstate = { module = "org.jetbrains.androidx.savedstate:savedstate", version.ref = "savedstate" }
 androidx-window = { module = "org.jetbrains.androidx.window:window-core", version.ref = "windowCore" }
+# Object storage
+aws-s3 = { module = "software.amazon.awssdk:s3", version.ref = "aws-sdk" }
+aws-url-connection = { module = "software.amazon.awssdk:url-connection-client", version.ref = "aws-sdk" }
+
 # exposed
 exposed-core = { module = "org.jetbrains.exposed:exposed-core", version.ref = "exposed-version" }
 exposed-jdbc = { module = "org.jetbrains.exposed:exposed-jdbc", version.ref = "exposed-version" }

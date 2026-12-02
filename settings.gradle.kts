@@ -35,7 +35,7 @@ dependencyResolutionManagement {
                 from("org.jetbrains.kotlin-wrappers:kotlin-wrappers-catalog:$wrappersVersion")
             }
             create("ktorLibs") {
-                from("io.ktor:ktor-version-catalog:3.6.0")
+                from("io.ktor:ktor-version-catalog:3.6.1")
             }
         }
 

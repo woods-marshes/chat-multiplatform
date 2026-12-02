@@ -39,7 +39,7 @@ interface UserRepository {
     suspend fun insertUser(
         username: String,
         email: String,
-        passwordHash: String,
+        passwordHash: String?,
         salt: String,
         role: UserRole,
     ): User?
@@ -114,9 +114,6 @@ interface UserRepository {
         salt: String,
     ): Boolean
 
-    /** Promotes every non-admin user whose email is in [emails] (lowercase). Returns rows updated. */
-    suspend fun promoteByEmails(emails: Set<String>): Int
-
     /** Conversation and message counts for the admin user-detail view. */
     suspend fun getUserAdminStats(userId: Uuid): UserAdminStats
 
@@ -128,7 +125,7 @@ class UserDataSourceImpl : UserRepository {
     override suspend fun insertUser(
         username: String,
         email: String,
-        passwordHash: String,
+        passwordHash: String?,
         salt: String,
         role: UserRole,
     ): User? =
@@ -409,17 +406,6 @@ class UserDataSourceImpl : UserRepository {
             } > 0
         }
 
-    override suspend fun promoteByEmails(emails: Set<String>): Int =
-        dbQuery {
-            if (emails.isEmpty()) return@dbQuery 0
-            Users.update({
-                (Users.email.lowerCase() inList emails) and (Users.role neq UserRole.ADMIN)
-            }) {
-                it[role] = UserRole.ADMIN
-                it[updatedAt] = Clock.System.now()
-            }
-        }
-
     override suspend fun getUserAdminStats(userId: Uuid): UserAdminStats =
         dbQuery {
             val conversationCount =
@@ -449,7 +435,7 @@ private fun escapeLike(value: String): String = value.replace("\\", "\\\\").repl
 
 data class UserAuthInfo(
     val userId: Uuid,
-    val passwordHash: String,
+    val passwordHash: String?,
     val salt: String,
     val domainUser: User,
 )

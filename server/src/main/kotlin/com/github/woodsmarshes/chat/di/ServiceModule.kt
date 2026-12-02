@@ -39,9 +39,8 @@ val serviceModule =
         // ignores — and fail; list the dependencies explicitly instead.
         single {
             FileService(
-                uploadStore = get(),
                 privateFileRepository = get(),
-                participantRepository = get(),
+                storage = get(),
             )
         }
         singleOf(::AttachmentLifecycle)
@@ -60,6 +59,7 @@ val serviceModule =
                 sessionManager = get(),
                 scope = get(),
                 syncService = get(),
+                authSessions = get(),
             )
         }
     }

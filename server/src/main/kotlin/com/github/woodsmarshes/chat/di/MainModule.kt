@@ -8,8 +8,6 @@ import com.github.woodsmarshes.chat.base.jwt.TokenServiceImpl
 import com.github.woodsmarshes.chat.events.EventBus
 import com.github.woodsmarshes.chat.events.EventBusImpl
 import com.github.woodsmarshes.chat.prometheusRegistry
-import com.github.woodsmarshes.chat.utils.TemporaryUploadStore
-import com.github.woodsmarshes.chat.utils.TemporaryUploadStoreImpl
 import com.github.woodsmarshes.chat.websocket.RealtimeDelivery
 import com.github.woodsmarshes.chat.websocket.SessionIndex
 import com.github.woodsmarshes.chat.websocket.WebSocketRealtimeDelivery
@@ -39,10 +37,6 @@ val MainModule =
 
         singleOf(::EventBusImpl) {
             bind<EventBus>()
-        }
-
-        singleOf(::TemporaryUploadStoreImpl) {
-            bind<TemporaryUploadStore>()
         }
 
         // One shared session index: WebSocketSessionManager records live

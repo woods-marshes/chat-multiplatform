@@ -58,6 +58,17 @@ interface AuthSessionRepository {
     /** The live session for [tokenHash] — revoked and expired rows never match. */
     suspend fun findActiveSession(tokenHash: String): AuthSession?
 
+    suspend fun isActive(
+        sessionId: Uuid,
+        userId: Uuid,
+    ): Boolean
+
+    suspend fun rotateRefreshToken(
+        oldHash: String,
+        newHash: String,
+        expiresAt: Instant,
+    ): Boolean
+
     suspend fun revokeSession(tokenHash: String): Boolean
 
     suspend fun deleteExpiredSessions(): Int
@@ -133,6 +144,36 @@ class AuthSessionSourceImpl : AuthSessionRepository {
                         ipAddress = it[AuthSessions.ipAddress],
                     )
                 }
+        }
+
+    override suspend fun isActive(
+        sessionId: Uuid,
+        userId: Uuid,
+    ): Boolean =
+        dbQuery {
+            AuthSessions
+                .select(AuthSessions.id)
+                .where {
+                    (AuthSessions.id eq sessionId) and (AuthSessions.userId eq userId) and
+                        AuthSessions.revokedAt.isNull() and (AuthSessions.expiresAt greater Clock.System.now())
+                }.limit(1)
+                .any()
+        }
+
+    override suspend fun rotateRefreshToken(
+        oldHash: String,
+        newHash: String,
+        expiresAt: Instant,
+    ): Boolean =
+        dbQuery {
+            val now = Clock.System.now()
+            AuthSessions.update({
+                (AuthSessions.tokenHash eq oldHash) and AuthSessions.revokedAt.isNull() and (AuthSessions.expiresAt greater now)
+            }) {
+                it[tokenHash] = newHash
+                it[AuthSessions.expiresAt] = expiresAt
+                it[lastUsedAt] = now
+            } == 1
         }
 
     override suspend fun revokeSession(tokenHash: String): Boolean =
