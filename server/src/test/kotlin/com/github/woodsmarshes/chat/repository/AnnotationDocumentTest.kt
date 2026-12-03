@@ -42,4 +42,18 @@ class AnnotationDocumentTest {
         assertNull(document(null to "edited").locate(anchor, changed))
         assertEquals(TextSelection(0, 4, 7, "old"), document(null to "the old text").locate(anchor, changed))
     }
+
+    @Test
+    fun crossBlockSelectionMovesTogetherAndCannotSplitGraphemes() {
+        val before = document("a" to "prefix first", "b" to "second suffix", "c" to "Other")
+        val selected = TextSelection(0, 7, 6, "first\nsecond", 1)
+        val anchor = assertNotNull(before.anchor(original, selected))
+        assertEquals(
+            selected.copy(block = 1, endBlock = 2),
+            document("c" to "Other", "a" to "prefix first", "b" to "second suffix").locate(anchor, changed),
+        )
+        assertNull(document("a" to "prefix first", "c" to "Other", "b" to "second suffix").locate(anchor, changed))
+        assertNull(document("a" to "e\u0301").anchor(original, TextSelection(0, 0, 1, "e")))
+        assertNull(document("a" to "👩‍💻").anchor(original, TextSelection(0, 0, 2, "👩")))
+    }
 }

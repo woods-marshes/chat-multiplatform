@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.uuid.Uuid
 
 class ArticleAnnotationSession(
     private val repository: ArticleAnnotationRepository,
@@ -21,12 +22,57 @@ class ArticleAnnotationSession(
     suspend fun perform(payload: String): Boolean =
         requests.withLock {
             try {
+                if (payload == "share-ready") {
+                    val fresh = repository.list(target)
+                    val allowed = fresh.shareUrl != null && fresh.shareUrl == mutable.value.shareUrl
+                    if (!allowed) mutable.value = fresh
+                    return@withLock allowed
+                }
                 mutable.value =
-                    if (payload == "refresh") {
-                        repository.list(target)
-                    } else {
-                        val command = ProjectJson.decodeFromString(AnnotationCommand.serializer(), payload)
-                        repository.apply(target, command)
+                    when (payload) {
+                        "refresh" -> {
+                            repository.list(target)
+                        }
+
+                        "conversations" -> {
+                            mutable.value.copy(conversations = repository.conversations())
+                        }
+
+                        "older" -> {
+                            val current = mutable.value
+                            val cursor = current.older ?: return@withLock true
+                            val page = repository.list(target, cursor)
+                            page.copy(
+                                annotations = (current.annotations + page.annotations).distinctBy { it.id },
+                                conversations = current.conversations,
+                            )
+                        }
+
+                        else -> {
+                            if (payload.startsWith("replies:")) {
+                                val id = Uuid.parse(payload.removePrefix("replies:"))
+                                val view = mutable.value
+                                val thread = view.annotations.find { it.id == id } ?: return@withLock false
+                                val cursor = thread.olderMessage ?: return@withLock true
+                                val older = repository.replies(target, id, cursor)
+                                view.copy(
+                                    annotations =
+                                        view.annotations.map {
+                                            if (it.id != id) {
+                                                it
+                                            } else {
+                                                it.copy(
+                                                    messages = (older.messages + it.messages).distinctBy { reply -> reply.id },
+                                                    olderMessage = older.next,
+                                                )
+                                            }
+                                        },
+                                )
+                            } else {
+                                val command = ProjectJson.decodeFromString(AnnotationCommand.serializer(), payload)
+                                repository.apply(target, command).copy(conversations = mutable.value.conversations)
+                            }
+                        }
                     }
                 true
             } catch (error: CancellationException) {

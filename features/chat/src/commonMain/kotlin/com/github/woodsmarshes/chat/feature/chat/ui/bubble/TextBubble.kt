@@ -3,6 +3,7 @@ package com.github.woodsmarshes.chat.feature.chat.ui.bubble
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.LocalTextStyle
@@ -16,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.woodsmarshes.chat.core.model.FormattingEntity
@@ -40,6 +42,25 @@ fun TextBubble(
     val textColor = if (isOwnMessage) bubbleColors.ownContent else bubbleColors.otherContent
     val linkColor = if (isOwnMessage) bubbleColors.ownContent else bubbleColors.inputSendIconTint
     val shape = if (isOwnMessage) bubbleShapes.ownBubble else bubbleShapes.otherBubble
+
+    val articleUrl =
+        (content.entities.singleOrNull() as? FormattingEntity.Url)?.url?.takeIf { url ->
+            content.text == "Shared article\n$url" && (url.startsWith("https://") || url.startsWith("http://")) &&
+                articleShareFragment.matches(url.substringAfter('#', ""))
+        }
+    if (articleUrl != null && formatter.onUrlClicked != null) {
+        Column(
+            modifier
+                .clip(shape)
+                .background(bgColor)
+                .clickable { formatter.onUrlClicked.invoke(articleUrl) }
+                .padding(12.dp),
+        ) {
+            BasicText("Shared article", style = LocalTextStyle.current.copy(color = textColor, fontWeight = FontWeight.SemiBold))
+            BasicText("Open article", style = LocalTextStyle.current.copy(color = linkColor))
+        }
+        return
+    }
 
     val annotatedText =
         remember(content.text, content.entities, textColor, linkColor) {
@@ -124,3 +145,5 @@ fun rememberFormatter(
             onHashtagClicked = onHashtagClicked,
         )
     }
+
+private val articleShareFragment = Regex("/(?:articles/[0-9a-f-]{36}|spaces/[0-9a-f-]{36}/public/[0-9a-f-]{36})")

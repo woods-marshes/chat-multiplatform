@@ -281,6 +281,16 @@ class V1 {
         }
     }
 
+    @Resource("/article-bookmarks")
+    class ArticleBookmarks(
+        val parent: V1 = V1(),
+    )
+
+    @Resource("/article-share-conversations")
+    class ArticleShareConversations(
+        val parent: V1 = V1(),
+    )
+
     @Resource("/annotations")
     class Annotations(
         val parent: V1 = V1(),
@@ -290,7 +300,15 @@ class V1 {
         val entryId: Uuid? = null,
         val releaseId: Uuid? = null,
         val review: Boolean = false,
-    )
+        val before: Uuid? = null,
+    ) {
+        @Resource("/{threadId}/replies")
+        class Replies(
+            val parent: Annotations,
+            val threadId: Uuid,
+            val beforeMessage: Uuid? = null,
+        )
+    }
 
     @Resource("/spaces")
     class Spaces(

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { bindArticleAnnotations } from './article-annotations.js';
-import { AnnotationPanel } from './annotation-panel.jsx';
+import { AnnotationFooter, AnnotationPanel } from './annotation-panel.jsx';
 import './index.css';
 import { SimpleEditor } from '@/components/tiptap-templates/simple/simple-editor';
 
@@ -104,6 +104,7 @@ export function AnnotatedArticle({ contentJson, annotationJson, onCommand }) {
   const sink = useRef(null);
   const [selection, setSelection] = useState(null);
   const [active, setActive] = useState(null);
+  const [tabRequest, setTabRequest] = useState(null);
   const content = useMemo(() => renderArticleContent(JSON.parse(contentJson)), [contentJson]);
   const model = useMemo(() => annotationJson ? JSON.parse(annotationJson) : null, [annotationJson]);
   sink.current = event => {
@@ -116,7 +117,10 @@ export function AnnotatedArticle({ contentJson, annotationJson, onCommand }) {
     return bindArticleAnnotations(ref.current, { ...model, focus: { id: active } }, event => sink.current?.(event));
   }, [content, model, active]);
   return <div className="annotated-article">
-    <div ref={ref} className="article-content tiptap ProseMirror">{content}</div>
-    {model && <AnnotationPanel model={model} selection={selection} activeId={active} onFocus={setActive} onCommand={onCommand} onSaved={() => setSelection(null)} />}
+    <div className="annotation-reading-column">
+      <div ref={ref} className="article-content tiptap ProseMirror">{content}</div>
+      {model && <AnnotationFooter onOpen={tab => setTabRequest({ tab })} />}
+    </div>
+    {model && <AnnotationPanel tabRequest={tabRequest} model={model} selection={selection} activeId={active} onFocus={setActive} onCommand={onCommand} onSaved={() => setSelection(null)} />}
   </div>;
 }

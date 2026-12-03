@@ -36,3 +36,6 @@ storage:
 oidc:
   publicOrigin: ${OIDC_PUBLIC_ORIGIN:}
   providersFile: ${OIDC_PROVIDERS_FILE:}
+
+article:
+  publicOrigin: ${ARTICLE_PUBLIC_ORIGIN:}

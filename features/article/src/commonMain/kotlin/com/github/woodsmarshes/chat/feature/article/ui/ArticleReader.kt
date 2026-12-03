@@ -7,6 +7,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationTarget
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationView
@@ -33,6 +35,8 @@ internal fun ArticleReader(
         val controller = remember(repository) { ArticleAnnotationSession(repository, target) }
         val view by controller.state.collectAsStateWithLifecycle()
         val scope = rememberCoroutineScope()
+        val clipboard = LocalClipboardManager.current
+        val share = rememberArticleSystemShare()
         LaunchedEffect(controller) { controller.perform("refresh") }
         TiptapViewerWebView(
             content,
@@ -40,7 +44,31 @@ internal fun ArticleReader(
             {},
             modifier,
             annotationJson = remember(view) { ProjectJson.encodeToString(AnnotationView.serializer(), view) },
-            onAnnotation = { command, reply -> scope.launch { reply(controller.perform(command)) } },
+            onAnnotation = { command, reply ->
+                scope.launch {
+                    val success =
+                        when (command) {
+                            "copy-link", "system-share" -> {
+                                val url = controller.state.value.shareUrl
+                                if (url == null) {
+                                    false
+                                } else {
+                                    runCatching {
+                                        if (command != "system-share" || !share(url)) clipboard.setText(AnnotatedString(url))
+                                    }.isSuccess
+                                }
+                            }
+
+                            else -> {
+                                controller.perform(command)
+                            }
+                        }
+                    reply(success)
+                }
+            },
         )
     }
 }
+
+@Composable
+internal expect fun rememberArticleSystemShare(): (String) -> Boolean

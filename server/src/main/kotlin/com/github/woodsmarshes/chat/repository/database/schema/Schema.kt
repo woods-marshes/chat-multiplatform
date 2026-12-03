@@ -36,6 +36,8 @@ val ALL_SCHEMA_TABLES: List<Table> =
         ArticleAnnotations,
         ArticleAnnotationMessages,
         ArticleAnnotationRequests,
+        ArticleAnnotationReports,
+        ArticleReactions,
         YjsDocuments,
         ArticleDraftMigrationCandidates,
         SyncStreams,

@@ -158,7 +158,7 @@ code {
 @media (min-width: 900px) {
   .annotated-article { grid-template-columns: minmax(0, 1fr) minmax(14rem, 19rem); }
   .article-annotations { grid-column: 2; position: sticky; top: .5rem; max-height: 90vh; overflow: auto; }
-  .annotated-article > .article-content { grid-row: 1; grid-column: 1; }
+  .annotated-article > .annotation-reading-column { grid-row: 1; grid-column: 1; min-width: 0; }
 }
 
 @media (max-width: 899px) {
@@ -168,3 +168,8 @@ code {
 
 .annotation-overlay { position: fixed; inset: 0; pointer-events: none; }
 .annotation-overlay span { position: absolute; border-bottom: 2px solid #ae6200; background: #ffe08255; }
+
+.annotation-bubbles { z-index: 3; }
+.annotation-bubble { position: absolute; pointer-events: auto; border: 1px solid #977242; border-radius: .4rem; background: #fff7df; }
+.annotation-tabs { display: flex; gap: .5rem; margin: .5rem 0; }
+.annotation-tabs [aria-pressed="true"] { font-weight: bold; border-width: 2px; }

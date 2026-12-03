@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from 'react';
-import { AnnotationPanel } from '../annotation-panel.jsx';
+import { AnnotationFooter, AnnotationPanel } from '../annotation-panel.jsx';
 import { bindArticleAnnotations } from '../article-annotations.js';
 import { prepareViewerContent } from './viewer-protocol.js';
 import { createRoot } from 'react-dom/client';
@@ -23,6 +23,7 @@ function ViewerApp() {
   const [marks, setMarks] = useState(null);
   const [selection, setSelection] = useState(null);
   const [active, setActive] = useState(null);
+  const [tabRequest, setTabRequest] = useState(null);
   const pending = useRef(new Map());
   useEffect(() => { setActive(null); setSelection(null); }, [render]);
   useEffect(() => {
@@ -124,8 +125,13 @@ function ViewerApp() {
   return (
     <div className="article-view" style={{ padding: '16px', maxWidth: '100%', margin: '0 auto' }}>
       <div className="annotated-article">
-        <div ref={ref} className="article-content tiptap ProseMirror">{render.content}</div>
-        {marks && <AnnotationPanel model={marks} selection={selection} activeId={active} onFocus={setActive} onCommand={onCommand} onSaved={() => setSelection(null)} />}
+        <div className="annotation-reading-column">
+          <div ref={ref} className="article-content tiptap ProseMirror">{render.content}</div>
+          {marks && <AnnotationFooter onOpen={tab => setTabRequest({ tab })} />}
+        </div>
+        {marks && <AnnotationPanel tabRequest={tabRequest} model={marks} selection={selection} activeId={active} onFocus={setActive} onCommand={onCommand} onShare={async mode => {
+          if (!await onCommand(mode === 'share' ? 'system-share' : 'copy-link')) throw new Error('Share unavailable');
+        }} onSaved={() => setSelection(null)} />}
       </div>
     </div>
   );

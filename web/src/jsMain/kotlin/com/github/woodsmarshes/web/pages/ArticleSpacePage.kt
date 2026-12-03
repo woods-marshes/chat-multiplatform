@@ -1,6 +1,7 @@
 package com.github.woodsmarshes.web.pages
 
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationTarget
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleBookmark
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceReviewState
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
@@ -9,6 +10,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.changes
 import com.github.woodsmarshes.chat.core.contract.dto.article.moveEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.outline
 import com.github.woodsmarshes.chat.core.contract.dto.article.withEntry
+import com.github.woodsmarshes.chat.core.data.repository.ArticleAnnotationRepository
 import com.github.woodsmarshes.chat.core.data.repository.ArticleSpaceRepository
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenState
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
@@ -16,6 +18,7 @@ import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.components.ArticleContentRenderer
 import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.state.useCurrentContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import react.FC
@@ -88,6 +91,9 @@ val ArticleSpacePage =
         ): String =
             "/spaces/$space/$section" +
                 if (item != null) "/$item" + (release?.let { "/$it" } ?: "") else release?.let { "?release=$it" }.orEmpty()
+        val bookmarksRepository = koinInject<ArticleAnnotationRepository>()
+        var bookmarks by useState<Pair<Long, List<ArticleBookmark>>?>(null)
+        var bookmarksError by useState(false)
         val workspace = state.workspace
         val draft = state.draft
         val release = state.release
@@ -191,6 +197,42 @@ val ArticleSpacePage =
                         a {
                             href = "#/feed"
                             +"Article feed"
+                        }
+                    }
+                    if (session.isLoggedIn) {
+                        button {
+                            onClick = {
+                                run {
+                                    try {
+                                        bookmarks = session.generation to bookmarksRepository.bookmarks()
+                                        bookmarksError = false
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (_: Exception) {
+                                        bookmarksError = true
+                                    }
+                                }
+                            }
+                            +"Bookmarks"
+                        }
+                        if (bookmarksError) p { +"Could not load bookmarks." }
+                        bookmarks?.takeIf { it.first == session.generation }?.second?.let { saved ->
+                            if (saved.isEmpty()) p { +"No bookmarks yet." }
+                            saved.forEach { bookmark ->
+                                p {
+                                    a {
+                                        href =
+                                            if (bookmark.spaceId ==
+                                                null
+                                            ) {
+                                                "#/articles/${bookmark.id}"
+                                            } else {
+                                                "#/spaces/${bookmark.spaceId}/public/${bookmark.entryId}"
+                                            }
+                                        +bookmark.title
+                                    }
+                                }
+                            }
                         }
                     }
                     if (session.isLoggedIn) {

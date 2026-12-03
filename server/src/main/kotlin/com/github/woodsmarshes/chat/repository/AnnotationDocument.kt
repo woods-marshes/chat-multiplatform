@@ -25,16 +25,34 @@ internal class AnnotationDocument(
         revision: Uuid,
         selection: TextSelection,
     ): TextAnchor? {
-        val block = blocks.getOrNull(selection.block) ?: return null
         val (index, start, end, quote) = selection
-        if (start < 0 || end > block.text.length || end <= start || quote.length !in 1..1000 || quote.isBlank()) return null
-        if (block.text.substring(start, end) != quote || !block.text.isBoundary(start) || !block.text.isBoundary(end)) return null
+        val lastIndex = selection.endBlock ?: index
+        if (index !in blocks.indices || lastIndex !in blocks.indices || lastIndex - index !in 0..15) return null
+        val block = blocks[index]
+        val last = blocks[lastIndex]
+        if (start !in 0..block.text.length || end !in 0..last.text.length || quote.length !in 1..1000 || quote.isBlank()) return null
+        if (!block.text.isBoundary(start) || !last.text.isBoundary(end)) return null
+        val range = blocks.subList(index, lastIndex + 1)
+        val expected =
+            if (index == lastIndex) {
+                if (end <= start) return null
+                block.text.substring(start, end)
+            } else {
+                (
+                    listOf(
+                        block.text.substring(start),
+                    ) + range.drop(1).dropLast(1).map { it.text } + last.text.substring(0, end)
+                ).joinToString("\n")
+            }
+        if (expected != quote) return null
+        val ids = range.mapNotNull { it.id }.takeIf { it.size == range.size }.orEmpty()
         return TextAnchor(
             revision,
             block.id,
-            TextSelection(index, start, end, quote),
+            selection,
             block.text.substring((start - 32).coerceAtLeast(0).let { if (!block.text.isBoundary(it)) it + 1 else it }, start),
-            block.text.substring(end, (end + 32).coerceAtMost(block.text.length).let { if (!block.text.isBoundary(it)) it - 1 else it }),
+            last.text.substring(end, (end + 32).coerceAtMost(last.text.length).let { if (!last.text.isBoundary(it)) it - 1 else it }),
+            ids,
         )
     }
 
@@ -43,6 +61,7 @@ internal class AnnotationDocument(
         revision: Uuid,
     ): TextSelection? {
         if (revision == anchor.revisionId) return anchor.selection
+        if (anchor.selection.endBlock != null && anchor.selection.endBlock != anchor.selection.block) return locateAcrossBlocks(anchor)
         val eligible = if (anchor.blockId == null) blocks.indices.toList() else blocks.indices.filter { blocks[it].id == anchor.blockId }
         if (anchor.blockId != null && eligible.size != 1) return null
         val quote = anchor.selection.quote
@@ -68,9 +87,42 @@ internal class AnnotationDocument(
         }
         return if (multiple) exact else candidate
     }
+
+    private fun locateAcrossBlocks(anchor: TextAnchor): TextSelection? {
+        val span = checkNotNull(anchor.selection.endBlock) - anchor.selection.block + 1
+        if (span !in 2..16) return null
+        var result: TextSelection? = null
+        for (start in 0..(blocks.size - span)) {
+            val part = blocks.subList(start, start + span)
+            if (anchor.blockIds.isNotEmpty() && part.map { it.id } != anchor.blockIds) continue
+            val texts = part.map { it.text }
+            val first = texts.first()
+            val last = texts.last()
+            val quote = anchor.selection.quote
+            val middle =
+                texts
+                    .drop(1)
+                    .dropLast(1)
+                    .joinToString("\n", postfix = "\n")
+                    .takeIf { span > 2 }
+                    .orEmpty()
+            for (length in 0..minOf(quote.length - 1, first.length)) {
+                if (quote[length] != '\n') continue
+                val offset = first.length - length
+                if (!quote.regionMatches(0, first, offset, length) || !quote.startsWith(middle, length + 1)) continue
+                val tail = quote.substring(length + 1 + middle.length)
+                if (!last.startsWith(tail) || !first.isBoundary(offset) || !last.isBoundary(tail.length)) continue
+                if (result != null) return null
+                result = TextSelection(start, offset, tail.length, quote, start + span - 1)
+            }
+        }
+        return result
+    }
 }
 
-private fun String.isBoundary(index: Int): Boolean = index == 0 || index == length || !this[index].isLowSurrogate()
+private val grapheme = Regex("\\X")
+
+private fun String.isBoundary(index: Int): Boolean = index == 0 || index == length || grapheme.findAll(this).any { it.range.first == index }
 
 private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 

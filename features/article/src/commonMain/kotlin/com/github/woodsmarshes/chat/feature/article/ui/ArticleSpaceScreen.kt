@@ -28,6 +28,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationTarget
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleBookmark
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceReviewState
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
@@ -37,12 +38,15 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.moveEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.outline
 import com.github.woodsmarshes.chat.core.contract.dto.article.withEntry
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
+import com.github.woodsmarshes.chat.core.data.repository.ArticleAnnotationRepository
 import com.github.woodsmarshes.chat.core.data.repository.ArticleSpaceRepository
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
+import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 
 class ArticleSpaceViewModel(
@@ -92,6 +96,9 @@ fun ArticleSpaceScreen(
             }
         }
     }
+    val bookmarksRepository = koinInject<ArticleAnnotationRepository>()
+    var bookmarks by remember(user?.id) { mutableStateOf<List<ArticleBookmark>?>(null) }
+    var bookmarksError by remember(user?.id) { mutableStateOf(false) }
     val workspace = state.workspace.takeIf { requester != null }
     val draft = state.draft.takeIf { workspace != null }
     val release = state.release
@@ -207,6 +214,36 @@ fun ArticleSpaceScreen(
                     } else if (spaceId == null) {
                         item {
                             TextButton(onClick = { onSpace(Uuid.NIL, "feed", null, null) }) { Text("Article feed") }
+                            if (user != null) {
+                                TextButton(onClick = {
+                                    run {
+                                        try {
+                                            bookmarks = bookmarksRepository.bookmarks()
+                                            bookmarksError = false
+                                        } catch (error: CancellationException) {
+                                            throw error
+                                        } catch (_: Exception) {
+                                            bookmarksError = true
+                                        }
+                                    }
+                                }) { Text("Bookmarks") }
+                            }
+                            if (bookmarksError) Text("Could not load bookmarks.")
+                            bookmarks?.let { saved ->
+                                if (saved.isEmpty()) Text("No bookmarks yet.")
+                                saved.forEach { bookmark ->
+                                    TextButton(onClick = {
+                                        if (bookmark.spaceId !=
+                                            null
+                                        ) {
+                                            onSpace(checkNotNull(bookmark.spaceId), "public", bookmark.entryId, null)
+                                        } else {
+                                            onArticle(bookmark.id, bookmark.authorId ?: Uuid.NIL)
+                                        }
+                                    }) { Text(bookmark.title) }
+                                }
+                            }
+
                             if (user != null) {
                                 FlowRow {
                                     OutlinedTextField(title, { title = it }, label = { Text("Space title") }, singleLine = true)

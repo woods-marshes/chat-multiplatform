@@ -3,11 +3,15 @@ package com.github.woodsmarshes.chat.repository
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationAction
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationCommand
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationMessage
+import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationReplies
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationTarget
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationView
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleAnnotation
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleBookmark
 import com.github.woodsmarshes.chat.core.contract.dto.article.TextAnchor
+import com.github.woodsmarshes.chat.core.contract.dto.article.TextSelection
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
+import com.github.woodsmarshes.chat.core.model.UserRole
 import com.github.woodsmarshes.chat.core.model.error.ArticleError
 import com.github.woodsmarshes.chat.exceptions.AppException
 import com.github.woodsmarshes.chat.repository.database.schema.ArticlePublications
@@ -16,20 +20,30 @@ import com.github.woodsmarshes.chat.repository.database.schema.Articles
 import com.github.woodsmarshes.chat.repository.database.schema.Users
 import com.github.woodsmarshes.chat.utils.dbQuery
 import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.less
+import org.jetbrains.exposed.v1.jdbc.andWhere
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import java.security.MessageDigest
 import java.util.HexFormat
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 import com.github.woodsmarshes.chat.repository.database.schema.ArticleAnnotationMessages as Messages
+import com.github.woodsmarshes.chat.repository.database.schema.ArticleAnnotationReports as Reports
 import com.github.woodsmarshes.chat.repository.database.schema.ArticleAnnotationRequests as Requests
 import com.github.woodsmarshes.chat.repository.database.schema.ArticleAnnotations as Threads
+import com.github.woodsmarshes.chat.repository.database.schema.ArticleReactions as Reactions
 
 class ArticleAnnotationRepository(
     private val spaces: ArticleSpaceRepository,
@@ -40,14 +54,16 @@ class ArticleAnnotationRepository(
         val maintainer: Boolean,
         val visible: (Uuid) -> Boolean,
         val allowedReleases: Set<Uuid>?,
+        val sharePath: String?,
     )
 
     suspend fun list(
         target: AnnotationTarget,
         actor: Uuid?,
+        before: Uuid? = null,
     ): AnnotationView =
         dbQuery {
-            view(access(target, actor), target.revisionId, actor)
+            view(access(target, actor), target.revisionId, actor, before)
         }
 
     suspend fun apply(
@@ -58,33 +74,36 @@ class ArticleAnnotationRepository(
         dbQuery {
             val access = access(target, actor)
             if ((command.text?.length ?: 0) > 4000 || (command.selection?.quote?.length ?: 0) > 1000) invalid()
-            val signature =
-                HexFormat.of().formatHex(
-                    MessageDigest.getInstance("SHA-256").digest(
-                        ProjectJson.encodeToString(AnnotationCommand.serializer(), command).encodeToByteArray(),
-                    ),
-                )
-            val path = "${access.scope}:${target.revisionId}"
-            val inserted =
-                Requests
-                    .insertIgnore {
-                        it[Requests.actor] = actor
-                        it[request] = command.requestId
-                        it[Requests.target] = path
-                        it[digest] = signature
-                    }.insertedCount
-            if (inserted == 0) {
-                val saved = Requests.selectAll().where { (Requests.actor eq actor) and (Requests.request eq command.requestId) }.single()
-                if (saved[Requests.target] != path || saved[Requests.digest] != signature) fail(ArticleError.RevisionConflict)
+            if (!recordRequest(actor, "${access.scope}:${target.revisionId}", command)) {
+                return@dbQuery view(access, target.revisionId, actor)
+            }
+            val reaction =
+                when (command.action) {
+                    AnnotationAction.LIKE, AnnotationAction.UNLIKE -> "like"
+                    AnnotationAction.SAVE, AnnotationAction.UNSAVE -> "save"
+                    else -> null
+                }
+            if (reaction != null) {
+                if (target.review || access.sharePath == null) fail(ArticleError.NotFound)
+                if (command.action in setOf(AnnotationAction.LIKE, AnnotationAction.SAVE)) {
+                    Reactions.insertIgnore {
+                        it[scope] = access.scope
+                        it[Reactions.actor] = actor
+                        it[kind] = reaction
+                    }
+                } else {
+                    Reactions.deleteWhere { (scope eq access.scope) and (Reactions.actor eq actor) and (kind eq reaction) }
+                }
                 return@dbQuery view(access, target.revisionId, actor)
             }
 
             fun anchor(): TextAnchor = command.selection?.let { access.document.anchor(target.revisionId, it) } ?: invalid()
 
             fun message(): String = command.text?.trim()?.takeIf { it.isNotEmpty() } ?: invalid()
-            if (command.action in setOf(AnnotationAction.HIGHLIGHT, AnnotationAction.DISCUSS)) {
-                val selection = anchor()
-                val discussion = command.action == AnnotationAction.DISCUSS
+            if (command.action in setOf(AnnotationAction.HIGHLIGHT, AnnotationAction.DISCUSS, AnnotationAction.COMMENT)) {
+                val full = command.action == AnnotationAction.COMMENT
+                val selection = if (full) TextAnchor(target.revisionId, selection = TextSelection(0, 0, 0, "")) else anchor()
+                val discussion = command.action != AnnotationAction.HIGHLIGHT
                 val id =
                     Threads
                         .insert {
@@ -94,6 +113,7 @@ class ArticleAnnotationRepository(
                             it[original] = selection
                             it[anchors] = emptyList()
                             it[Threads.discussion] = discussion
+                            it[fullArticle] = full
                         }[Threads.id]
                         .value
                 if (discussion) addMessage(id, actor, target.releaseId, message())
@@ -107,6 +127,8 @@ class ArticleAnnotationRepository(
                         }.forUpdate()
                         .singleOrNull()
                         ?.takeIf { visible(access, it) } ?: fail(ArticleError.NotFound)
+                val moderator = canModerate(access, actor)
+                if (thread[Threads.hidden] && !moderator) fail(ArticleError.NotFound)
                 val owner = thread[Threads.author].value == actor
                 val manage = owner || access.maintainer
                 when (command.action) {
@@ -140,9 +162,21 @@ class ArticleAnnotationRepository(
                         Threads.update({ Threads.id eq id }) { it[resolved] = command.action == AnnotationAction.RESOLVE }
                     }
 
+                    AnnotationAction.REPORT -> {
+                        Reports.insertIgnore {
+                            it[Reports.thread] = id
+                            it[Reports.actor] = actor
+                        }
+                    }
+
+                    AnnotationAction.HIDE, AnnotationAction.RESTORE -> {
+                        if (!moderator) fail(ArticleError.PermissionDenied)
+                        Threads.update({ Threads.id eq id }) { it[hidden] = command.action == AnnotationAction.HIDE }
+                    }
+
                     AnnotationAction.REATTACH -> {
-                        if (!manage) fail(ArticleError.PermissionDenied)
-                        val next = anchor()
+                        if (!manage || thread[Threads.fullArticle]) fail(ArticleError.PermissionDenied)
+                        val next = anchor().copy(originRelease = target.releaseId)
                         val positions = thread[Threads.anchors]
                         if (positions.size >= 64 && positions.none { it.revisionId == next.revisionId }) fail(ArticleError.RevisionConflict)
                         Threads.update({ Threads.id eq id }) {
@@ -158,6 +192,43 @@ class ArticleAnnotationRepository(
             }
             view(access, target.revisionId, actor)
         }
+
+    private fun recordRequest(
+        actor: Uuid,
+        path: String,
+        command: AnnotationCommand,
+    ): Boolean {
+        Users
+            .selectAll()
+            .where { Users.id eq actor }
+            .forUpdate()
+            .singleOrNull() ?: fail(ArticleError.NotFound)
+        val signature =
+            HexFormat.of().formatHex(
+                MessageDigest.getInstance("SHA-256").digest(
+                    ProjectJson.encodeToString(AnnotationCommand.serializer(), command).encodeToByteArray(),
+                ),
+            )
+        val inserted =
+            Requests
+                .insertIgnore {
+                    it[Requests.actor] = actor
+                    it[request] = command.requestId
+                    it[Requests.target] = path
+                    it[digest] = signature
+                }.insertedCount
+        if (inserted == 0) {
+            val saved = Requests.selectAll().where { (Requests.actor eq actor) and (Requests.request eq command.requestId) }.single()
+            if (saved[Requests.target] != path || saved[Requests.digest] != signature) fail(ArticleError.RevisionConflict)
+            return false
+        }
+
+        val minimum = Clock.System.now() - 1.minutes
+        if (Requests.selectAll().where { (Requests.actor eq actor) and (Requests.createdAt greaterEq minimum) }.count() > 30) {
+            fail(ArticleError.AnnotationRateLimit)
+        }
+        return true
+    }
 
     private fun addMessage(
         id: Uuid,
@@ -181,15 +252,18 @@ class ArticleAnnotationRepository(
         var manager = false
         var visibility: (Uuid) -> Boolean = { true }
         var releases: Set<Uuid>? = null
+        var sharePath: String? = null
         val scope =
             if (space == null) {
                 if (entry != null || release != null || review) invalid()
+                sharePath = "/#/articles/$articleId"
                 "article:$articleId"
             } else {
                 if (entry == null || release == null) invalid()
                 val (chapter, manages) = spaces.annotationAccess(space, entry, release, actor, review)
                 if (chapter.articleId != articleId || chapter.revisionId != revision) fail(ArticleError.NotFound)
                 manager = manages
+                if (!review && spaces.isPublicAnnotationEntry(space, entry, release)) sharePath = "/#/spaces/$space/public/$entry"
                 val visible = spaces.annotationRevisions(space, entry, articleId, actor, review, release, revision)
                 visibility = visible.values.toSet()::contains
                 releases = visible.keys
@@ -218,7 +292,7 @@ class ArticleAnnotationRepository(
                 .where { (ArticleRevisions.id eq revision) and (ArticleRevisions.articleId eq articleId) }
                 .singleOrNull()
                 ?.get(ArticleRevisions.snapshot) ?: fail(ArticleError.NotFound)
-        return Access(scope, AnnotationDocument(snapshot.content), manager, visibility, releases)
+        return Access(scope, AnnotationDocument(snapshot.content), manager, visibility, releases, sharePath)
     }
 
     private fun visible(
@@ -228,31 +302,145 @@ class ArticleAnnotationRepository(
         (access.allowedReleases == null || row[Threads.originRelease] in access.allowedReleases) &&
             access.visible(row[Threads.original].revisionId)
 
+    suspend fun bookmarks(actor: Uuid): List<ArticleBookmark> =
+        dbQuery {
+            Reactions.selectAll().where { (Reactions.actor eq actor) and (Reactions.kind eq "save") }.mapNotNull { row ->
+                val parts = row[Reactions.scope].split(':')
+                val id = parts.lastOrNull()?.let(Uuid::parseOrNull) ?: return@mapNotNull null
+                when (parts.first()) {
+                    "article" -> {
+                        val article = Articles.selectAll().where { (Articles.id eq id) and Articles.deletedAt.isNull() }.singleOrNull()
+                        val revision = article?.get(Articles.publishedRevisionId) ?: return@mapNotNull null
+                        val snapshot = ArticleRevisions.selectAll().where { ArticleRevisions.id eq revision }.singleOrNull()
+                        snapshot?.let {
+                            ArticleBookmark(
+                                id,
+                                it[ArticleRevisions.snapshot].title,
+                                authorId = article[Articles.authorId].value,
+                            )
+                        }
+                    }
+
+                    "chapter" -> {
+                        val space = parts.getOrNull(1)?.let(Uuid::parseOrNull) ?: return@mapNotNull null
+                        val entry = parts.getOrNull(2)?.let(Uuid::parseOrNull) ?: return@mapNotNull null
+                        val chapter = spaces.currentPublicBookmark(space, entry, id) ?: return@mapNotNull null
+                        val exists = Articles.selectAll().where { (Articles.id eq id) and Articles.deletedAt.isNull() }.any()
+                        if (exists) ArticleBookmark(id, chapter.label, space, entry) else null
+                    }
+
+                    else -> {
+                        null
+                    }
+                }
+            }
+        }
+
+    suspend fun replies(
+        target: AnnotationTarget,
+        actor: Uuid?,
+        thread: Uuid,
+        before: Uuid?,
+    ): AnnotationReplies =
+        dbQuery {
+            val access = access(target, actor)
+            val row =
+                Threads
+                    .selectAll()
+                    .where { (Threads.id eq thread) and (Threads.scope eq access.scope) and (Threads.removed eq false) }
+                    .singleOrNull()
+                    ?.takeIf { visible(access, it) } ?: fail(ArticleError.NotFound)
+            if (row[Threads.hidden] && !canModerate(access, actor)) fail(ArticleError.NotFound)
+            val page =
+                (Messages innerJoin Users)
+                    .selectAll()
+                    .where { Messages.thread eq thread }
+                    .apply {
+                        if (before != null) andWhere { Messages.id less before }
+                        access.allowedReleases?.let { allowed -> andWhere { Messages.originRelease inList allowed } }
+                    }.orderBy(Messages.id, SortOrder.DESC)
+                    .limit(41)
+                    .map {
+                        AnnotationMessage(it[Messages.id].value, it[Users.username], it[Messages.body], actor == it[Messages.author].value)
+                    }
+            val items = page.take(40).asReversed()
+            AnnotationReplies(items, items.firstOrNull()?.id?.takeIf { page.size > 40 })
+        }
+
+    suspend fun authorizeForward(
+        target: AnnotationTarget,
+        actor: Uuid,
+        command: AnnotationCommand,
+    ): String =
+        dbQuery {
+            val access = access(target, null)
+            val path = access.sharePath ?: fail(ArticleError.NotFound)
+            recordRequest(actor, "forward:${access.scope}:${target.revisionId}", command)
+            path
+        }
+
+    private fun canModerate(
+        access: Access,
+        actor: Uuid?,
+    ): Boolean =
+        access.maintainer || (
+            actor != null &&
+                Users
+                    .selectAll()
+                    .where { Users.id eq actor }
+                    .singleOrNull()
+                    ?.get(Users.role) == UserRole.ADMIN
+        )
+
     private fun view(
         access: Access,
         revision: Uuid,
         actor: Uuid?,
+        before: Uuid? = null,
     ): AnnotationView {
-        val threads =
+        val moderator = canModerate(access, actor)
+        val candidates =
             (Threads innerJoin Users)
                 .selectAll()
                 .where { (Threads.scope eq access.scope) and (Threads.removed eq false) }
-                .orderBy(Threads.id)
+                .apply {
+                    if (before != null) andWhere { Threads.id less before }
+                    if (!moderator) andWhere { Threads.hidden eq false }
+                    access.allowedReleases?.let { allowed -> andWhere { Threads.originRelease inList allowed } }
+                }.orderBy(Threads.id, SortOrder.DESC)
+                .asSequence()
                 .filter { visible(access, it) }
+                .take(31)
+                .toList()
+        val threads = candidates.take(30)
         val messages =
-            (Messages innerJoin Users)
-                .selectAll()
-                .where { Messages.thread inList threads.map { it[Threads.id] } }
-                .orderBy(Messages.id)
-                .filter {
-                    access.allowedReleases == null || it[Messages.originRelease] in access.allowedReleases
-                }.groupBy({ it[Messages.thread].value }) {
-                    AnnotationMessage(it[Messages.id].value, it[Users.username], it[Messages.body], actor == it[Messages.author].value)
-                }
+            threads.associate { row ->
+                val id = row[Threads.id].value
+                val query =
+                    (Messages innerJoin Users).selectAll().where { Messages.thread eq id }.apply {
+                        access.allowedReleases?.let { allowed -> andWhere { Messages.originRelease inList allowed } }
+                    }
+                val count =
+                    query
+                        .copy()
+                        .andWhere { Messages.body.isNotNull() }
+                        .count()
+                        .toInt()
+                val page =
+                    query.orderBy(Messages.id, SortOrder.DESC).limit(41).map {
+                        AnnotationMessage(it[Messages.id].value, it[Users.username], it[Messages.body], actor == it[Messages.author].value)
+                    }
+                val items = page.take(40).asReversed()
+                id to (count to AnnotationReplies(items, items.firstOrNull()?.id?.takeIf { page.size > 40 }))
+            }
         val marks =
             threads.map { row ->
                 val original = row[Threads.original]
-                val anchors = row[Threads.anchors].filter { access.visible(it.revisionId) }
+                val anchors =
+                    row[Threads.anchors].filter {
+                        access.visible(it.revisionId) &&
+                            (access.allowedReleases == null || (it.originRelease ?: row[Threads.originRelease]) in access.allowedReleases)
+                    }
                 val anchor =
                     anchors.find { it.revisionId == revision }
                         ?: original.takeIf { it.revisionId == revision }
@@ -264,15 +452,47 @@ class ArticleAnnotationRepository(
                     id,
                     row[Users.username],
                     original,
-                    access.document.locate(anchor, revision),
+                    if (row[Threads.fullArticle] || row[Threads.hidden]) null else access.document.locate(anchor, revision),
                     row[Threads.discussion],
                     row[Threads.resolved],
                     owner || access.maintainer,
                     owner && !row[Threads.discussion],
-                    messages[id].orEmpty(),
+                    messages.getValue(id).second.messages,
+                    fullArticle = row[Threads.fullArticle],
+                    hidden = row[Threads.hidden],
+                    reportCount =
+                        if (moderator) {
+                            Reports
+                                .selectAll()
+                                .where { Reports.thread eq id }
+                                .count()
+                                .toInt()
+                        } else {
+                            0
+                        },
+                    messageCount = messages.getValue(id).first,
+                    olderMessage = messages.getValue(id).second.next,
                 )
             }
-        return AnnotationView(marks, canWrite = actor != null)
+        val reactions = Reactions.selectAll().where { Reactions.scope eq access.scope }
+        val likes = Reactions.selectAll().where { (Reactions.scope eq access.scope) and (Reactions.kind eq "like") }.count()
+        val saves = Reactions.selectAll().where { (Reactions.scope eq access.scope) and (Reactions.kind eq "save") }.count()
+        val mine = if (actor == null) emptySet() else reactions.andWhere { Reactions.actor eq actor }.map { it[Reactions.kind] }.toSet()
+        return AnnotationView(
+            marks,
+            actor != null,
+            "like" in mine,
+            "save" in mine,
+            likes,
+            saves,
+            access.sharePath,
+            moderator,
+            threads
+                .lastOrNull()
+                ?.get(Threads.id)
+                ?.value
+                ?.takeIf { candidates.size > 30 },
+        )
     }
 }
 

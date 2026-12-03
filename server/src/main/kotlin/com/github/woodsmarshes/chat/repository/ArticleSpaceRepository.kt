@@ -346,6 +346,28 @@ class ArticleSpaceRepository {
             )
         }
 
+    internal fun currentPublicBookmark(
+        spaceId: Uuid,
+        entry: Uuid,
+        article: Uuid,
+    ): SpaceEntry? {
+        val space = ArticleSpaces.selectAll().where { ArticleSpaces.id eq spaceId }.singleOrNull() ?: return null
+        val release = getRelease(spaceId, space[ArticleSpaces.publishedId]) ?: return null
+        if (!release.manifest.isPublic) return null
+        return release.manifest.entries.firstOrNull { it.id == entry && it.articleId == article }
+    }
+
+    internal fun isPublicAnnotationEntry(
+        spaceId: Uuid,
+        entry: Uuid,
+        releaseId: Uuid,
+    ): Boolean {
+        val space = find(spaceId)
+        if (space[ArticleSpaces.publishedId] != releaseId) return false
+        val release = getRelease(spaceId, releaseId) ?: return false
+        return release.manifest.isPublic && release.manifest.entries.any { it.id == entry && it.articleId != null }
+    }
+
     internal fun annotationAccess(
         id: Uuid,
         entryId: Uuid,
