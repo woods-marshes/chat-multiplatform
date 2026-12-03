@@ -26,6 +26,8 @@ object Articles : UuidTable(name = "articles", uuidVersion = UuidVersion.V7) {
     val deletedAt = timestamp("deleted_at").nullable()
     val slug = varchar("slug", length = 512).nullable()
 
+    val tags = jsonb<List<String>>("tags", ProjectJson).default(emptyList())
+
     val stats = jsonb<ArticleStats>("stats", ProjectJson).default(ArticleStats())
 
     init {

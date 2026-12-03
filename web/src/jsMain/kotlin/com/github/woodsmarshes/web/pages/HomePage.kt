@@ -9,6 +9,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import react.FC
 import react.Props
+import react.dom.html.ReactHTML.a
 import react.dom.html.ReactHTML.button
 import react.dom.html.ReactHTML.div
 import react.dom.html.ReactHTML.h2
@@ -62,6 +63,14 @@ val HomePage =
                 div {
                     className = ClassName("toolbar")
                     h2 { +"Articles" }
+                    a {
+                        href = "#/spaces"
+                        +"Spaces"
+                    }
+                    a {
+                        href = "#/feed"
+                        +"Article feed"
+                    }
                     div { className = ClassName("toolbar-spacer") }
                     button {
                         className = ClassName("btn btn-primary")

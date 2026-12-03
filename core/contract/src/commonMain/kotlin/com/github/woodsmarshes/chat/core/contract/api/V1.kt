@@ -281,6 +281,98 @@ class V1 {
         }
     }
 
+    @Resource("/spaces")
+    class Spaces(
+        val parent: V1 = V1(),
+    ) {
+        @Resource("/mine")
+        class Mine(
+            val parent: Spaces = Spaces(),
+        )
+
+        @Resource("/{id}")
+        class Id(
+            val parent: Spaces = Spaces(),
+            val id: Uuid,
+        ) {
+            @Resource("/release/{releaseId}")
+            class Release(
+                val parent: Id,
+                val releaseId: Uuid,
+            )
+
+            @Resource("/workspace")
+            class Workspace(
+                val parent: Id,
+            )
+
+            @Resource("/draft")
+            class Draft(
+                val parent: Id,
+            )
+
+            @Resource("/members")
+            class Members(
+                val parent: Id,
+            )
+
+            @Resource("/choices")
+            class Choices(
+                val parent: Id,
+            )
+
+            @Resource("/review")
+            class Review(
+                val parent: Id,
+            ) {
+                @Resource("/{releaseId}")
+                class Decision(
+                    val parent: Review,
+                    val releaseId: Uuid,
+                )
+            }
+
+            @Resource("/publish/{releaseId}")
+            class Publish(
+                val parent: Id,
+                val releaseId: Uuid,
+            )
+
+            @Resource("/chapters/{entryId}")
+            class Chapter(
+                val parent: Id,
+                val entryId: Uuid,
+                val releaseId: Uuid? = null,
+            )
+
+            @Resource("/restricted")
+            class Restricted(
+                val parent: Id,
+            ) {
+                @Resource("/release/{releaseId}")
+                class Release(
+                    val parent: Restricted,
+                    val releaseId: Uuid,
+                )
+
+                @Resource("/chapters/{entryId}")
+                class Chapter(
+                    val parent: Restricted,
+                    val entryId: Uuid,
+                    val releaseId: Uuid? = null,
+                )
+            }
+        }
+    }
+
+    @Resource("/article-feed")
+    class ArticleFeed(
+        val parent: V1 = V1(),
+        val beforeTime: String? = null,
+        val beforeId: Uuid? = null,
+        val tag: String? = null,
+    )
+
     @Resource("/articles")
     class Articles(
         val parent: V1 = V1(),
@@ -311,6 +403,12 @@ class V1 {
             val parent: Articles = Articles(),
             val id: Uuid,
             val revisionId: Uuid,
+        )
+
+        @Resource("/{id}/tags")
+        class Tags(
+            val parent: Articles = Articles(),
+            val id: Uuid,
         )
 
         @Resource("/create-blank")

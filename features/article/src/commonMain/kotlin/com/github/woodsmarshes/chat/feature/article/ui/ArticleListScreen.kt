@@ -62,6 +62,7 @@ fun ArticleListScreen(
     onArticleClick: (id: Uuid, authorId: Uuid, authorPreview: Boolean) -> Unit,
     onCreateClick: () -> Unit,
     onReviewClick: (String) -> Unit,
+    onSpacesClick: () -> Unit,
     modifier: Modifier = Modifier,
     selectedArticleId: Uuid? = null,
     viewModel: ArticleListViewModel = koinViewModel(),
@@ -133,6 +134,8 @@ fun ArticleListScreen(
                     .fillMaxSize()
                     .padding(innerPadding),
         ) {
+            TextButton(onClick = onSpacesClick, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Spaces") }
+
             // Tabs: 全部 | 我的
             AppTabRow(
                 tabs = listOf(strings.articleAllTab, strings.articleMyTab),

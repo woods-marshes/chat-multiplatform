@@ -3,6 +3,7 @@ package com.github.woodsmarshes.web
 import com.github.woodsmarshes.web.components.AdminArea
 import com.github.woodsmarshes.web.components.Layout
 import com.github.woodsmarshes.web.pages.ArticleEditorPage
+import com.github.woodsmarshes.web.pages.ArticleSpacePage
 import com.github.woodsmarshes.web.pages.ArticleViewPage
 import com.github.woodsmarshes.web.pages.AuthPage
 import com.github.woodsmarshes.web.pages.HomePage
@@ -47,6 +48,7 @@ val App =
         val pageElement =
             when {
                 routePath == "/" -> HomePage
+                routePath == "/feed" || routePath == "/spaces" || routePath.startsWith("/spaces/") -> ArticleSpacePage
                 routePath == "/login" -> AuthPage
                 routePath == "/me" -> ProfilePage
                 routePath == "/settings" -> SettingsPage

@@ -4,6 +4,7 @@ import com.github.woodsmarshes.chat.exceptions.AppException
 import com.github.woodsmarshes.chat.exceptions.AuthenticationException
 import com.github.woodsmarshes.chat.routes.adminRoutes
 import com.github.woodsmarshes.chat.routes.articleRoutes
+import com.github.woodsmarshes.chat.routes.articleSpaceRoutes
 import com.github.woodsmarshes.chat.routes.authRoutes
 import com.github.woodsmarshes.chat.routes.contactRoutes
 import com.github.woodsmarshes.chat.routes.conversationRoutes
@@ -96,6 +97,7 @@ internal fun Application.configureRouting(oidc: OidcService?) {
         authRoutes()
         oidcRoutes(oidc)
         articleRoutes()
+        articleSpaceRoutes()
         userRoutes()
         conversationRoutes()
         syncRoutes()

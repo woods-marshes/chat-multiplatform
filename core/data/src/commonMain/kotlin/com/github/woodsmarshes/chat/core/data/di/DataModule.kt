@@ -22,6 +22,7 @@ import com.github.woodsmarshes.chat.core.data.repository.UnreadRefreshCoordinato
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepositoryImpl
 import com.github.woodsmarshes.chat.core.data.repository.UserSyncApplier
+import com.github.woodsmarshes.chat.core.data.repository.articleSpaceDataModule
 import com.github.woodsmarshes.chat.core.database.dao.ArticleDao
 import com.github.woodsmarshes.chat.core.database.dao.ContactDao
 import com.github.woodsmarshes.chat.core.database.dao.ContactRequestDao
@@ -89,6 +90,7 @@ val dataModule =
                 realtimeApi = get(),
             )
         }
+        includes(articleSpaceDataModule)
         singleOf(::OfflineFirstArticleRepositoryImpl) bind ArticleRepository::class
 
         single<ArticleMediatorFactory> {

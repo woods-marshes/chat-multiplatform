@@ -46,6 +46,7 @@ kotlin {
         jsMain.dependencies {
             implementation(projects.core.common)
             implementation(projects.core.contract)
+            implementation(projects.core.data)
             implementation(projects.core.model)
             implementation(projects.core.network)
             implementation(projects.core.datastore)

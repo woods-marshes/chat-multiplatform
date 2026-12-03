@@ -7,6 +7,7 @@ import com.github.woodsmarshes.chat.repository.database.schema.AdminBootstrap
 import com.github.woodsmarshes.chat.repository.database.schema.ArticleBranches
 import com.github.woodsmarshes.chat.repository.database.schema.ArticlePublications
 import com.github.woodsmarshes.chat.repository.database.schema.ArticleRevisions
+import com.github.woodsmarshes.chat.repository.database.schema.ArticleSpaceFeed
 import com.github.woodsmarshes.chat.repository.database.schema.Articles
 import com.github.woodsmarshes.chat.repository.database.schema.AuthSessions
 import com.github.woodsmarshes.chat.repository.database.schema.ChatUploads
@@ -88,6 +89,7 @@ class SchemaDiffTest {
     }
 
     private fun verifyArticleRevisionBackfill(db: Database) {
+        val suffix = Uuid.random().toString()
         migrateSchema(db)
         val body = JsonObject(mapOf("type" to JsonPrimitive("doc")))
         val draftBody = JsonObject(emptyMap())
@@ -99,8 +101,8 @@ class SchemaDiffTest {
             val author =
                 Users
                     .insert {
-                        it[username] = "author"
-                        it[email] = "author@example.test"
+                        it[username] = "author-$suffix"
+                        it[email] = "author-$suffix@example.test"
                         it[salt] = ""
                         it[createdAt] = now
                         it[role] = UserRole.MEMBER
@@ -117,7 +119,7 @@ class SchemaDiffTest {
                     it[publishedSnapshot] = previous.takeIf { article == published }
                 }
             }
-            SchemaUtils.drop(ArticleBranches, ArticlePublications, ArticleRevisions)
+            SchemaUtils.drop(ArticleSpaceFeed, ArticleBranches, ArticlePublications, ArticleRevisions)
             execInBatch(Articles.publishedRevisionId.dropStatement())
         }
 

@@ -4,6 +4,7 @@ import androidx.navigation3.runtime.NavKey
 import androidx.savedstate.serialization.SavedStateConfiguration
 import com.github.woodsmarshes.chat.feature.article.navigation.ArticleDetailNavKey
 import com.github.woodsmarshes.chat.feature.article.navigation.ArticleListNavKey
+import com.github.woodsmarshes.chat.feature.article.navigation.ArticleSpaceNavKey
 import com.github.woodsmarshes.chat.feature.articleeditor.navigation.ArticleEditorNavKey
 import com.github.woodsmarshes.chat.feature.chat.navigation.ChatNavKey
 import com.github.woodsmarshes.chat.feature.contacts.navigation.ContactsNavKey
@@ -41,6 +42,7 @@ val navConfiguration =
                     subclass(ChatProfileNavKey::class)
                     subclass(SearchNavKey::class)
                     subclass(ArticleListNavKey::class)
+                    subclass(ArticleSpaceNavKey::class)
                     subclass(ArticleDetailNavKey::class)
                     subclass(ArticleEditorNavKey::class)
                 }

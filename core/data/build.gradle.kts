@@ -15,6 +15,7 @@ kotlin {
                 implementation(projects.core.model)
                 implementation(projects.core.common)
                 implementation(projects.core.network)
+                implementation(projects.core.contract)
                 implementation(projects.core.database)
                 implementation(projects.core.datastore)
 

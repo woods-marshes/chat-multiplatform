@@ -85,8 +85,10 @@ import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.theme.isMiuixTheme
 import com.github.woodsmarshes.chat.feature.article.navigation.ArticleDetailNavKey
 import com.github.woodsmarshes.chat.feature.article.navigation.ArticleListNavKey
+import com.github.woodsmarshes.chat.feature.article.navigation.ArticleSpaceNavKey
 import com.github.woodsmarshes.chat.feature.article.navigation.articleDetailEntry
 import com.github.woodsmarshes.chat.feature.article.navigation.articleListEntry
+import com.github.woodsmarshes.chat.feature.article.navigation.articleSpaceEntry
 import com.github.woodsmarshes.chat.feature.articleeditor.navigation.ArticleEditorNavKey
 import com.github.woodsmarshes.chat.feature.articleeditor.navigation.editorEntry
 import com.github.woodsmarshes.chat.feature.auth.ui.AuthScreen
@@ -348,6 +350,7 @@ private fun MainContent(
                     openDetailFromList(ArticleEditorNavKey())
                 },
                 onReviewClick = { id -> openDetailFromList(ArticleEditorNavKey(invitedRoom = id)) },
+                onSpacesClick = { openDetailFromList(ArticleSpaceNavKey()) },
                 selectedArticleId = {
                     val stack = navigationState.subStacks[ArticleListNavKey]
                     stack?.lastOrNull { it is ArticleDetailNavKey || it is ArticleEditorNavKey }?.let {
@@ -359,6 +362,12 @@ private fun MainContent(
                     }
                 },
                 metadata = listPaneMeta,
+            )
+            articleSpaceEntry(
+                onBack = { navigator.goBack() },
+                onSpace = { navigator.navigate(it) },
+                onArticle = { id, author -> navigator.navigate(ArticleDetailNavKey(id, author)) },
+                metadata = detailPaneMeta,
             )
             articleDetailEntry(
                 onBack = { navigator.goBack() },

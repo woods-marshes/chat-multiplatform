@@ -2,6 +2,7 @@ package com.github.woodsmarshes.chat.feature.article.di
 
 import com.github.woodsmarshes.chat.feature.article.ui.ArticleDetailViewModel
 import com.github.woodsmarshes.chat.feature.article.ui.ArticleListViewModel
+import com.github.woodsmarshes.chat.feature.article.ui.ArticleSpaceViewModel
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
@@ -10,6 +11,7 @@ import kotlin.uuid.Uuid
 val articleModule =
     module {
         viewModelOf(::ArticleListViewModel)
+        viewModelOf(::ArticleSpaceViewModel)
         viewModel { (articleId: Uuid, authorId: Uuid, authorPreview: Boolean) ->
             ArticleDetailViewModel(
                 articleRepository = get(),

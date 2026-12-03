@@ -2,6 +2,7 @@ package com.github.woodsmarshes.chat.core.network.di
 
 import com.github.woodsmarshes.chat.core.network.api.rest.AdminApi
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
+import com.github.woodsmarshes.chat.core.network.api.rest.ArticleSpaceApi
 import com.github.woodsmarshes.chat.core.network.api.rest.AuthApi
 import com.github.woodsmarshes.chat.core.network.api.rest.ContactApi
 import com.github.woodsmarshes.chat.core.network.api.rest.ConversationApi
@@ -47,6 +48,7 @@ val networkModule =
         singleOf(::UserApi)
         singleOf(::FileApi)
         singleOf(::ArticleApi)
+        singleOf(::ArticleSpaceApi)
         singleOf(::RealtimeApi)
     }
 

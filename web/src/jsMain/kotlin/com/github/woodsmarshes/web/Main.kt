@@ -3,6 +3,7 @@ package com.github.woodsmarshes.web
 import com.github.woodsmarshes.chat.core.common.di.PlatformContext
 import com.github.woodsmarshes.chat.core.common.di.WebContext
 import com.github.woodsmarshes.chat.core.common.di.commonModule
+import com.github.woodsmarshes.chat.core.data.repository.articleSpaceDataModule
 import com.github.woodsmarshes.chat.core.datastore.di.dataStoreModule
 import com.github.woodsmarshes.chat.core.network.di.networkModule
 import com.github.woodsmarshes.chat.core.network.di.serializersModule
@@ -29,6 +30,7 @@ fun main() {
             serializersModule,
             dataStoreModule,
             networkModule,
+            articleSpaceDataModule,
         )
     }
 
