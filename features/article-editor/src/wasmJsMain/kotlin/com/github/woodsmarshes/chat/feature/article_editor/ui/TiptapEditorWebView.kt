@@ -30,7 +30,9 @@ import dev.nucleusframework.webview.web.rememberWebViewStateWithHTMLData
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -42,8 +44,10 @@ private const val EDITOR_READY_TIMEOUT_MS = 10_000L
 actual fun TiptapEditorWebView(
     initialTitle: String,
     initialJsonStr: String,
-    onTitleChanged: (String) -> Unit,
-    onContentChanged: (String) -> Unit,
+    saveRequestId: String?,
+    publishRequested: Boolean,
+    onSaveReady: (Boolean) -> Unit,
+    onSaveResult: (String, String?) -> Unit,
     collabUrl: String?,
     roomId: String?,
     token: String?,
@@ -89,8 +93,8 @@ actual fun TiptapEditorWebView(
     }
 
     key(attempt) {
-        val currentOnTitleChanged by rememberUpdatedState(onTitleChanged)
-        val currentOnContentChanged by rememberUpdatedState(onContentChanged)
+        val currentOnSaveReady by rememberUpdatedState(onSaveReady)
+        val currentOnSaveResult by rememberUpdatedState(onSaveResult)
 
         val state = rememberWebViewStateWithHTMLData(data = content)
         val navigator = rememberWebViewNavigator()
@@ -107,58 +111,34 @@ actual fun TiptapEditorWebView(
         }
 
         DisposableEffect(jsBridge, state) {
-            val titleHandler =
+            val saveReadyHandler =
                 object : IJsMessageHandler {
-                    override fun methodName(): String = "onTitleChanged"
+                    override fun methodName(): String = "onSaveReady"
 
                     override fun handle(
                         message: JsMessage,
                         navigator: WebViewNavigator?,
                         callback: (String) -> Unit,
                     ) {
-                        // A malformed payload must be dropped, not turned into an empty title:
-                        // the fallback would be persisted as the article title on the next save.
-                        val title =
-                            runCatching {
-                                json
-                                    .parseToJsonElement(message.params)
-                                    .jsonObject["title"]
-                                    ?.jsonPrimitive
-                                    ?.content
-                            }.getOrNull()
-                        if (title == null) {
-                            log.warn { "[editor] ignoring malformed onTitleChanged payload" }
-                        } else {
-                            currentOnTitleChanged(title)
-                        }
+                        val params = runCatching { json.parseToJsonElement(message.params).jsonObject }.getOrNull()
+                        currentOnSaveReady(params?.get("ready")?.jsonPrimitive?.content == "true")
                         callback("ok")
                     }
                 }
 
-            val contentHandler =
+            val saveResultHandler =
                 object : IJsMessageHandler {
-                    override fun methodName(): String = "onContentChanged"
+                    override fun methodName(): String = "onSaveResult"
 
                     override fun handle(
                         message: JsMessage,
                         navigator: WebViewNavigator?,
                         callback: (String) -> Unit,
                     ) {
-                        // A malformed payload must be dropped, not replaced with "{}": the fallback
-                        // would become the article body on the next save and wipe the real content.
-                        val jsonStr =
-                            runCatching {
-                                json
-                                    .parseToJsonElement(message.params)
-                                    .jsonObject["json"]
-                                    ?.jsonPrimitive
-                                    ?.content
-                            }.getOrNull()
-                        if (jsonStr == null) {
-                            log.warn { "[editor] ignoring malformed onContentChanged payload" }
-                        } else {
-                            currentOnContentChanged(jsonStr)
-                        }
+                        runCatching {
+                            val params = json.parseToJsonElement(message.params).jsonObject
+                            params.getValue("requestId").jsonPrimitive.content to params["revision"]?.jsonPrimitive?.contentOrNull
+                        }.getOrNull()?.let { (id, revision) -> currentOnSaveResult(id, revision) }
                         callback("ok")
                     }
                 }
@@ -177,14 +157,15 @@ actual fun TiptapEditorWebView(
                     }
                 }
 
-            jsBridge.register(titleHandler)
-            jsBridge.register(contentHandler)
+            jsBridge.register(saveReadyHandler)
+            jsBridge.register(saveResultHandler)
             jsBridge.register(readyHandler)
 
             onDispose {
-                jsBridge.unregister(titleHandler)
-                jsBridge.unregister(contentHandler)
+                jsBridge.unregister(saveReadyHandler)
+                jsBridge.unregister(saveResultHandler)
                 jsBridge.unregister(readyHandler)
+                currentOnSaveReady(false)
                 isJsReady = false
             }
         }
@@ -203,6 +184,13 @@ actual fun TiptapEditorWebView(
                         userInfoColor = userInfoColor,
                     )
                 navigator.evaluateJavaScript(jsCall)
+            }
+        }
+
+        LaunchedEffect(saveRequestId, isJsReady) {
+            if (saveRequestId != null && isJsReady) {
+                val id = json.encodeToString(String.serializer(), saveRequestId)
+                navigator.evaluateJavaScript("window.__editorShell.save($id, $publishRequested);")
             }
         }
 

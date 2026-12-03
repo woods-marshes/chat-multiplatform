@@ -153,9 +153,23 @@ jobs:
         run: ./gradlew :webApp:compileKotlinWasmJs -PenableAndroid=false --no-daemon
 
   collab-server-check:
-    name: Collab Server Dependency Check
+    name: Collab Server Tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres-test-only
+          POSTGRES_DB: collab_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
 
@@ -164,15 +178,30 @@ jobs:
         with:
           node-version: '24'
           cache: 'npm'
-          cache-dependency-path: 'collab-server/package-lock.json'
+          cache-dependency-path: |
+            collab-server/package-lock.json
+            tiptap-bridge/package-lock.json
 
       - name: Install collab-server dependencies
         run: |
           cd collab-server
-          npm ci --legacy-peer-deps
+          npm ci
 
-      - name: Syntax check
-        run: node --check collab-server/index.js
+      - name: Verify collaborative persistence tooling
+        working-directory: collab-server
+        env:
+          TEST_COLLAB_DATABASE_URL: postgresql://postgres:postgres-test-only@127.0.0.1:5432/collab_test
+        run: |
+          node --check index.js
+          npm test
+
+      - name: Verify collaborative save and recovery under the real server
+        working-directory: tiptap-bridge
+        env:
+          TEST_COLLAB_DATABASE_URL: postgresql://postgres:postgres-test-only@127.0.0.1:5432/collab_test
+        run: |
+          npm ci
+          node --test tests/collaboration-save-barrier.test.mjs
 
   server:
     name: Server Test

@@ -13,6 +13,7 @@ import kotlin.time.Clock
 object Articles : UuidTable(name = "articles", uuidVersion = UuidVersion.V7) {
     val title = varchar("title", length = 512)
     val content = jsonb<JsonElement>("content", ProjectJson)
+    val publishedRevisionId = uuid("published_revision_id").nullable()
     val publishedSnapshot = jsonb<PublishedArticle>("published_snapshot", ProjectJson).nullable()
     val authorId = reference("author_id", Users)
     val status = enumerationByName("status", 32, ArticleStatus::class)

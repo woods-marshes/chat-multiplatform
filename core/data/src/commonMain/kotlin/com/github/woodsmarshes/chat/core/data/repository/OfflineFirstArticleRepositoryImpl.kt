@@ -9,14 +9,13 @@ import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.coroutines.coroutineBinding
-import com.github.woodsmarshes.chat.core.contract.dto.article.UpdateArticleRequest
+import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.data.model.toArticleListUiModel
 import com.github.woodsmarshes.chat.core.data.model.toDBArticle
 import com.github.woodsmarshes.chat.core.data.paging.ArticleMediatorFactory
 import com.github.woodsmarshes.chat.core.database.dao.ArticleDao
 import com.github.woodsmarshes.chat.core.database.di.DatabaseHolder
 import com.github.woodsmarshes.chat.core.model.Article
-import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.model.error.ArticleError
 import com.github.woodsmarshes.chat.core.model.presentation.ArticleListUiModel
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
@@ -26,7 +25,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.json.JsonElement
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
@@ -53,7 +51,6 @@ class OfflineFirstArticleRepositoryImpl(
     ): Flow<Result<Article?, ArticleError>> =
         sessionFlow {
             flow {
-                emit(Ok(null))
                 try {
                     // A draft and its public snapshot share the same article ID.
                     val article = if (getMyArticle) articleApi.getMyArticle(articleId) else articleApi.getArticle(articleId)
@@ -93,36 +90,29 @@ class OfflineFirstArticleRepositoryImpl(
         }
     }
 
-    override suspend fun saveArticle(
+    override suspend fun publish(
         id: Uuid,
-        title: String?,
-        content: JsonElement?,
-        status: ArticleStatus,
-        excerpt: String?,
+        request: PublishArticleRevisionRequest,
     ): Result<Unit, ArticleError> =
         sessionOperation {
             coroutineBinding {
-                val article =
-                    bindApi(ArticleError::Unknown) {
-                        articleApi.saveArticle(
-                            id = id,
-                            request =
-                                UpdateArticleRequest(
-                                    title = title,
-                                    content = content,
-                                    status = status,
-                                    excerpt = excerpt,
-                                ),
-                        )
-                    }
-                articleDao.upsertAll(
-                    buildList {
-                        add(article.toDBArticle(isAuthorCopy = true))
-                        if (status == ArticleStatus.PUBLISHED && article.status == ArticleStatus.PUBLISHED) {
-                            add(article.toDBArticle(isAuthorCopy = false))
-                        }
-                    },
-                )
+                bindApi(ArticleError::Unknown) { articleApi.publish(id, request) }
+                // The receipt is authoritative; a failed cache refresh is not a failed publication.
+                try {
+                    articleDao.upsertAll(listOf(articleApi.getArticle(id).toDBArticle(isAuthorCopy = false)))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn(e) { "Unable to refresh the published article $id" }
+                }
+            }
+        }
+
+    override suspend fun refreshAuthorArticle(id: Uuid): Result<Unit, ArticleError> =
+        sessionOperation {
+            coroutineBinding {
+                val article = bindApi(ArticleError::Unknown) { articleApi.getMyArticle(id) }
+                articleDao.upsertAll(listOf(article.toDBArticle(isAuthorCopy = true)))
             }
         }
 

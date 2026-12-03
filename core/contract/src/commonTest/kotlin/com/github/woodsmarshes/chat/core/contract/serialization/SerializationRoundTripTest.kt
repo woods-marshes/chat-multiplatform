@@ -8,6 +8,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.events.SyncHead
 import com.github.woodsmarshes.chat.core.contract.dto.events.SyncScope
 import com.github.woodsmarshes.chat.core.contract.dto.events.SyncSnapshot
 import com.github.woodsmarshes.chat.core.contract.dto.events.SyncStateResponse
+import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ConversationMetadata
 import com.github.woodsmarshes.chat.core.model.FileContent
 import com.github.woodsmarshes.chat.core.model.FormattingEntity.Bold
@@ -24,6 +25,7 @@ import com.github.woodsmarshes.chat.core.model.PrivateMetadata
 import com.github.woodsmarshes.chat.core.model.SimpleUser
 import com.github.woodsmarshes.chat.core.model.TextContent
 import com.github.woodsmarshes.chat.core.model.UserRole
+import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -52,6 +54,26 @@ class SerializationRoundTripTest {
         deletedAt = null,
         role = UserRole.MEMBER,
     )
+
+    @Test
+    fun articlePublishedRevisionSurvivesBothWireFormatsAndRemainsOptional() {
+        val legacy =
+            Article(
+                id = Uuid.parse("00000000-0000-0000-0000-000000000070"),
+                title = "Article",
+                content = JsonObject(emptyMap()),
+                author = user("00000000-0000-0000-0000-000000000071", "author"),
+                createdAt = t0,
+                updatedAt = t0,
+            )
+        val revised = legacy.copy(publishedRevisionId = Uuid.parse("00000000-0000-0000-0000-000000000072"))
+        for (article in listOf(legacy, revised)) {
+            val json = ProjectJson.encodeToString(Article.serializer(), article)
+            assertEquals(article, ProjectJson.decodeFromString(Article.serializer(), json))
+            val protobuf = ProjectProtobuf.encodeToByteArray(Article.serializer(), article)
+            assertEquals(article, ProjectProtobuf.decodeFromByteArray(Article.serializer(), protobuf))
+        }
+    }
 
     private fun senderContext() =
         MessageSenderContext(

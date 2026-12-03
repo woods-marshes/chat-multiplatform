@@ -42,9 +42,7 @@ fun ArticleEditorScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
 
-    // A save is only meaningful once the editor holds the real document: before
-    // that, the body is still the placeholder default.
-    val canSave = uiState.isLoaded && !uiState.isSaving && !uiState.isCollaborativeEditing
+    val canSave = uiState.canSave && !uiState.isSaving
 
     Scaffold(
         modifier = modifier,
@@ -86,10 +84,12 @@ fun ArticleEditorScreen(
                     )
                 }
                 TiptapEditorWebView(
-                    initialTitle = uiState.title,
-                    initialJsonStr = uiState.contentJsonStr,
-                    onTitleChanged = viewModel::updateTitle,
-                    onContentChanged = viewModel::updateContent,
+                    initialTitle = "",
+                    initialJsonStr = "{}",
+                    saveRequestId = uiState.saveRequestId,
+                    publishRequested = uiState.publishRequested,
+                    onSaveReady = viewModel::onSaveReady,
+                    onSaveResult = viewModel::onSaveResult,
                     collabUrl = uiState.collabUrl,
                     roomId = uiState.roomId,
                     token = uiState.token,

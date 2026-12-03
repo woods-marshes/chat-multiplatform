@@ -2,15 +2,14 @@ package com.github.woodsmarshes.chat.core.network.api.rest
 
 import com.github.woodsmarshes.chat.core.contract.api.V1
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleListResponse
-import com.github.woodsmarshes.chat.core.contract.dto.article.CreateArticleRequest
-import com.github.woodsmarshes.chat.core.contract.dto.article.UpdateArticleRequest
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticlePublicationReceipt
+import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.model.Article
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.resources.delete
 import io.ktor.client.plugins.resources.get
 import io.ktor.client.plugins.resources.post
-import io.ktor.client.plugins.resources.put
 import io.ktor.client.request.setBody
 import kotlin.uuid.Uuid
 
@@ -40,14 +39,10 @@ class ArticleApi(
 
     suspend fun getMyArticle(id: Uuid): Article = client.get(V1.Articles.My.Id(id = id)).body()
 
-    suspend fun saveArticle(
+    suspend fun publish(
         id: Uuid,
-        request: UpdateArticleRequest,
-    ): Article =
-        client
-            .put(V1.Articles.Id(id = id)) {
-                setBody(request)
-            }.body()
+        request: PublishArticleRevisionRequest,
+    ): ArticlePublicationReceipt = client.post(V1.Articles.Publish(id = id)) { setBody(request) }.body()
 
     suspend fun createBlank(): Article = client.post(V1.Articles.CreateBlank()).body()
 

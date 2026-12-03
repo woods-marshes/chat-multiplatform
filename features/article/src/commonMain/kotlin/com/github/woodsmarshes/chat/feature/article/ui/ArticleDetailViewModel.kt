@@ -17,7 +17,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -29,6 +28,7 @@ class ArticleDetailViewModel(
     private val userRepository: UserRepository,
     private val articleId: Uuid,
     private val authorId: Uuid,
+    val authorPreview: Boolean = false,
 ) : ViewModel() {
     private val log = KotlinLogging.logger {}
     private val strings = getLocaleStrings()
@@ -47,18 +47,12 @@ class ArticleDetailViewModel(
         retryTrigger.update { it + 1 }
     }
 
-    /**
-     * Reactive article data — switches between own-article API (drafts visible)
-     * and public API depending on [isOwnArticle].
-     *
-     * Offline-first: DB cached content emits immediately; network fetch
-     * runs in background and re-emits if data changed.
-     */
+    // Public reading must not switch to the author draft when the viewer signs in.
     @OptIn(ExperimentalCoroutinesApi::class)
     private val article: StateFlow<Result<Article?, ArticleError>> =
-        combine(isOwnArticle, retryTrigger) { isOwn: Boolean, _: Int -> isOwn }
-            .flatMapLatest { isOwn ->
-                articleRepository.getArticle(getMyArticle = isOwn, articleId = articleId)
+        retryTrigger
+            .flatMapLatest {
+                articleRepository.getArticle(getMyArticle = authorPreview, articleId = articleId)
             }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Ok(null))
 
     val uiState: StateFlow<ArticleDetailUiState> =

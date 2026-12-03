@@ -35,4 +35,5 @@ data class Article(
     @ProtoNumber(11) val deletedAt: Instant? = null, // 软删除时间
     @ProtoNumber(12) val slug: String? = null, // 友好 URL 别名
     @ProtoNumber(13) val stats: ArticleStats = ArticleStats(), // 统计信息（JSONB）
+    @ProtoNumber(14) val publishedRevisionId: Uuid? = null,
 )

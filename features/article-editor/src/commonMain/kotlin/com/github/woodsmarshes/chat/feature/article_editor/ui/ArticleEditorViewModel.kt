@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.michaelbull.result.onErr
 import com.github.michaelbull.result.onOk
-import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
+import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.data.repository.ArticleRepository
 import com.github.woodsmarshes.chat.core.data.repository.AuthRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
@@ -15,14 +15,13 @@ import com.github.woodsmarshes.chat.core.network.ktor.parseServerAddress
 import com.github.woodsmarshes.chat.core.ui.resources.getLocaleStrings
 import com.github.woodsmarshes.chat.feature.articleeditor.model.EditorUiState
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import kotlin.uuid.Uuid
 
 class ArticleEditorViewModel(
@@ -40,6 +39,8 @@ class ArticleEditorViewModel(
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
 
     private var activeArticleId: Uuid? = articleId
+    private var publishedRevisionId: Uuid? = null
+    private var pendingPublication: PublishArticleRevisionRequest? = null
 
     init {
         if (articleId != null) {
@@ -58,140 +59,116 @@ class ArticleEditorViewModel(
 
     private fun loadArticle(id: Uuid) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            // Load via own-article API so drafts are visible
-            articleRepository
-                .getArticle(getMyArticle = true, articleId = id)
-                .collect { result ->
-                    result
-                        .onOk { article ->
-                            if (article != null) {
-                                val jsonStr =
-                                    ProjectJson.encodeToString(
-                                        JsonElement.serializer(),
-                                        article.content,
-                                    )
-
-                                val user = userRepository.getMeFlow().first()
-                                val (resolvedCollabUrl, token) = collaborationCredentials()
-
-                                _uiState.update {
-                                    it.copy(
-                                        title = article.title,
-                                        contentJsonStr = jsonStr,
-                                        isLoading = false,
-                                        isLoaded = true,
-                                        isNew = false,
-                                        collabUrl = resolvedCollabUrl,
-                                        roomId = id.toString(),
-                                        token = token,
-                                        userInfoName = user?.displayName ?: user?.username ?: strings.anonymousUser,
-                                        userInfoColor = getHashColor(user?.id?.toString() ?: "anonymous"),
-                                        isCollaborativeEditing = article.author.id != user?.id,
-                                    )
-                                }
-                            } else {
-                                _uiState.update { it.copy(isLoading = false, error = strings.articleNotFound) }
-                            }
-                        }.onErr { error ->
-                            log.error { "[editor] load article $id failed: $error" }
-                            _uiState.update { it.copy(isLoading = false, error = strings.articleLoadFailed) }
-                        }
-                }
+            articleRepository.getArticle(getMyArticle = true, articleId = id).collect { result ->
+                result
+                    .onOk { article ->
+                        if (article != null) openEditor(article) else loadFailed()
+                    }.onErr { loadFailed() }
+            }
         }
     }
 
     private fun createBlankArticle() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-
-            articleRepository
-                .createBlankArticle()
-                .onOk { blankArticle ->
-                    activeArticleId = blankArticle.id
-
-                    val user = userRepository.getMeFlow().first()
-                    val (resolvedCollabUrl, token) = collaborationCredentials()
-
-                    _uiState.update {
-                        it.copy(
-                            title = blankArticle.title,
-                            contentJsonStr =
-                                ProjectJson.encodeToString(
-                                    JsonElement.serializer(),
-                                    blankArticle.content,
-                                ),
-                            isLoading = false,
-                            isLoaded = true,
-                            isNew = true,
-                            collabUrl = resolvedCollabUrl,
-                            roomId = blankArticle.id.toString(),
-                            token = token,
-                            userInfoName = user?.displayName ?: user?.username ?: strings.anonymousUser,
-                            userInfoColor = getHashColor(user?.id?.toString() ?: "anonymous"),
-                        )
-                    }
-                }.onErr { error ->
-                    log.error { "[editor] create blank article failed: $error" }
-                    _uiState.update { it.copy(isLoading = false, error = strings.articleLoadFailed) }
-                }
+            articleRepository.createBlankArticle().onOk { openEditor(it) }.onErr { loadFailed() }
         }
     }
 
-    fun updateTitle(title: String) {
-        _uiState.update { it.copy(title = title) }
+    private suspend fun openEditor(article: Article) {
+        activeArticleId = article.id
+        publishedRevisionId = article.publishedRevisionId
+        val user = userRepository.getMeFlow().first()
+        val (url, token) = collaborationCredentials()
+        if (article.author.id != user?.id || url == null || token == null) {
+            loadFailed()
+            return
+        }
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isLoaded = true,
+                collabUrl = url,
+                roomId = "draft:${article.id}",
+                token = token,
+                userInfoName = user.displayName ?: user.username,
+                userInfoColor = getHashColor(user.id.toString()),
+            )
+        }
     }
 
-    fun updateContent(jsonStr: String) {
-        _uiState.update { it.copy(contentJsonStr = jsonStr) }
+    private fun loadFailed() {
+        _uiState.update { it.copy(isLoading = false, error = strings.articleLoadFailed) }
+    }
+
+    fun onSaveReady(ready: Boolean) {
+        _uiState.update { it.copy(canSave = ready && it.isLoaded) }
     }
 
     fun saveArticle(status: ArticleStatus) {
-        // Second line of defence behind the disabled buttons: until the document
-        // has loaded, contentJsonStr is the placeholder default and saving it
-        // would overwrite the stored article body.
-        if (!_uiState.value.isLoaded) {
-            log.warn { "[editor] ignoring save request before the document loaded" }
+        val state = _uiState.value
+        if (!state.canSave || state.isSaving) return
+        val publish = status == ArticleStatus.PUBLISHED
+        val retry = pendingPublication.takeIf { publish }
+        if (retry != null) {
+            _uiState.update { it.copy(isSaving = true, error = null) }
+            finishPublication(retry)
             return
         }
+        val id = Uuid.random().toString()
+        _uiState.update {
+            it.copy(saveRequestId = id, publishRequested = publish, isSaving = true, error = null)
+        }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true, error = null) }
-            // A parse failure must never silently replace the document with
-            // `{}` — that would wipe the article body on save.
-            val content =
-                try {
-                    ProjectJson.parseToJsonElement(_uiState.value.contentJsonStr)
-                } catch (e: Exception) {
-                    log.error(e) { "Editor content is not valid JSON; refusing to save" }
-                    _uiState.update { it.copy(isSaving = false, error = strings.articleSaveFailed) }
-                    return@launch
-                }
-            // A Tiptap document is always a JSON object; anything else means the
-            // editor state is corrupt. The empty object stays valid on purpose:
-            // the server seeds newly created articles with `{}`.
-            if (content !is JsonObject) {
-                log.error { "Editor content is not a JSON object; refusing to save" }
-                _uiState.update { it.copy(isSaving = false, error = strings.articleSaveFailed) }
-                return@launch
+            delay(12_000)
+            if (_uiState.value.saveRequestId == id) onSaveResult(id, null)
+        }
+    }
+
+    fun onSaveResult(
+        requestId: String,
+        revision: String?,
+    ) {
+        val state = _uiState.value
+        if (state.saveRequestId != requestId) return
+        _uiState.update { it.copy(saveRequestId = null) }
+        if (revision == null) {
+            saveFailed()
+        } else if (state.publishRequested) {
+            val id = Uuid.parseOrNull(revision)
+            if (id == null) {
+                saveFailed()
+                return
             }
-            val id = activeArticleId ?: Uuid.generateV7()
+            val request = PublishArticleRevisionRequest(id, Uuid.parse(requestId), publishedRevisionId)
+            pendingPublication = request
+            finishPublication(request)
+        } else {
+            viewModelScope.launch {
+                activeArticleId?.let { articleRepository.refreshAuthorArticle(it) }
+                _uiState.update { it.copy(isSaving = false, isSaved = true, isNew = false) }
+            }
+        }
+    }
+
+    private fun finishPublication(request: PublishArticleRevisionRequest) {
+        val id = checkNotNull(activeArticleId)
+        viewModelScope.launch {
             articleRepository
-                .saveArticle(
-                    id = id,
-                    title = _uiState.value.title.ifBlank { strings.articleUntitled },
-                    content = content,
-                    status = status,
-                    excerpt = null,
-                ).onOk {
-                    // Pin the id only after a confirmed save, otherwise a failed
-                    // first save makes every retry mint a new (orphan) article.
-                    activeArticleId = id
-                    _uiState.update { it.copy(isSaving = false, isSaved = true, isNew = false, roomId = id.toString()) }
-                }.onErr { error ->
-                    log.error { "[editor] save article $id failed: $error" }
-                    _uiState.update { it.copy(isSaving = false, error = strings.articleSaveFailed) }
+                .publish(id, request)
+                .onOk {
+                    pendingPublication = null
+                    publishedRevisionId = request.revisionId
+                    articleRepository.refreshAuthorArticle(id)
+                    _uiState.update { it.copy(isSaving = false, isSaved = true, isNew = false) }
+                }.onErr {
+                    log.warn { "[editor] publish article $id failed: $it" }
+                    saveFailed()
                 }
         }
+    }
+
+    private fun saveFailed() {
+        _uiState.update { it.copy(isSaving = false, error = strings.articleSaveFailed) }
     }
 
     private suspend fun collaborationCredentials(): Pair<String?, String?> {

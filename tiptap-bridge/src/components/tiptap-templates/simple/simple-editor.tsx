@@ -190,7 +190,10 @@ const MobileToolbarContent = ({
   </>
 )
 
+type SaveDraft = (id: string, publish: boolean, done: (revisionId: string | null) => void) => void
+
 interface SimpleEditorProps {
+  onSaveReady?: (save: SaveDraft | null) => void
   title?: string
   onTitleChange?: (newTitle: string) => void
   initialContent?: any
@@ -201,7 +204,8 @@ interface SimpleEditorProps {
   userInfo?: { name: string; color: string }
 }
 
-export function SimpleEditor({ 
+export function SimpleEditor({
+  onSaveReady,
   title, 
   onTitleChange, 
   initialContent, 
@@ -221,6 +225,14 @@ export function SimpleEditor({
   const isCollabActive = !!(collabUrl && roomId)
 
   const [ydoc] = useState(() => new Y.Doc())
+  const metadata = useMemo(() => ydoc.getMap<string>('article-metadata'), [ydoc])
+  const [draftTitle, setDraftTitle] = useState('')
+  useEffect(() => {
+    const update = () => setDraftTitle(metadata.get('title') ?? '')
+    metadata.observe(update)
+    update()
+    return () => metadata.unobserve(update)
+  }, [metadata])
 
   // The collaborative document is rebuilt from the Y.Doc, which stays empty until the
   // server answers. Without this flag the editor would be editable while empty and the
@@ -236,7 +248,8 @@ export function SimpleEditor({
       name: roomId,
       document: ydoc,
       token: token || '',
-      onSynced: ({ state }) => setCollabSynced(state),
+      onSynced: ({ state }) => { setCollabSynced(state); if (state) setCollabError(null) },
+      onDisconnect: () => setCollabSynced(false),
       onAuthenticationFailed: ({ reason }) => {
         setCollabError(reason)
         setCollabSynced(false)
@@ -251,6 +264,44 @@ export function SimpleEditor({
     }
   }, [provider])
 
+
+  useEffect(() => {
+    if (!provider || !collabSynced || !onSaveReady) return
+    const prefix = 'article-checkpoint:'
+    let pending: { id: string; done: (value: string | null) => void; timer: ReturnType<typeof setTimeout> } | null = null
+    const finish = (value: string | null) => {
+      const request = pending
+      if (!request) return
+      clearTimeout(request.timer)
+      pending = null
+      request.done(value)
+    }
+    const reply = ({ payload }: { payload: string }) => {
+      if (!payload.startsWith(prefix) || !pending) return
+      try {
+        const result = JSON.parse(payload.slice(prefix.length))
+        if (result.requestId === pending.id) finish(result.error ? null : result.revisionId ?? '')
+      } catch {
+        finish(null)
+      }
+    }
+    provider.on('stateless', reply)
+    onSaveReady((id, publish, done) => {
+      if (pending || !provider.synced) { done(null); return }
+      pending = { id, done, timer: setTimeout(() => finish(null), 10000) }
+      try {
+        provider.flushPendingUpdates()
+        provider.sendStateless(prefix + (publish ? '' : 'draft:') + id)
+      } catch {
+        finish(null)
+      }
+    })
+    return () => {
+      provider.off('stateless', reply)
+      onSaveReady(null)
+      finish(null)
+    }
+  }, [provider, collabSynced, onSaveReady])
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -382,9 +433,13 @@ export function SimpleEditor({
             type="text"
             className="simple-editor-title-input"
             placeholder="Article title..."
-            value={title || ""}
+            disabled={isCollabActive && !collabSynced}
+            maxLength={512}
+            value={isCollabActive ? draftTitle : title || ""}
             onChange={(e) => {
-              if (onTitleChange) {
+              if (isCollabActive) {
+                metadata.set('title', e.target.value)
+              } else if (onTitleChange) {
                 onTitleChange(e.target.value)
               }
             }}

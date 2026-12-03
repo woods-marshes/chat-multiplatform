@@ -294,6 +294,12 @@ class V1 {
             val id: Uuid,
         )
 
+        @Resource("/{id}/publish")
+        class Publish(
+            val parent: Articles = Articles(),
+            val id: Uuid,
+        )
+
         @Resource("/create-blank")
         class CreateBlank(
             val parent: Articles = Articles(),

@@ -149,6 +149,7 @@ fun ResultRow.toArticle(user: SimpleUser? = null): Article =
         slug = this[Articles.slug],
         coverImage = this[Articles.coverImage],
         stats = this[Articles.stats],
+        publishedRevisionId = this[Articles.publishedRevisionId],
     )
 
 fun ResultRow.toSimpleUser() =

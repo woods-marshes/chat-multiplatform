@@ -4,6 +4,7 @@ import androidx.paging.PagingData
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.data.repository.ArticleRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
 import com.github.woodsmarshes.chat.core.model.Article
@@ -26,7 +27,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.serialization.json.JsonElement
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -82,13 +82,29 @@ class ArticleDetailViewModelTest {
             assertFalse(state.error.orEmpty().contains("internal.example.com"))
         }
 
+    @Test
+    fun publicReadingAndExplicitPreviewUseSeparateEndpoints() =
+        runTest {
+            val calls = mutableListOf<Boolean>()
+            val repository = FakeArticleRepository(Err(ArticleError.NotFound), { calls += it })
+            for (preview in listOf(false, true)) {
+                val vm = ArticleDetailViewModel(repository, FakeUserRepository(), articleId, authorId, authorPreview = preview)
+                vm.uiState.first { !it.isLoading }
+            }
+            assertEquals(listOf(false, true), calls)
+        }
+
     private class FakeArticleRepository(
         private val result: Result<Article?, ArticleError>,
+        private val onRead: (Boolean) -> Unit = {},
     ) : ArticleRepository {
         override suspend fun getArticle(
             getMyArticle: Boolean,
             articleId: Uuid,
-        ): Flow<Result<Article?, ArticleError>> = flowOf(result)
+        ): Flow<Result<Article?, ArticleError>> {
+            onRead(getMyArticle)
+            return flowOf(result)
+        }
 
         override fun getArticles(
             getMyArticle: Boolean,
@@ -96,13 +112,12 @@ class ArticleDetailViewModelTest {
             authorId: Uuid?,
         ): Flow<PagingData<ArticleListUiModel>> = emptyFlow()
 
-        override suspend fun saveArticle(
+        override suspend fun publish(
             id: Uuid,
-            title: String?,
-            content: JsonElement?,
-            status: ArticleStatus,
-            excerpt: String?,
-        ): Result<Unit, ArticleError> = Ok(Unit)
+            request: PublishArticleRevisionRequest,
+        ): Result<Unit, ArticleError> = error("Not used")
+
+        override suspend fun refreshAuthorArticle(id: Uuid): Result<Unit, ArticleError> = error("Not used")
 
         override suspend fun createBlankArticle(): Result<Article, ArticleError> = error("not used")
 

@@ -8,6 +8,7 @@ import react.Props
 import react.ReactElement
 
 external interface TiptapEditorBridgeProps : Props {
+    var onSaveReady: (((String, Boolean, (String?) -> Unit) -> Unit)?) -> Unit
     var title: String
     var onTitleChange: (String) -> Unit
     var content: dynamic

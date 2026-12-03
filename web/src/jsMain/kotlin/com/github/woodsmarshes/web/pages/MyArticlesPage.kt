@@ -110,6 +110,7 @@ val MyArticlesPage =
                 } else {
                     articles.forEach { article ->
                         ArticleCard.invoke {
+                            authorPreview = true
                             this.article = article
                         }
                     }

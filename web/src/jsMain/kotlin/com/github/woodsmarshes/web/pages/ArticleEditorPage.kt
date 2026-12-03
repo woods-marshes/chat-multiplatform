@@ -1,10 +1,7 @@
 package com.github.woodsmarshes.web.pages
 
-import com.github.woodsmarshes.chat.core.contract.dto.article.UpdateArticleRequest
-import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
-import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
+import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.model.Article
-import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.web.Router
@@ -12,18 +9,20 @@ import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.state.useCurrentContext
 import com.github.woodsmarshes.web.storage.ArticleRepository
 import com.github.woodsmarshes.web.wrapper.tiptap.TiptapEditorBridge
-import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonElement
 import react.FC
+import react.Key
 import react.Props
 import react.dom.html.ReactHTML.a
 import react.dom.html.ReactHTML.button
 import react.dom.html.ReactHTML.div
-import react.dom.html.ReactHTML.h1
-import react.dom.html.ReactHTML.input
 import react.dom.html.ReactHTML.p
 import react.useEffect
+import react.useMemo
+import react.useRef
 import react.useState
 import web.cssom.ClassName
 import kotlin.uuid.Uuid
@@ -31,206 +30,167 @@ import kotlin.uuid.Uuid
 val ArticleEditorPage =
     FC<Props> {
         val path = Router.currentPath()
-        val rawId: String? =
-            if (path.endsWith("/edit")) {
-                path.removePrefix("/articles/").removeSuffix("/edit").ifEmpty { null }
-            } else {
-                null
-            }
-        val isEditing = rawId != null
-        val contextStatus = useCurrentContext()
-        val loggedIn = contextStatus.isLoggedIn
-        val currentUser = contextStatus.user
-        val jwtToken = contextStatus.jwtToken
-
-        val (title, setTitle) = useState("")
-        val (loading, setLoading) = useState(true)
+        val rawId = path.takeIf { it.endsWith("/edit") }?.removePrefix("/articles/")?.removeSuffix("/edit")
+        val session = useCurrentContext()
+        val api = koinInject<ArticleApi>()
+        val network = koinInject<NetworkConfig>()
+        val scope = useRef<CoroutineScope>()
+        val inFlight = useRef<Boolean>()
+        val (article, setArticle) = useState<Article?>(null)
         val (error, setError) = useState<String?>(null)
-        val (existingArticle, setExistingArticle) = useState<Article?>(null)
-
-        // 核心状态：用一个 JS dynamic 变量存储编辑器的 JSON 内容数据流
-        val (editorJson, setEditorJson) = useState<dynamic>(null)
-
-        val networkConfig = koinInject<NetworkConfig>()
-
-        val (canSave, setCanSave) = useState(false)
-        val (isSaving, setIsSaving) = useState(false)
-
-        // Keyed on the target article id too: after createBlank() navigates from
-        // /articles/new to /articles/{id}/edit, this effect must re-run to load
-        // the fresh document (previously the page stayed on the spinner forever).
-        useEffect(loggedIn, rawId) {
-            if (!loggedIn) {
-                setLoading(false)
-                return@useEffect // 如果未登录，直接拦截展示“Login Required”，不做任何数据操作
+        val (loading, setLoading) = useState(true)
+        val (busy, setBusy) = useState(false)
+        val (pending, setPending) = useState<PublishArticleRevisionRequest?>(null)
+        val (save, setSave) = useState<((String, Boolean, (String?) -> Unit) -> Unit)?>(null)
+        val onSaveReady =
+            useMemo(rawId, session.generation) {
+                { handler: ((String, Boolean, (String?) -> Unit) -> Unit)? -> setSave { handler } }
             }
 
-            launch {
-                try {
-                    if (isEditing) {
-                        // Own drafts are only visible through the /my endpoint, so it has to be
-                        // tried first: the public endpoint rejects everything that is not published.
-                        val id = Uuid.parse(rawId!!)
-                        val article = ArticleRepository.getMy(id) ?: ArticleRepository.getById(id)
-                        if (article != null) {
-                            setTitle(article.title)
-                            setExistingArticle(article)
-
-                            val serializedStr = ProjectJson.encodeToString(JsonElement.serializer(), article.content)
-                            val jsJson = JSON.parse<dynamic>(serializedStr)
-                            setEditorJson(jsJson)
-                            setCanSave(article.author.id == currentUser?.id)
-                        } else {
-                            setError("Article not found")
-                        }
-                        setLoading(false)
+        useEffect(rawId, session.generation, session.isLoggedIn) {
+            if (!session.isLoggedIn) return@useEffect
+            scope.current = this
+            setArticle(null)
+            setError(null)
+            setLoading(true)
+            setBusy(false)
+            setPending(null)
+            inFlight.current = false
+            try {
+                if (rawId == null) {
+                    val blank = ArticleRepository.createBlank()
+                    Router.navigate("/articles/${blank.id}/edit")
+                } else {
+                    val own = Uuid.parseOrNull(rawId)?.let { ArticleRepository.getMy(it) }
+                    if (own?.author?.id == session.user?.id && own != null) {
+                        setArticle(own)
                     } else {
-                        // 新建文章 (进入 /articles/new)，且登录校验已通过。
-                        val blankArticle = ArticleRepository.createBlank()
-                        Router.navigate("/articles/${blankArticle.id}/edit")
+                        setError("Article not available")
                     }
-                } catch (e: Exception) {
-                    setError("Failed to initialize editor: ${e.message}")
                     setLoading(false)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                setLoading(false)
+                setError("Could not open the editor.")
             }
+            awaitCancellation()
         }
 
-        val handleSave = { newStatus: ArticleStatus ->
-            val scope = MainScope()
-            scope.launch {
-                setIsSaving(true)
-                try {
-                    // 保存时，将动态 JS 运行时的 json 树安全转换为 Kotlin 类型的 JsonElement
-                    val contentElement: JsonElement =
-                        if (editorJson != null) {
-                            val stringified = JSON.stringify(editorJson)
-                            ProjectJson.parseToJsonElement(stringified)
-                        } else {
-                            existingArticle?.content ?: ProjectJson.parseToJsonElement("{}")
-                        }
+        fun submit(publish: Boolean) {
+            val own = article ?: return
+            val editor = save ?: return
+            val page = scope.current ?: return
+            if (inFlight.current == true) return
+            inFlight.current = true
+            setBusy(true)
+            setError(null)
 
-                    val saved =
-                        ArticleRepository.save(
-                            id = existingArticle?.id ?: Uuid.parse(rawId!!),
-                            request =
-                                UpdateArticleRequest(
-                                    title = title.ifBlank { "Untitled" },
-                                    content = contentElement,
-                                    excerpt = null,
-                                    status = newStatus,
-                                ),
-                        )
-                    Router.navigate("/articles/${saved.id}")
-                } catch (e: Exception) {
-                    setError("Failed to save article: ${e.message}")
-                } finally {
-                    setIsSaving(false)
+            fun finish(request: PublishArticleRevisionRequest?) {
+                if (scope.current !== page) return
+                page.launch {
+                    try {
+                        if (request != null) api.publish(own.id, request)
+                        Router.navigate("/articles/${own.id}" + if (request == null) "/preview" else "")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        setError("Could not publish the saved version. Try again.")
+                    } finally {
+                        inFlight.current = false
+                        setBusy(false)
+                    }
+                }
+            }
+
+            if (publish && pending != null) {
+                finish(pending)
+            } else {
+                val requestId = Uuid.random()
+                editor(requestId.toString(), publish) { result ->
+                    if (scope.current === page) {
+                        val revision = result?.let(Uuid::parseOrNull)
+                        if (result == null || (publish && revision == null)) {
+                            setError("Could not save the article. Try again.")
+                            inFlight.current = false
+                            setBusy(false)
+                        } else {
+                            val request = revision?.let { PublishArticleRevisionRequest(it, requestId, own.publishedRevisionId) }
+                            setPending(request)
+                            finish(request)
+                        }
+                    }
                 }
             }
         }
 
-        if (!loggedIn) {
+        if (!session.isLoggedIn) {
             div {
                 className = ClassName("auth-page")
-                div {
-                    className = ClassName("auth-card")
-                    h1 {
-                        className = ClassName("auth-title")
-                        +"Login Required"
-                    }
-                    p { +"You need to log in to create or edit articles." }
-                    a {
-                        href = "#/login"
-                        className = ClassName("btn btn-primary auth-submit")
-                        +"Go to Login"
-                    }
+                a {
+                    href = "#/login"
+                    +"Log in to edit articles"
                 }
             }
         } else if (loading) {
-            div {
-                className = ClassName("loading-container")
-                div { className = ClassName("loading-spinner") }
-            }
-        } else if (error != null) {
-            div {
-                className = ClassName("error-message")
-                h1 { +"Error" }
-                p { +(error ?: "") }
-                a {
-                    href = "#/"
-                    className = ClassName("btn")
-                    onClick = { event ->
-                        event.preventDefault()
-                        Router.navigate("/")
-                    }
-                    +"Back to Articles"
-                }
-            }
+            div { className = ClassName("loading-spinner") }
         } else {
             div {
                 className = ClassName("editor-page")
-
-                // 新建文章（editorJson为null）或者编辑文章（且editorJson已在useEffect中异步加载完）时挂载
-                if (!isEditing || (editorJson != null && jwtToken != null)) {
+                error?.let { message -> p { +message } }
+                val token = session.jwtToken
+                if (token == null && article != null) p { +"Waiting for an authenticated connection…" }
+                if (article != null && rawId == article.id.toString() && article.author.id == session.user?.id && token != null) {
                     TiptapEditorBridge {
-                        this.title = title
-                        this.onTitleChange = { newTitle -> setTitle(newTitle) }
-                        this.content = editorJson
-                        this.onChange = { newJson ->
-                            setEditorJson(newJson) // 实时捕获编辑器变更
-                        }
-                        this.collabUrl = resolveCollabUrl(networkConfig)
-                        this.roomId = rawId
-                        this.token = jwtToken
-
-                        val userInfoObj = js("{}")
-                        userInfoObj.name = currentUser?.displayName ?: currentUser?.username ?: "Anonymous"
-                        userInfoObj.color = getHashColor(currentUser?.id?.toString() ?: "anonymous")
-                        this.userInfo = userInfoObj
+                        key = Key("${session.generation}:$rawId")
+                        this.onSaveReady = onSaveReady
+                        collabUrl = resolveCollabUrl(network)
+                        roomId = "draft:$rawId"
+                        this.token = token
+                        val info = js("{}")
+                        info.name = session.user?.displayName ?: session.user?.username ?: "Anonymous"
+                        info.color = getHashColor(article.author.id.toString())
+                        userInfo = info
                     }
                 }
-
-                // 底部操作栏
                 div {
                     className = ClassName("editor-actions")
-
                     button {
                         className = ClassName("btn")
+                        disabled = busy
                         onClick = { Router.back() }
                         +"Back"
                     }
-
-                    div { className = ClassName("toolbar-spacer") }
-
-                    if (isEditing) {
+                    if (article != null) {
                         button {
                             className = ClassName("btn btn-danger")
+                            disabled = busy
                             onClick = {
-                                if (existingArticle != null) {
-                                    val delScope = MainScope()
-                                    delScope.launch {
-                                        ArticleRepository.delete(existingArticle.id)
+                                scope.current?.launch {
+                                    try {
+                                        ArticleRepository.delete(article.id)
                                         Router.navigate("/")
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        setError("Could not delete the article.")
                                     }
                                 }
                             }
-                            disabled = !canSave || isSaving
                             +"Delete"
                         }
                     }
-
                     button {
                         className = ClassName("btn")
-                        onClick = { handleSave(ArticleStatus.DRAFT) }
-                        disabled = !canSave || isSaving
+                        disabled = save == null || busy
+                        onClick = { submit(false) }
                         +"Save Draft"
                     }
-
                     button {
                         className = ClassName("btn btn-primary")
-                        onClick = { handleSave(ArticleStatus.PUBLISHED) }
-                        disabled = !canSave || isSaving
+                        disabled = save == null || busy
+                        onClick = { submit(true) }
                         +"Publish"
                     }
                 }

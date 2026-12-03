@@ -24,6 +24,7 @@ import { renderToReactElement } from '@tiptap/static-renderer/pm/react';
 export function TiptapEditorBridge({
     title,
     onTitleChange,
+    onSaveReady,
     content,
     onChange,
     collabUrl,
@@ -36,6 +37,7 @@ export function TiptapEditorBridge({
     <SimpleEditor
       title={title}
       onTitleChange={onTitleChange}
+      onSaveReady={onSaveReady}
       initialContent={initialValue}
       onUpdate={({ editor }) => {
         if (onChange) {

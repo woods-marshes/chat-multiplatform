@@ -1,102 +1,37 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SimpleEditor } from '@/components/tiptap-templates/simple/simple-editor';
 import '@/index.css';
 
 function EditorApp() {
-  const [title, setTitle] = useState('');
-
-  // Only used for one-time initial load — NOT updated while typing
-  const [initialContent, setInitialContent] = useState(null);
-
-  const [collabConfig, setCollabConfig] = useState(null);
-
-  const contentRef = useRef({ type: 'doc', content: [] });
-  const titleRef = useRef(title);
-
-  useEffect(() => { titleRef.current = title; }, [title]);
+  const [config, setConfig] = useState(null);
+  const save = useRef(null);
+  const onSaveReady = useCallback(handler => {
+    save.current = handler;
+    window.kmpJsBridge?.callNative('onSaveReady', { ready: handler !== null });
+  }, []);
 
   useEffect(() => {
     window.__editorShell = {
-      initialize: (initialTitle, initialJsonStr, collabOptionsStr) => {
-        setTitle(initialTitle || '');
-
-        if (collabOptionsStr) {
-          try {
-            const parsedConfig = JSON.parse(collabOptionsStr);
-            setCollabConfig(parsedConfig);
-          } catch (e) {
-            console.error("Failed to parse collab options", e);
-          }
-        }
-
-        if (initialJsonStr) {
-          try {
-            const parsed = JSON.parse(initialJsonStr);
-            contentRef.current = parsed;
-            setInitialContent(parsed);
-          } catch (e) {
-            console.error("Failed to parse initial JSON", e);
-            setInitialContent({ type: 'doc', content: [] });
-          }
-        } else {
-          setInitialContent({ type: 'doc', content: [] });
-        }
+      initialize: (_title, _content, options) => setConfig(JSON.parse(options ?? 'null')),
+      save: (requestId, publish) => {
+        const done = revision => window.kmpJsBridge?.callNative('onSaveResult', { requestId, revision });
+        if (save.current) save.current(requestId, publish, done);
+        else done(null);
       },
-      getContent: () => JSON.stringify(contentRef.current),
-      getTitle: () => titleRef.current
     };
-
-    let readyTimer;
-    let disposed = false;
-    const notifyReady = () => {
-      if (disposed) return;
-      if (window.kmpJsBridge) {
-        window.kmpJsBridge.callNative("onEditorReady", {});
-      } else {
-        readyTimer = setTimeout(notifyReady, 50);
-      }
-    };
-    notifyReady();
-
+    const ready = setInterval(() => {
+      if (!window.kmpJsBridge) return;
+      window.kmpJsBridge.callNative('onEditorReady', {});
+      clearInterval(ready);
+    }, 50);
     return () => {
-      disposed = true;
-      clearTimeout(readyTimer);
+      clearInterval(ready);
       delete window.__editorShell;
     };
   }, []);
 
-  const handleTitleChange = (newTitle) => {
-    setTitle(newTitle);
-    if (window.kmpJsBridge) {
-      window.kmpJsBridge.callNative("onTitleChanged", { title: newTitle });
-    }
-  };
-
-  const handleUpdate = ({ editor }) => {
-    const json = editor.getJSON();
-    contentRef.current = json;
-    if (window.kmpJsBridge) {
-      window.kmpJsBridge.callNative("onContentChanged", { json: JSON.stringify(json) });
-    }
-  };
-
-  if (initialContent === null) {
-    return null;
-  }
-
-  return (
-    <SimpleEditor
-      title={title}
-      onTitleChange={handleTitleChange}
-      initialContent={initialContent}
-      onUpdate={handleUpdate}
-      collabUrl={collabConfig?.collabUrl}
-      roomId={collabConfig?.roomId}
-      token={collabConfig?.token}
-      userInfo={collabConfig?.userInfo}
-    />
-  );
+  return config && <SimpleEditor {...config} onSaveReady={onSaveReady} />;
 }
 
 createRoot(document.getElementById('root')).render(<EditorApp />);

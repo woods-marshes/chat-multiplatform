@@ -7,8 +7,7 @@ import com.github.woodsmarshes.web.components.ArticleContentRenderer
 import com.github.woodsmarshes.web.components.Sidebar
 import com.github.woodsmarshes.web.state.useCurrentContext
 import com.github.woodsmarshes.web.storage.ArticleRepository
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
@@ -28,43 +27,33 @@ import kotlin.uuid.Uuid
 val ArticleViewPage =
     FC<Props> {
         val path = Router.currentPath()
-        val idPart = path.removePrefix("/articles/").removeSuffix("/edit")
+        val authorPreview = path.endsWith("/preview")
+        val idPart = path.removePrefix("/articles/").removeSuffix("/preview")
         val articleId = idPart.ifBlank { null }
 
-        val currentUser = useCurrentContext().user
+        val session = useCurrentContext()
 
         var article: Article? by useState(null)
         var loading: Boolean by useState(true)
-        var isOwn: Boolean by useState(false)
+        var loadedFor by useState<Pair<String, Long>?>(null)
+        val requestKey = path to session.generation
+        val visibleArticle = article.takeIf { loadedFor == requestKey && (!authorPreview || it?.author?.id == session.user?.id) }
 
-        // Keyed on the article id: without this, navigating between two articles
-        // kept the first one mounted and never refetched.
-        useEffect(articleId) {
+        useEffect(articleId, authorPreview, session.generation, session.initialized) {
+            if (!session.initialized) return@useEffect
             loading = true
-            // A route change must clear the previous article: an unparsable id would
-            // otherwise keep rendering the previously opened article under the new URL.
             article = null
-            isOwn = false
-            if (articleId != null) {
-                val id =
-                    try {
-                        Uuid.parse(articleId)
-                    } catch (e: Exception) {
-                        null
-                    }
-                if (id != null) {
-                    // Try own-article API first (most useful for drafts + edit access)
-                    val own = ArticleRepository.getMy(id)
-                    if (own != null) {
-                        article = own
-                        isOwn = true
-                    } else {
-                        // Fall back to public API
-                        article = ArticleRepository.getById(id)
-                        isOwn = false
-                    }
+            val id = articleId?.let(Uuid::parseOrNull)
+            val result =
+                when {
+                    id == null -> null
+                    !authorPreview -> ArticleRepository.getById(id)
+                    session.isLoggedIn -> ArticleRepository.getMy(id)
+                    else -> null
                 }
-            }
+            ensureActive()
+            article = result
+            loadedFor = requestKey
             loading = false
         }
 
@@ -73,18 +62,18 @@ val ArticleViewPage =
             className = ClassName("layout-with-sidebar")
 
             Sidebar.invoke {
-                authorId = article?.author?.id
+                authorId = visibleArticle?.author?.id
             }
 
             div {
                 className = ClassName("layout-main article-view")
 
-                if (loading) {
+                if (loading || loadedFor != requestKey) {
                     div {
                         className = ClassName("loading-container")
                         div { className = ClassName("loading-spinner") }
                     }
-                } else if (article == null) {
+                } else if (visibleArticle == null) {
                     div {
                         className = ClassName("error-message")
                         h1 { +"Article Not Found" }
@@ -103,8 +92,9 @@ val ArticleViewPage =
                         }
                     }
                 } else {
-                    val a = article!!
+                    val a = visibleArticle
 
+                    if (authorPreview) p { +"作者预览" }
                     h1 { +a.title }
 
                     div {
@@ -119,7 +109,7 @@ val ArticleViewPage =
                         }
                         span { +(a.author.displayName ?: a.author.username) }
                         span { +formatTimestamp(a.updatedAt) }
-                        if (isOwn || a.stats.allowCollaboration) {
+                        if (session.user?.id == a.author.id) {
                             a {
                                 href = "#/articles/${a.id}/edit"
                                 className = ClassName("article-edit-link")
@@ -127,7 +117,7 @@ val ArticleViewPage =
                                     event.preventDefault()
                                     Router.navigate("/articles/${a.id}/edit")
                                 }
-                                +if (a.stats.allowCollaboration) "Edit" else "Collaborative-edit"
+                                +"Edit"
                             }
                         }
                     }

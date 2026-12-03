@@ -16,10 +16,11 @@ data object ArticleListNavKey : NavKey
 data class ArticleDetailNavKey(
     val id: Uuid,
     val authorId: Uuid,
+    val authorPreview: Boolean = false,
 ) : NavKey
 
 fun EntryProviderScope<NavKey>.articleListEntry(
-    onArticleClick: (id: Uuid, authorId: Uuid) -> Unit,
+    onArticleClick: (id: Uuid, authorId: Uuid, authorPreview: Boolean) -> Unit,
     onCreateClick: () -> Unit,
     selectedArticleId: () -> Uuid? = { null },
     metadata: Map<String, Any> = emptyMap(),
@@ -43,8 +44,8 @@ fun EntryProviderScope<NavKey>.articleDetailEntry(
             articleId = key.id,
             viewModel =
                 koinViewModel(
-                    key = "article_detail_${key.id}",
-                    parameters = { parametersOf(key.id, key.authorId) },
+                    key = "article_detail_${key.id}_${key.authorPreview}",
+                    parameters = { parametersOf(key.id, key.authorId, key.authorPreview) },
                 ),
             onBack = onBack,
             onEditClick = onEditClick,

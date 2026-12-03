@@ -1,8 +1,6 @@
 package com.github.woodsmarshes.web.storage
 
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleListResponse
-import com.github.woodsmarshes.chat.core.contract.dto.article.CreateArticleRequest
-import com.github.woodsmarshes.chat.core.contract.dto.article.UpdateArticleRequest
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
 import com.github.woodsmarshes.web.koinInject
@@ -64,11 +62,6 @@ object ArticleRepository {
             console.log("Failed to fetch my article $id: ${e.message}")
             null
         }
-
-    suspend fun save(
-        id: Uuid,
-        request: UpdateArticleRequest,
-    ): Article = koinInject<ArticleApi>().saveArticle(id, request)
 
     suspend fun createBlank(): Article = koinInject<ArticleApi>().createBlank()
 

@@ -11,8 +11,10 @@ import androidx.compose.ui.Modifier
 actual fun TiptapEditorWebView(
     initialTitle: String,
     initialJsonStr: String,
-    onTitleChanged: (String) -> Unit,
-    onContentChanged: (String) -> Unit,
+    saveRequestId: String?,
+    publishRequested: Boolean,
+    onSaveReady: (Boolean) -> Unit,
+    onSaveResult: (String, String?) -> Unit,
     collabUrl: String?,
     roomId: String?,
     token: String?,

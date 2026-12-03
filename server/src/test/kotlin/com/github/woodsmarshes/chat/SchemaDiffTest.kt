@@ -1,27 +1,36 @@
 package com.github.woodsmarshes.chat
 
+import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.model.UserRole
 import com.github.woodsmarshes.chat.repository.database.schema.ALL_SCHEMA_TABLES
 import com.github.woodsmarshes.chat.repository.database.schema.AdminBootstrap
+import com.github.woodsmarshes.chat.repository.database.schema.ArticlePublications
+import com.github.woodsmarshes.chat.repository.database.schema.ArticleRevisions
 import com.github.woodsmarshes.chat.repository.database.schema.Articles
 import com.github.woodsmarshes.chat.repository.database.schema.AuthSessions
 import com.github.woodsmarshes.chat.repository.database.schema.ChatUploads
 import com.github.woodsmarshes.chat.repository.database.schema.Conversations
 import com.github.woodsmarshes.chat.repository.database.schema.Messages
+import com.github.woodsmarshes.chat.repository.database.schema.PublishedArticle
 import com.github.woodsmarshes.chat.repository.database.schema.Users
 import com.github.woodsmarshes.chat.repository.database.schema.migrateSchema
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.Schema
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.SchemaUtils
 import org.jetbrains.exposed.v1.jdbc.exists
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.jetbrains.exposed.v1.jdbc.vendors.currentDialectMetadata
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -65,8 +74,64 @@ class SchemaDiffTest {
                     System.getenv("TEST_POSTGRES_PASSWORD").orEmpty(),
                 )
             verifyUpgrade(isolated)
+            verifyArticleRevisionBackfill(isolated)
         } finally {
             transaction(db) { SchemaUtils.dropSchema(schema, cascade = true) }
+        }
+    }
+
+    @Test
+    fun articleUpgradeDoesNotPublishAuthorDraftOrInventHistory() {
+        val db = Database.connect("jdbc:h2:mem:revision-${Uuid.random()};DB_CLOSE_DELAY=-1;MODE=MySQL", driver = "org.h2.Driver")
+        verifyArticleRevisionBackfill(db)
+    }
+
+    private fun verifyArticleRevisionBackfill(db: Database) {
+        migrateSchema(db)
+        val body = JsonObject(mapOf("type" to JsonPrimitive("doc")))
+        val draftBody = JsonObject(emptyMap())
+        val previous = PublishedArticle("Published", body, "Excerpt", null)
+        val published = Uuid.random()
+        val unpublished = Uuid.random()
+        transaction(db) {
+            val now = Clock.System.now()
+            val author =
+                Users
+                    .insert {
+                        it[username] = "author"
+                        it[email] = "author@example.test"
+                        it[salt] = ""
+                        it[createdAt] = now
+                        it[role] = UserRole.MEMBER
+                    }[Users.id]
+                    .value
+            for (article in listOf(published, unpublished)) {
+                Articles.insert {
+                    it[id] = article
+                    it[authorId] = author
+                    it[title] = "Draft"
+                    it[content] = draftBody
+                    it[status] = ArticleStatus.DRAFT
+                    it[createdAt] = now
+                    it[publishedSnapshot] = previous.takeIf { article == published }
+                }
+            }
+            SchemaUtils.drop(ArticlePublications, ArticleRevisions)
+            execInBatch(Articles.publishedRevisionId.dropStatement())
+        }
+
+        migrateSchema(db)
+        migrateSchema(db)
+
+        transaction(db) {
+            val articles = Articles.selectAll().associateBy { it[Articles.id].value }
+            val migrated = articles.getValue(published)
+            val revision = ArticleRevisions.selectAll().single()
+            assertEquals(assertNotNull(migrated[Articles.publishedRevisionId]), revision[ArticleRevisions.id].value)
+            assertEquals(previous, revision[ArticleRevisions.snapshot])
+            assertNull(migrated[Articles.publishedAt])
+            assertEquals(draftBody, migrated[Articles.content])
+            assertNull(articles.getValue(unpublished)[Articles.publishedRevisionId])
         }
     }
 

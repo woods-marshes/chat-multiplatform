@@ -3,6 +3,8 @@ package com.github.woodsmarshes.chat.service
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.coroutines.coroutineBinding
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticlePublicationReceipt
+import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.model.error.ArticleError
@@ -14,6 +16,8 @@ import kotlin.uuid.Uuid
 class ArticleService(
     private val articleRepository: ArticleRepository,
 ) {
+    suspend fun createBlank(userId: Uuid): Article = articleRepository.createBlank(userId)
+
     suspend fun createArticle(
         userId: Uuid,
         title: String,
@@ -133,6 +137,12 @@ class ArticleService(
                 excerpt = resolvedExcerpt,
             ) ?: Err(ArticleError.OperationFailed).bind()
         }
+
+    suspend fun publishRevision(
+        userId: Uuid,
+        articleId: Uuid,
+        request: PublishArticleRevisionRequest,
+    ): Result<ArticlePublicationReceipt, ArticleError> = articleRepository.publishRevision(userId, articleId, request)
 
     suspend fun deleteArticle(
         userId: Uuid,

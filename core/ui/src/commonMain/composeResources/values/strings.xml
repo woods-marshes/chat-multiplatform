@@ -187,6 +187,7 @@
     <string name="article_load_failed">加载失败</string>
     <string name="article_new_title">写文章</string>
     <string name="article_edit_title">编辑文章</string>
+    <string name="article_author_preview">作者预览</string>
     <string name="article_save_draft">存草稿</string>
     <string name="article_publish">发布</string>
     <string name="article_not_found">文章未找到</string>

@@ -341,8 +341,8 @@ private fun MainContent(
                 extraMetadata = extraPaneMeta,
             )
             articleListEntry(
-                onArticleClick = { id, authorId ->
-                    openDetailFromList(ArticleDetailNavKey(id, authorId))
+                onArticleClick = { id, authorId, authorPreview ->
+                    openDetailFromList(ArticleDetailNavKey(id, authorId, authorPreview))
                 },
                 onCreateClick = {
                     openDetailFromList(ArticleEditorNavKey())

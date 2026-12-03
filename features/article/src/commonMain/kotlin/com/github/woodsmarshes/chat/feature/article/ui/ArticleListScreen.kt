@@ -54,7 +54,7 @@ private val log = KotlinLogging.logger {}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArticleListScreen(
-    onArticleClick: (id: Uuid, authorId: Uuid) -> Unit,
+    onArticleClick: (id: Uuid, authorId: Uuid, authorPreview: Boolean) -> Unit,
     onCreateClick: () -> Unit,
     modifier: Modifier = Modifier,
     selectedArticleId: Uuid? = null,
@@ -128,7 +128,7 @@ fun ArticleListScreen(
                 ArticleListContent(
                     articlesFlow = flow,
                     selectedArticleId = if (inMultiPane) selectedArticleId else null,
-                    onArticleClick = onArticleClick,
+                    onArticleClick = { id, authorId -> onArticleClick(id, authorId, page == 1) },
                 )
             }
         }

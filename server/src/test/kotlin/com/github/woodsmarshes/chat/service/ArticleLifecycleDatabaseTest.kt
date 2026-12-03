@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.uuid.Uuid
@@ -87,6 +88,8 @@ class ArticleLifecycleDatabaseTest {
             val article = service.createArticle(author, "Public", content, "Public excerpt", ArticleStatus.PUBLISHED).get()!!
             val draft = kotlinx.serialization.json.JsonPrimitive("Draft text")
             assertNotNull(service.saveArticle(author, article.id, "Draft", draft, ArticleStatus.DRAFT, "Draft excerpt").get())
+            val revision = assertNotNull(article.publishedRevisionId)
+            assertEquals(revision, service.getArticle(article.id).get()?.publishedRevisionId)
             assertEquals("Public", service.getArticle(article.id).get()?.title)
             assertEquals(content, service.getArticle(article.id).get()?.content)
             assertEquals(
@@ -99,7 +102,9 @@ class ArticleLifecycleDatabaseTest {
             )
             assertEquals(draft, service.getMyArticle(article.id, author).get()?.content)
             assertNotNull(service.saveArticle(author, article.id, null, null, ArticleStatus.PUBLISHED, null).get())
-            assertEquals(draft, service.getArticle(article.id).get()?.content)
+            val republished = assertNotNull(service.getArticle(article.id).get())
+            assertEquals(draft, republished.content)
+            assertNotEquals(revision, republished.publishedRevisionId)
         }
 
     @Test

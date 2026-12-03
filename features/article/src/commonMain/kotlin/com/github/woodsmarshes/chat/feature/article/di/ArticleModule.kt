@@ -10,12 +10,13 @@ import kotlin.uuid.Uuid
 val articleModule =
     module {
         viewModelOf(::ArticleListViewModel)
-        viewModel { (articleId: Uuid, authorId: Uuid) ->
+        viewModel { (articleId: Uuid, authorId: Uuid, authorPreview: Boolean) ->
             ArticleDetailViewModel(
                 articleRepository = get(),
                 userRepository = get(),
                 articleId = articleId,
                 authorId = authorId,
+                authorPreview = authorPreview,
             )
         }
     }

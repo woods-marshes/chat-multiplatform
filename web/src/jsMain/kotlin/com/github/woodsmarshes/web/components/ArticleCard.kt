@@ -15,18 +15,20 @@ import web.cssom.ClassName
 
 external interface ArticleCardProps : Props {
     var article: ArticleListResponse
+    var authorPreview: Boolean?
 }
 
 val ArticleCard =
     FC<ArticleCardProps> { props ->
         val article = props.article
+        val path = "/articles/${article.id}" + if (props.authorPreview == true) "/preview" else ""
 
         a {
-            href = "#/articles/${article.id}"
+            href = "#$path"
             className = ClassName("article-card")
             onClick = { event ->
                 event.preventDefault()
-                Router.navigate("/articles/${article.id}")
+                Router.navigate(path)
             }
 
             div {

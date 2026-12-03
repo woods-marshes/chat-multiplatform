@@ -11,7 +11,8 @@ import com.github.michaelbull.result.getError
 import com.github.woodsmarshes.chat.core.common.AppDispatchers
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleAuthorDto
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleListResponse
-import com.github.woodsmarshes.chat.core.contract.dto.article.UpdateArticleRequest
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticlePublicationReceipt
+import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.data.paging.ArticleRemoteMediator
 import com.github.woodsmarshes.chat.core.database.dao.ArticleDaoImpl
 import com.github.woodsmarshes.chat.core.database.dao.UserDaoImpl
@@ -86,7 +87,10 @@ class ArticleCacheIsolationTest {
                             now + 1.seconds,
                     )
                 val published = draft.copy(title = "Republished version", status = ArticleStatus.PUBLISHED, updatedAt = now + 2.seconds)
-                coEvery { api.saveArticle(id, any<UpdateArticleRequest>()) } returnsMany listOf(draft, published)
+                val publication = PublishArticleRevisionRequest(Uuid.random(), Uuid.random())
+                coEvery { api.getMyArticle(id) } returnsMany listOf(draft, published)
+                coEvery { api.getArticle(id) } returns published
+                coEvery { api.publish(id, publication) } returns ArticlePublicationReceipt(publication.revisionId, now)
                 coEvery { api.deleteArticle(id) } returns Unit
 
                 gate.start()
@@ -109,12 +113,13 @@ class ArticleCacheIsolationTest {
                     assertEquals(listOf("Published version"), titles(false))
                     assertEquals(listOf("Older author version"), titles(true))
 
-                    assertNull(repo.saveArticle(id, draft.title, draft.content, ArticleStatus.DRAFT, null).getError())
+                    assertNull(repo.refreshAuthorArticle(id).getError())
                     refresh(false)
                     assertEquals(listOf("Published version"), titles(false))
                     assertEquals(listOf("New draft"), titles(true))
 
-                    assertNull(repo.saveArticle(id, published.title, published.content, ArticleStatus.PUBLISHED, null).getError())
+                    assertNull(repo.publish(id, publication).getError())
+                    assertNull(repo.refreshAuthorArticle(id).getError())
                     refresh(true)
                     refresh(false)
                     assertEquals(listOf("Republished version"), titles(false))

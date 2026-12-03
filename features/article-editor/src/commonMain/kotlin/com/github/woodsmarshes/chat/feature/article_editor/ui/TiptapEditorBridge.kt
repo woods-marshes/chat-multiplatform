@@ -12,8 +12,10 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 expect fun TiptapEditorWebView(
     initialTitle: String,
     initialJsonStr: String,
-    onTitleChanged: (String) -> Unit,
-    onContentChanged: (String) -> Unit,
+    saveRequestId: String?,
+    publishRequested: Boolean,
+    onSaveReady: (Boolean) -> Unit,
+    onSaveResult: (String, String?) -> Unit,
     collabUrl: String? = null,
     roomId: String? = null,
     token: String? = null,

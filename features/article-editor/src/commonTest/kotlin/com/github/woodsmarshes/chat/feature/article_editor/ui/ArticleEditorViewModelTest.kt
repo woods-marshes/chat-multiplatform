@@ -4,11 +4,13 @@ import androidx.paging.PagingData
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.data.repository.ArticleRepository
 import com.github.woodsmarshes.chat.core.data.repository.AuthRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
+import com.github.woodsmarshes.chat.core.model.AuthSessionSnapshot
 import com.github.woodsmarshes.chat.core.model.SimpleUser
 import com.github.woodsmarshes.chat.core.model.User
 import com.github.woodsmarshes.chat.core.model.UserPreference
@@ -54,13 +56,7 @@ class ArticleEditorViewModelTest {
     private val storedDocument: JsonElement =
         Json.parseToJsonElement("""{"type":"doc","content":[]}""")
 
-    private data class SavedArticle(
-        val id: Uuid,
-        val content: JsonElement?,
-        val status: ArticleStatus,
-    )
-
-    private val saved = mutableListOf<SavedArticle>()
+    private val published = mutableListOf<Uuid>()
 
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
@@ -80,7 +76,7 @@ class ArticleEditorViewModelTest {
 
             assertEquals(
                 emptyList(),
-                saved,
+                published,
                 "saving after a failed load would overwrite the stored article with the placeholder",
             )
         }
@@ -98,39 +94,24 @@ class ArticleEditorViewModelTest {
             viewModel.saveArticle(ArticleStatus.PUBLISHED)
             advanceUntilIdle()
 
-            assertEquals(emptyList(), saved, "nothing may be persisted before the document arrives")
+            assertEquals(emptyList(), published, "nothing may be persisted before the document arrives")
         }
 
     @Test
-    fun saveRunsOnceTheDocumentLoaded() =
+    fun publishingWaitsForTheMatchingPersistenceReceipt() =
         runTest {
             Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
             val viewModel = editorViewModel(loadResult = Ok(storedArticle()))
-            advanceUntilIdle()
-
-            assertTrue(viewModel.uiState.value.isLoaded)
-
+            viewModel.onSaveReady(true)
             viewModel.saveArticle(ArticleStatus.PUBLISHED)
+            val requestId = assertNotNull(viewModel.uiState.value.saveRequestId)
+            val revision = Uuid.random()
+            viewModel.onSaveResult(Uuid.random().toString(), revision.toString())
+            assertTrue(published.isEmpty())
+            viewModel.onSaveResult(requestId, revision.toString())
             advanceUntilIdle()
-
-            val written = saved.single()
-            assertEquals(articleId, written.id, "the loaded article is updated, not replaced")
-            assertEquals(storedDocument, written.content, "the loaded body is saved, not the placeholder")
-            assertEquals(ArticleStatus.PUBLISHED, written.status)
-        }
-
-    @Test
-    fun saveIsRefusedWhenTheBodyIsNotADocumentObject() =
-        runTest {
-            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
-            val viewModel = editorViewModel(loadResult = Ok(storedArticle()))
-            advanceUntilIdle()
-
-            viewModel.updateContent("""["not","a","document"]""")
-            viewModel.saveArticle(ArticleStatus.DRAFT)
-            advanceUntilIdle()
-
-            assertEquals(emptyList(), saved, "a non-object body must never reach the repository")
+            assertEquals(listOf(revision), published)
+            assertTrue(viewModel.uiState.value.isSaved)
         }
 
     /** [loadResult] null models a load that emits nothing at all. */
@@ -193,16 +174,15 @@ class ArticleEditorViewModelTest {
             authorId: Uuid?,
         ): Flow<PagingData<ArticleListUiModel>> = emptyFlow()
 
-        override suspend fun saveArticle(
+        override suspend fun publish(
             id: Uuid,
-            title: String?,
-            content: JsonElement?,
-            status: ArticleStatus,
-            excerpt: String?,
+            request: PublishArticleRevisionRequest,
         ): Result<Unit, ArticleError> {
-            saved += SavedArticle(id = id, content = content, status = status)
+            published += request.revisionId
             return Ok(Unit)
         }
+
+        override suspend fun refreshAuthorArticle(id: Uuid): Result<Unit, ArticleError> = Ok(Unit)
 
         override suspend fun createBlankArticle(): Result<Article, ArticleError> = Ok(storedArticle())
 
@@ -239,6 +219,8 @@ class ArticleEditorViewModelTest {
     }
 
     private class FakeAuthRepository : AuthRepository {
+        override fun observeAuthSession() = flowOf(AuthSessionSnapshot(serverBaseUrl = "http://127.0.0.1:9051", jwtToken = "test-token"))
+
         override val jwtToken: Flow<String?> = flowOf("test-token")
 
         override fun observeIsLoggedIn(): Flow<Boolean> = flowOf(true)
