@@ -5,7 +5,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -15,7 +17,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -42,6 +46,7 @@ fun ArticleEditorScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
+    val currentOnBack by rememberUpdatedState(onBack)
 
     val canSave = uiState.canSave && !uiState.isSaving
 
@@ -86,7 +91,14 @@ fun ArticleEditorScreen(
                 onRetry = viewModel::reload,
             )
         } else {
-            Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                        .imePadding(),
+            ) {
                 if (uiState.error != null) {
                     Text(
                         text = uiState.error.orEmpty(),
@@ -95,26 +107,31 @@ fun ArticleEditorScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
-                TiptapEditorWebView(
-                    initialTitle = "",
-                    initialJsonStr = "{}",
-                    saveRequestId = uiState.saveRequestId,
-                    publishRequested = uiState.publishRequested,
-                    onSaveReady = viewModel::onSaveReady,
-                    onSaveResult = viewModel::onSaveResult,
-                    collabUrl = uiState.collabUrl,
-                    roomId = uiState.roomId,
-                    token = uiState.token,
-                    userInfoName = uiState.userInfoName,
-                    userInfoColor = uiState.userInfoColor,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                key(uiState.sessionGeneration, uiState.serverInstance, uiState.accountId, uiState.roomId) {
+                    TiptapEditorWebView(
+                        initialTitle = "",
+                        initialJsonStr = "{}",
+                        saveRequestId = uiState.saveRequestId,
+                        publishRequested = uiState.publishRequested,
+                        onSaveReady = viewModel::onSaveReady,
+                        onSaveResult = viewModel::onSaveResult,
+                        collabUrl = uiState.collabUrl,
+                        roomId = uiState.roomId,
+                        token = uiState.token,
+                        userInfoName = uiState.userInfoName,
+                        userInfoColor = uiState.userInfoColor,
+                        modifier = Modifier.fillMaxSize(),
+                        recoveryActor = uiState.accountId,
+                        recoveryInstance = uiState.serverInstance,
+                        offlineEntry = !uiState.isLoaded,
+                    )
+                }
             }
         }
     }
 
     LaunchedEffect(uiState.isSaved) {
-        if (uiState.isSaved) onBack()
+        if (uiState.isSaved) currentOnBack()
     }
 
     // Saving overlay — blocks interaction and shows spinner

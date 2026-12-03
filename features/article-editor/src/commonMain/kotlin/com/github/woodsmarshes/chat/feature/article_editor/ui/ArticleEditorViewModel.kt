@@ -10,11 +10,15 @@ import com.github.woodsmarshes.chat.core.data.repository.AuthRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
+import com.github.woodsmarshes.chat.core.model.AuthSessionSnapshot
+import com.github.woodsmarshes.chat.core.model.error.ArticleError
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.chat.core.network.ktor.parseServerAddress
 import com.github.woodsmarshes.chat.core.ui.resources.getLocaleStrings
 import com.github.woodsmarshes.chat.feature.articleeditor.model.EditorUiState
 import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
 class ArticleEditorViewModel(
@@ -30,6 +35,8 @@ class ArticleEditorViewModel(
     private val authRepository: AuthRepository,
     private val articleId: Uuid? = null,
     private val invitedRoom: String? = null,
+    private val recoveryIndex: Pair<suspend (AuthSessionSnapshot, Uuid) -> Uuid?, suspend (AuthSessionSnapshot, Uuid, Uuid) -> Unit> =
+        Pair({ _, _ -> null }, { _, _, _ -> }),
 ) : ViewModel() {
     private val log = KotlinLogging.logger {}
 
@@ -41,9 +48,39 @@ class ArticleEditorViewModel(
 
     private var activeArticleId: Uuid? = articleId
     private var publishedRevisionId: Uuid? = null
+    private var loadJob: Job? = null
+    private var publicationJob: Job? = null
     private var pendingPublication: PublishArticleRevisionRequest? = null
 
     init {
+        authRepository.observeAuthSession()?.let { updates ->
+            viewModelScope.launch {
+                updates.collect { session ->
+                    val previous = _uiState.value
+                    val changed = !session.isLoggedIn || previous.sessionGeneration != session.generation
+                    if (previous.sessionGeneration != null && changed) {
+                        loadJob?.cancel()
+                        publicationJob?.cancel()
+                        pendingPublication = null
+                    }
+                    _uiState.update { state ->
+                        when {
+                            state.sessionGeneration == null -> {
+                                state
+                            }
+
+                            !session.isLoggedIn || state.sessionGeneration != session.generation -> {
+                                EditorUiState(isLoading = false, error = strings.articleLoadFailed)
+                            }
+
+                            else -> {
+                                state.copy(token = session.jwtToken)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (invitedRoom != null) {
             openReview(invitedRoom)
         } else if (articleId != null) {
@@ -66,26 +103,43 @@ class ArticleEditorViewModel(
 
     private fun openReview(room: String) {
         viewModelScope.launch {
-            val (url, token) = collaborationCredentials()
+            val session = authRepository.observeAuthSession()?.first()
+            val (url, token) = collaborationCredentials(session)
             if (url == null || token == null) {
                 loadFailed()
                 return@launch
             }
             _uiState.update {
-                it.copy(isLoading = false, isLoaded = true, isNew = false, collabUrl = url, roomId = room, token = token)
+                it.copy(
+                    isLoading = false,
+                    isLoaded = true,
+                    isNew = false,
+                    collabUrl = url,
+                    roomId = room,
+                    token = token,
+                    accountId = session?.user?.id?.toString(),
+                    serverInstance = session?.serverBaseUrl,
+                    sessionGeneration = session?.generation,
+                )
             }
         }
     }
 
     private fun loadArticle(id: Uuid) {
-        viewModelScope.launch {
-            articleRepository.getArticle(getMyArticle = true, articleId = id).collect { result ->
-                result
-                    .onOk { article ->
-                        if (article != null) openEditor(article) else loadFailed()
-                    }.onErr { loadFailed() }
+        loadJob?.cancel()
+        loadJob =
+            viewModelScope.launch {
+                val started = TimeSource.Monotonic.markNow()
+                articleRepository.getArticle(getMyArticle = true, articleId = id).collect { result ->
+                    log.debug { "article-editor rest_ms=${started.elapsedNow().inWholeMilliseconds}" }
+                    result
+                        .onOk { article ->
+                            if (article != null) openEditor(article) else loadFailed()
+                        }.onErr { error ->
+                            if (error is ArticleError.Unknown) openRecovery(id) else loadFailed()
+                        }
+                }
             }
-        }
     }
 
     private fun createBlankArticle() {
@@ -97,11 +151,23 @@ class ArticleEditorViewModel(
     private suspend fun openEditor(article: Article) {
         activeArticleId = article.id
         publishedRevisionId = article.publishedRevisionId
-        val user = userRepository.getMeFlow().first()
-        val (url, token) = collaborationCredentials()
+        val session = authRepository.observeAuthSession()?.first()
+        val user = session?.user ?: userRepository.getMeFlow().first()
+        val (url, token) = collaborationCredentials(session)
         if (article.author.id != user?.id || url == null || token == null) {
             loadFailed()
             return
+        }
+        if (session != null && session.user?.id == user.id) {
+            try {
+                recoveryIndex.second(session, article.id, article.draftRoomId ?: article.id)
+            } catch (
+                error: CancellationException,
+            ) {
+                throw error
+            } catch (_: Exception) {
+                // Optional offline index.
+            }
         }
         _uiState.update {
             it.copy(
@@ -110,8 +176,45 @@ class ArticleEditorViewModel(
                 collabUrl = url,
                 roomId = "draft:${article.draftRoomId ?: article.id}",
                 token = token,
+                accountId = user.id.toString(),
+                serverInstance = session?.serverBaseUrl,
+                sessionGeneration = session?.generation,
                 userInfoName = user.displayName ?: user.username,
                 userInfoColor = getHashColor(user.id.toString()),
+            )
+        }
+    }
+
+    private suspend fun openRecovery(id: Uuid) {
+        val session = authRepository.observeAuthSession()?.first()
+        val (url, token) = collaborationCredentials(session)
+        if (session == null || url == null || token == null) {
+            loadFailed()
+            return
+        }
+        val room =
+            try {
+                recoveryIndex.first(session, id)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+        if (room == null) {
+            loadFailed()
+            return
+        }
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isLoaded = false,
+                collabUrl = url,
+                roomId = "draft:$room",
+                token = token,
+                accountId = session.user?.id?.toString(),
+                serverInstance = session.serverBaseUrl,
+                sessionGeneration = session.generation,
+                error = "Offline recovery. Reopen online to publish.",
             )
         }
     }
@@ -172,27 +275,28 @@ class ArticleEditorViewModel(
 
     private fun finishPublication(request: PublishArticleRevisionRequest) {
         val id = checkNotNull(activeArticleId)
-        viewModelScope.launch {
-            articleRepository
-                .publish(id, request)
-                .onOk {
-                    pendingPublication = null
-                    publishedRevisionId = request.revisionId
-                    articleRepository.refreshAuthorArticle(id)
-                    _uiState.update { it.copy(isSaving = false, isSaved = true, isNew = false) }
-                }.onErr {
-                    log.warn { "[editor] publish article $id failed: $it" }
-                    saveFailed()
-                }
-        }
+        publicationJob =
+            viewModelScope.launch {
+                articleRepository
+                    .publish(id, request)
+                    .onOk {
+                        pendingPublication = null
+                        publishedRevisionId = request.revisionId
+                        articleRepository.refreshAuthorArticle(id)
+                        _uiState.update { it.copy(isSaving = false, isSaved = true, isNew = false) }
+                    }.onErr {
+                        log.warn { "[editor] publish article $id failed: $it" }
+                        saveFailed()
+                    }
+            }
     }
 
     private fun saveFailed() {
         _uiState.update { it.copy(isSaving = false, error = strings.articleSaveFailed) }
     }
 
-    private suspend fun collaborationCredentials(): Pair<String?, String?> {
-        val session = authRepository.observeAuthSession()?.first() ?: return null to null
+    private fun collaborationCredentials(session: AuthSessionSnapshot?): Pair<String?, String?> {
+        if (session == null) return null to null
         val endpoint = session.serverBaseUrl?.let { parseServerAddress(it).getOrNull() } ?: return null to null
         val token = session.jwtToken ?: return null to null
         return resolveCollabUrl(endpoint) to token

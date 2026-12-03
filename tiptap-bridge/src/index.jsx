@@ -28,7 +28,9 @@ export function TiptapEditorBridge({
     onTitleChange,
     onSaveReady,
     content,
-    onChange,
+    recoveryActor,
+    offlineEntry,
+    recoveryInstance,
     collabUrl,
     roomId,
     token,
@@ -41,11 +43,9 @@ export function TiptapEditorBridge({
       onTitleChange={onTitleChange}
       onSaveReady={onSaveReady}
       initialContent={initialValue}
-      onUpdate={({ editor }) => {
-        if (onChange) {
-          onChange(editor.getJSON()); // 状态实时回传给 Kotlin/JS
-        }
-      }}
+      recoveryActor={recoveryActor}
+      offlineEntry={offlineEntry}
+      recoveryInstance={recoveryInstance}
       collabUrl={collabUrl}
       roomId={roomId}
       token={token}

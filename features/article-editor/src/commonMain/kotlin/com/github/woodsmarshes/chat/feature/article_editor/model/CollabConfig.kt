@@ -17,6 +17,11 @@ data class CollabConfig(
     val roomId: String,
     val token: String? = null,
     val userInfo: CollabUserInfo? = null,
+    val recoveryActor: String? = null,
+    val recoveryInstance: String? = null,
+    val useHostStorage: Boolean = false,
+    val nativeToolbar: Boolean = false,
+    val offlineEntry: Boolean = false,
 )
 
 @Serializable

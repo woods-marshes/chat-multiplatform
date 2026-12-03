@@ -54,6 +54,9 @@ actual fun TiptapEditorWebView(
     userInfoName: String?,
     userInfoColor: String?,
     modifier: Modifier,
+    recoveryActor: String?,
+    recoveryInstance: String?,
+    offlineEntry: Boolean,
 ) {
     var attempt by remember { mutableStateOf(0) }
     var htmlContent by remember(attempt) { mutableStateOf<String?>(null) }
@@ -157,11 +160,28 @@ actual fun TiptapEditorWebView(
                     }
                 }
 
+            val phaseHandler =
+                object : IJsMessageHandler {
+                    override fun methodName() = "onEditorPhase"
+
+                    override fun handle(
+                        message: JsMessage,
+                        navigator: WebViewNavigator?,
+                        callback: (String) -> Unit,
+                    ) {
+                        editorPhase(message.params)?.let { (phase, elapsed) ->
+                            log.debug { "article-editor phase=$phase elapsed_ms=$elapsed" }
+                        }
+                        callback("ok")
+                    }
+                }
+            jsBridge.register(phaseHandler)
             jsBridge.register(saveReadyHandler)
             jsBridge.register(saveResultHandler)
             jsBridge.register(readyHandler)
 
             onDispose {
+                jsBridge.unregister(phaseHandler)
                 jsBridge.unregister(saveReadyHandler)
                 jsBridge.unregister(saveResultHandler)
                 jsBridge.unregister(readyHandler)
@@ -182,8 +202,18 @@ actual fun TiptapEditorWebView(
                         token = token,
                         userInfoName = userInfoName,
                         userInfoColor = userInfoColor,
+                        recoveryActor = recoveryActor,
+                        recoveryInstance = recoveryInstance,
+                        offlineEntry = offlineEntry,
                     )
                 navigator.evaluateJavaScript(jsCall)
+            }
+        }
+
+        LaunchedEffect(token, isJsReady) {
+            if (isJsReady && token != null) {
+                val value = json.encodeToString(String.serializer(), token)
+                navigator.evaluateJavaScript("window.__editorShell.updateToken($value);")
             }
         }
 

@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,11 +34,13 @@ import dev.nucleusframework.webview.web.rememberWebViewState
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.nio.file.Path
 import java.util.UUID
 
 private val json = Json { ignoreUnknownKeys = true }
@@ -58,7 +61,11 @@ actual fun TiptapEditorWebView(
     userInfoName: String?,
     userInfoColor: String?,
     modifier: Modifier,
+    recoveryActor: String?,
+    recoveryInstance: String?,
+    offlineEntry: Boolean,
 ) {
+    val recoveryDirectory = Path.of(System.getProperty("user.home"), ".chat-multiplatform", "article-recovery")
     var attempt by remember { mutableStateOf(0) }
     var resources by remember(attempt) { mutableStateOf<DesktopWebViewResources?>(null) }
     var preparationFailed by remember(attempt) { mutableStateOf(false) }
@@ -101,6 +108,7 @@ actual fun TiptapEditorWebView(
     }
 
     key(attempt) {
+        val recoveryScope = rememberCoroutineScope()
         val currentOnSaveReady by rememberUpdatedState(onSaveReady)
         val currentOnSaveResult by rememberUpdatedState(onSaveResult)
 
@@ -171,11 +179,52 @@ actual fun TiptapEditorWebView(
                     }
                 }
 
+            val recoveryHandler =
+                object : IJsMessageHandler {
+                    override fun methodName() = "onEditorRecovery"
+
+                    override fun handle(
+                        message: JsMessage,
+                        navigator: WebViewNavigator?,
+                        callback: (String) -> Unit,
+                    ) {
+                        val parsed = parseEditorRecovery(message.params, recoveryInstance, recoveryActor, roomId)
+                        if (parsed == null) {
+                            callback("invalid")
+                            return
+                        }
+                        val (key, request) = parsed
+                        recoveryScope.launch {
+                            val script = handleEditorRecovery(recoveryDirectory, key, request)
+                            navigator?.evaluateJavaScript(script)
+                        }
+                        callback("ok")
+                    }
+                }
+            jsBridge.register(recoveryHandler)
+            val phaseHandler =
+                object : IJsMessageHandler {
+                    override fun methodName() = "onEditorPhase"
+
+                    override fun handle(
+                        message: JsMessage,
+                        navigator: WebViewNavigator?,
+                        callback: (String) -> Unit,
+                    ) {
+                        editorPhase(message.params)?.let { (phase, elapsed) ->
+                            log.debug { "article-editor phase=$phase elapsed_ms=$elapsed" }
+                        }
+                        callback("ok")
+                    }
+                }
+            jsBridge.register(phaseHandler)
             jsBridge.register(saveReadyHandler)
             jsBridge.register(saveResultHandler)
             jsBridge.register(readyHandler)
 
             onDispose {
+                jsBridge.unregister(recoveryHandler)
+                jsBridge.unregister(phaseHandler)
                 jsBridge.unregister(saveReadyHandler)
                 jsBridge.unregister(saveResultHandler)
                 jsBridge.unregister(readyHandler)
@@ -196,8 +245,19 @@ actual fun TiptapEditorWebView(
                         token = token,
                         userInfoName = userInfoName,
                         userInfoColor = userInfoColor,
+                        recoveryActor = recoveryActor,
+                        recoveryInstance = recoveryInstance,
+                        offlineEntry = offlineEntry,
+                        useHostStorage = true,
                     )
                 navigator.evaluateJavaScript(jsCall)
+            }
+        }
+
+        LaunchedEffect(token, isJsReady) {
+            if (isJsReady && token != null) {
+                val value = json.encodeToString(String.serializer(), token)
+                navigator.evaluateJavaScript("window.__editorShell.updateToken($value);")
             }
         }
 

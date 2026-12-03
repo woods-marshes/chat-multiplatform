@@ -21,6 +21,7 @@ import com.github.woodsmarshes.chat.core.model.presentation.ArticleListUiModel
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
 import com.github.woodsmarshes.chat.core.network.ktor.bindApi
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -57,9 +58,10 @@ class OfflineFirstArticleRepositoryImpl(
                     emit(Ok(article))
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
-                    log.error(e) { "Failed to fetch article $articleId: ${e.message}" }
-                    emit(Err(ArticleError.NotFound))
+                } catch (e: ResponseException) {
+                    emit(Err(if (e.response.status.value == 403) ArticleError.PermissionDenied else ArticleError.NotFound))
+                } catch (_: Exception) {
+                    emit(Err(ArticleError.Unknown("Article request unavailable")))
                 }
             }
         }

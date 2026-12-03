@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import com.github.woodsmarshes.chat.core.common.di.PlatformContext
+import com.github.woodsmarshes.chat.core.datastore.ArticleRecoveryIndex
 import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
 import com.github.woodsmarshes.chat.core.datastore.ServerConfigDataSource
 import com.github.woodsmarshes.chat.core.datastore.ServerConfigStore
@@ -27,6 +28,7 @@ val dataStoreModule =
             createDataStore(get<PlatformContext>())
         }
         singleOf(::UserSettingDataSource)
+        singleOf(::ArticleRecoveryIndex)
         singleOf(::AuthTokenDataSource)
         singleOf(::ServerConfigDataSource)
         single<ServerConfigStore> { get<ServerConfigDataSource>() }

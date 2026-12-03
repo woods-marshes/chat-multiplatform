@@ -24,6 +24,7 @@ import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -38,6 +39,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -112,6 +114,32 @@ class ArticleEditorViewModelTest {
             advanceUntilIdle()
             assertEquals(listOf(revision), published)
             assertTrue(viewModel.uiState.value.isSaved)
+        }
+
+    @Test
+    fun rotatingTokenKeepsRoomButSwitchingAccountDropsPendingSave() =
+        runTest {
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val snapshot = AuthSessionSnapshot(1, me(), "http://127.0.0.1:9051", "old-token")
+            val sessions = MutableStateFlow(snapshot)
+            val vm =
+                ArticleEditorViewModel(
+                    FakeArticleRepository(Ok(storedArticle())),
+                    FakeUserRepository(me()),
+                    FakeAuthRepository(sessions),
+                    articleId,
+                )
+            val room = assertNotNull(vm.uiState.value.roomId)
+            sessions.value = snapshot.copy(jwtToken = "new-token")
+            assertEquals(room, vm.uiState.value.roomId)
+            assertEquals("new-token", vm.uiState.value.token)
+            vm.onSaveReady(true)
+            vm.saveArticle(ArticleStatus.PUBLISHED)
+            val id = assertNotNull(vm.uiState.value.saveRequestId)
+            sessions.value = snapshot.copy(generation = 2, user = me().copy(id = Uuid.random()))
+            assertNull(vm.uiState.value.roomId)
+            vm.onSaveResult(id, Uuid.random().toString())
+            assertTrue(published.isEmpty())
         }
 
     /** [loadResult] null models a load that emits nothing at all. */
@@ -218,8 +246,11 @@ class ArticleEditorViewModelTest {
         override suspend fun searchUsers(keyword: String): Result<List<User>, UserError> = error("not used")
     }
 
-    private class FakeAuthRepository : AuthRepository {
-        override fun observeAuthSession() = flowOf(AuthSessionSnapshot(serverBaseUrl = "http://127.0.0.1:9051", jwtToken = "test-token"))
+    private class FakeAuthRepository(
+        private val sessions: Flow<AuthSessionSnapshot> =
+            flowOf(AuthSessionSnapshot(serverBaseUrl = "http://127.0.0.1:9051", jwtToken = "test-token")),
+    ) : AuthRepository {
+        override fun observeAuthSession() = sessions
 
         override val jwtToken: Flow<String?> = flowOf("test-token")
 

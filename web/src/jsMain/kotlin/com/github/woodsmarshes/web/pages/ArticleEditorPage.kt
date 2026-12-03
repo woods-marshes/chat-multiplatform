@@ -1,7 +1,9 @@
 package com.github.woodsmarshes.web.pages
 
 import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
+import com.github.woodsmarshes.chat.core.datastore.ArticleRecoveryIndex
 import com.github.woodsmarshes.chat.core.model.Article
+import com.github.woodsmarshes.chat.core.model.AuthSessionSnapshot
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.web.Router
@@ -9,6 +11,7 @@ import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.state.useCurrentContext
 import com.github.woodsmarshes.web.storage.ArticleRepository
 import com.github.woodsmarshes.web.wrapper.tiptap.TiptapEditorBridge
+import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
@@ -37,6 +40,9 @@ val ArticleEditorPage =
         val session = useCurrentContext()
         val api = koinInject<ArticleApi>()
         val network = koinInject<NetworkConfig>()
+        val recoveryIndex = koinInject<ArticleRecoveryIndex>()
+        val actor = AuthSessionSnapshot(user = session.user, serverBaseUrl = network.baseUrl)
+        val (offlineRoom, setOfflineRoom) = useState<String?>(null)
         val scope = useRef<CoroutineScope>()
         val inFlight = useRef<Boolean>()
         val (article, setArticle) = useState<Article?>(null)
@@ -54,6 +60,7 @@ val ArticleEditorPage =
             if (!session.isLoggedIn) return@useEffect
             scope.current = this
             setArticle(null)
+            setOfflineRoom(null)
             setError(null)
             setLoading(true)
             setBusy(false)
@@ -69,17 +76,44 @@ val ArticleEditorPage =
                     val blank = ArticleRepository.createBlank()
                     Router.navigate("/articles/${blank.id}/edit")
                 } else {
-                    val own = Uuid.parseOrNull(rawId)?.let { ArticleRepository.getMy(it) }
+                    val started =
+                        kotlin.time.TimeSource.Monotonic
+                            .markNow()
+                    val id = Uuid.parseOrNull(rawId)
+                    var recovered: String? = null
+                    val own =
+                        try {
+                            id?.let { api.getMyArticle(it) }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: ResponseException) {
+                            null
+                        } catch (_: Throwable) {
+                            recovered = id?.let { recoveryIndex.room(actor, it) }?.let { "draft:$it" }
+                            setOfflineRoom(recovered)
+                            null
+                        }
+                    kotlinx.browser.window.performance
+                        .asDynamic()
+                        .mark("article-editor:rest-ready")
+                    console.log("article-editor rest_ms=${started.elapsedNow().inWholeMilliseconds}")
                     if (own?.author?.id == session.user?.id && own != null) {
+                        try {
+                            recoveryIndex.remember(actor, own.id, own.draftRoomId ?: own.id)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Throwable) {
+                            // Recovery storage is optional when online.
+                        }
                         setArticle(own)
-                    } else {
+                    } else if (recovered == null) {
                         setError("Article not available")
                     }
                     setLoading(false)
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 setLoading(false)
                 setError("Could not open the editor.")
             }
@@ -151,22 +185,29 @@ val ArticleEditorPage =
                 if (token == null && article != null) p { +"Waiting for an authenticated connection…" }
                 if (review != null && token != null) {
                     TiptapEditorBridge {
-                        key = Key("review:$review")
+                        key = Key("${session.generation}:${network.baseUrl}:$invitation:$review")
                         collabUrl = resolveCollabUrl(network)
                         roomId = if (invitation == "proposal") "draft:$review" else "review:$review"
                         this.token = token
+                        recoveryActor = session.user?.id?.toString()
+                        recoveryInstance = network.baseUrl
                     }
                 }
-                if (article != null && rawId == article.id.toString() && article.author.id == session.user?.id && token != null) {
+                val own = article?.takeIf { rawId == it.id.toString() && it.author.id == session.user?.id }
+                if (offlineRoom != null) p { +"Local recovery. Reopen online to publish." }
+                if ((own != null || offlineRoom != null) && token != null) {
                     TiptapEditorBridge {
-                        key = Key("${session.generation}:$rawId")
-                        this.onSaveReady = onSaveReady
+                        key = Key("${session.generation}:${network.baseUrl}:$rawId")
+                        offlineEntry = own == null
+                        if (own != null) this.onSaveReady = onSaveReady
                         collabUrl = resolveCollabUrl(network)
-                        roomId = "draft:${article.draftRoomId ?: article.id}"
+                        roomId = own?.let { "draft:${it.draftRoomId ?: it.id}" } ?: offlineRoom
                         this.token = token
+                        recoveryActor = session.user?.id?.toString()
+                        recoveryInstance = network.baseUrl
                         val info = js("{}")
                         info.name = session.user?.displayName ?: session.user?.username ?: "Anonymous"
-                        info.color = getHashColor(article.author.id.toString())
+                        info.color = getHashColor(session.user?.id.toString())
                         userInfo = info
                     }
                 }

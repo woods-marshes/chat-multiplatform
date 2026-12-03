@@ -58,6 +58,12 @@ async function authenticate(token, documentName) {
   return { userId, writable: !review && (!draftRoom || result.rows[0].writable) };
 }
 
+function editorTiming(phase, started) {
+  if (process.env.ARTICLE_EDITOR_METRICS === '1') {
+    console.info(JSON.stringify({ event: 'article-editor', phase, ms: Math.round(performance.now() - started) }));
+  }
+}
+
 const server = new Server({
   name: 'chat-collab-server',
   port: Number(process.env.PORT ?? 1234),
@@ -66,8 +72,10 @@ const server = new Server({
   maxDebounce: 10000,  // 强制落库：打字不停时，最长 10 秒强制备份一次
 
   async onAuthenticate({ token, documentName, connectionConfig }) {
+    const started = performance.now();
     const access = await authenticate(token, documentName);
     connectionConfig.readOnly = !access.writable;
+    editorTiming("authenticate", started);
     return { ...access, token, timer: null };
   },
 
@@ -146,6 +154,7 @@ const server = new Server({
   },
 
   async onLoadDocument({ documentName }) {
+    const started = performance.now();
     const review = reviewRoomName(documentName);
     if (review) {
       const { rows: [row] } = await dbPool.query('SELECT checkpoint_state FROM article_revisions WHERE id=$1', [review]);
@@ -158,6 +167,7 @@ const server = new Server({
         SELECT r.state FROM article_draft_rooms r JOIN articles a ON a.id = r.article_id
         WHERE r.id = $1 AND r.retired_at IS NULL AND a.deleted_at IS NULL`, [roomId]);
       if (!room) throw new Error('Document unavailable');
+      editorTiming('room-load', started);
       return room.state;
     }
 

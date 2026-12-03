@@ -63,8 +63,6 @@ import { LinkIcon } from "@/components/tiptap-icons/link-icon"
 
 // --- Hooks ---
 import { useIsBreakpoint } from "@/hooks/use-is-breakpoint"
-import { useWindowSize } from "@/hooks/use-window-size"
-import { useCursorVisibility } from "@/hooks/use-cursor-visibility"
 
 // --- Components ---
 import { ThemeToggle } from "@/components/tiptap-templates/simple/theme-toggle"
@@ -80,7 +78,8 @@ import "@/components/tiptap-templates/simple/simple-editor.scss"
 // --- collaboration ---
 import { Collaboration } from '@tiptap/extension-collaboration'
 import { CollaborationCaret } from '@tiptap/extension-collaboration-caret'
-import { HocuspocusProvider } from '@hocuspocus/provider'
+import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
+import { articleRecovery, recoveryKey } from '@/article-recovery.js'
 import * as Y from 'yjs'
 
 
@@ -224,7 +223,13 @@ interface SimpleEditorProps {
   title?: string
   onTitleChange?: (newTitle: string) => void
   initialContent?: any
-  onUpdate?: (args: { editor: any }) => void
+  recoveryActor?: string
+  recoveryInstance?: string
+  recoveryHost?: (key: string, update?: Uint8Array) => Promise<Uint8Array | undefined>
+  shellPhase?: (phase: string) => void
+  nativeToolbar?: boolean
+  offlineEntry?: boolean
+  nativeCommands?: (run: ((action: string) => void) | null) => void
   collabUrl?: string
   roomId?: string
   token?: string
@@ -239,23 +244,27 @@ function RoomEditor({
   title, 
   onTitleChange, 
   initialContent, 
-  onUpdate, 
+  recoveryActor, recoveryInstance, recoveryHost, shellPhase, nativeCommands, nativeToolbar, offlineEntry,
   collabUrl, 
   roomId, 
   token, 
   userInfo
  }: SimpleEditorProps & { changeRoom: (id: string, main?: boolean) => void; hostRoom: boolean; isolatedEntry: boolean }) {
   const isMobile = useIsBreakpoint()
-  const { height } = useWindowSize()
   const [mobileView, setMobileView] = useState<"main" | "highlighter" | "link">(
     "main"
   )
-  const toolbarRef = useRef<HTMLDivElement>(null)
+  const latestToken = useRef(token)
+  latestToken.current = token
 
+  const titleInput = useRef<HTMLInputElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const uploadInput = useRef<HTMLInputElement>(null)
   const isCollabActive = !!(collabUrl && roomId)
 
   const [ydoc] = useState(() => new Y.Doc())
   const metadata = useMemo(() => ydoc.getMap<string>('article-metadata'), [ydoc])
+  const [composingTitle, setComposingTitle] = useState<string | null>(null)
   const [draftTitle, setDraftTitle] = useState('')
   useEffect(() => {
     const update = () => setDraftTitle(metadata.get('title') ?? '')
@@ -264,44 +273,98 @@ function RoomEditor({
     return () => metadata.unobserve(update)
   }, [metadata])
 
-  // The collaborative document is rebuilt from the Y.Doc, which stays empty until the
-  // server answers. Without this flag the editor would be editable while empty and the
-  // first keystroke would push that empty document into the host app, wiping the article.
   const [collabSynced, setCollabSynced] = useState(!isCollabActive)
+  const [knownState, setKnownState] = useState(false)
+  const [hasRecovery, setHasRecovery] = useState(false)
+  const [everWritable, setEverWritable] = useState(false)
   const [readOnly, setReadOnly] = useState(!!roomId?.startsWith('review:'))
+  const [revoked, setRevoked] = useState(false)
   const [versionSaver, setVersionSaver] = useState<SaveDraft | null>(null)
-  const [collabError, setCollabError] = useState<string | null>(null)
+  const [localState, setLocalState] = useState('')
+  const [saveState, setSaveState] = useState('')
+  const lastEdit = useRef(0)
+  const [provider, setProvider] = useState<HocuspocusProvider | null>(null)
+  const writable = !revoked && !readOnly && (!isCollabActive || (knownState && (collabSynced || everWritable || (offlineEntry && hasRecovery))))
+  const phase = useRef(shellPhase)
+  phase.current = shellPhase
+  const metrics = useRef({ bytes: 0, frames: 0, sentFrames: 0, connections: 0 })
+  function measure(name: string) {
+    performance.mark(`article-editor:${name}`, { detail: { ...metrics.current } })
+    phase.current?.(name)
+  }
 
-  // 在首次渲染时同步构建 Provider，确保 extensions 装载时拿到非空的对象
-  const provider = useMemo(() => {
-    if (!isCollabActive) return null
-    return new HocuspocusProvider({
-      url: collabUrl,
-      name: roomId,
-      document: ydoc,
-      token: token || '',
-      onAuthenticated: ({ scope }) => setReadOnly(scope === 'readonly'),
-      onSynced: ({ state }) => { setCollabSynced(state); if (state) setCollabError(null) },
-      onDisconnect: () => setCollabSynced(false),
-      onClose: () => setCollabSynced(false),
-      onAuthenticationFailed: ({ reason }) => {
-        setCollabError(reason)
-        setCollabSynced(false)
-      },
-    })
-  }, [isCollabActive, collabUrl, roomId, token, ydoc])
-
-  // 销毁组件时释放提供者资源
   useEffect(() => {
-    return () => {
-      provider?.destroy()
+    if (!isCollabActive || !collabUrl || !roomId) return
+    let disposed = false
+    let connection: HocuspocusProvider | null = null
+    let transport: HocuspocusProviderWebsocket | null = null
+    const key = recoveryKey(recoveryInstance, recoveryActor, roomId)
+    const recovery = articleRecovery(key, ydoc, recoveryHost)
+    const denied = () => {
+      if (disposed) return
+      setRevoked(true)
+      setReadOnly(true)
+      setCollabSynced(false)
+      transport?.disconnect()
+      measure('access-revoked')
     }
-  }, [provider])
+    void (async () => {
+      try {
+        const restored = await recovery.restore()
+        if (disposed) return
+        if (restored) {
+          setKnownState(true)
+          setHasRecovery(true)
+          setLocalState('local')
+          measure('local-restored')
+        }
+      } catch {
+        if (disposed) return
+        setLocalState('storage-error')
+      }
+      if (disposed) return
+      transport = new HocuspocusProviderWebsocket({ url: collabUrl, autoConnect: false })
+      connection = new HocuspocusProvider({
+        websocketProvider: transport, name: roomId, document: ydoc, token: () => latestToken.current ?? '',
+        flushDelay: 40,
+        onOpen: () => { metrics.current.connections++; measure('socket-open') },
+        onAuthenticated: ({ scope }) => {
+          setReadOnly(scope === 'readonly')
+          if (scope !== 'readonly') setEverWritable(true)
+          measure('authenticated')
+        },
+        onSynced: ({ state }) => {
+          setCollabSynced(state)
+          if (state) { setKnownState(true); measure('synchronized') }
+        },
+        onDisconnect: () => setCollabSynced(false),
+        onClose: ({ event }) => { setCollabSynced(false); if (event.code === 4403) denied() },
+        onAuthenticationFailed: denied,
+        onOutgoingMessage: () => { metrics.current.sentFrames++ },
+        onMessage: ({ event }) => { metrics.current.frames++; metrics.current.bytes += event.data?.byteLength ?? 0 },
+      })
+      recovery.start((value: string) => { setLocalState(value); if (value === "local") setHasRecovery(true) })
+      setProvider(connection)
+      connection.attach()
+      void transport.connect()
+    })()
+    return () => {
+      disposed = true
+      recovery.close()
+      connection?.destroy()
+      transport?.destroy()
+      measure('closed')
+    }
+  }, [isCollabActive, collabUrl, roomId, ydoc, recoveryActor, recoveryInstance, recoveryHost])
 
+  useEffect(() => {
+    if (provider?.isAuthenticated && token) void provider.sendToken()
+  }, [provider, token])
 
   const editor = useEditor({
     immediatelyRender: false,
-    editable: !readOnly && (!isCollabActive || collabSynced),
+    editable: writable,
+    shouldRerenderOnTransaction: false,
     editorProps: {
       attributes: {
         autocomplete: "off",
@@ -352,20 +415,17 @@ function RoomEditor({
       ] : [])
     ],
     content: !isCollabActive ? (initialContent !== undefined ? initialContent : { type: "doc", content: [] }) : undefined,
-    onUpdate: (args) => {
-      // Never report an unsynced collaborative document: the host app would store the
-      // empty document as the new article body on the next save.
-      if (isCollabActive && !collabSynced) return
-      if (onUpdate) {
-        onUpdate(args)
-      }
-    }
-  })
+    onUpdate: () => {
+      lastEdit.current++
+      setSaveState(current => current === 'saved' ? '' : current)
+    },
+  }, [provider])
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return
-    editor.setEditable(!readOnly && (!isCollabActive || collabSynced))
-  }, [editor, isCollabActive, collabSynced, readOnly])
+    if (editor.isEditable !== writable) editor.setEditable(writable)
+    if (writable) measure("input-ready")
+  }, [editor, writable])
 
   useEffect(() => {
     if (!isCollabActive && editor && initialContent && !editor.isDestroyed) {
@@ -375,11 +435,6 @@ function RoomEditor({
       }
     }
   }, [editor, initialContent, isCollabActive])
-
-  const rect = useCursorVisibility({
-    editor,
-    overlayHeight: toolbarRef.current?.getBoundingClientRect().height ?? 0,
-  })
 
   useEffect(() => {
     if (!isMobile && mobileView !== "main") {
@@ -401,14 +456,16 @@ function RoomEditor({
   }
 
   useEffect(() => {
-    if (!provider || !collabSynced || readOnly) return
+    if (!provider || !editor || !collabSynced || readOnly) return
     const prefix = 'article-checkpoint:'
-    let pending: { id: string; done: (value: string | null) => void; timer: ReturnType<typeof setTimeout> } | null = null
+    let pending: { id: string; done: (value: string | null) => void; timer: ReturnType<typeof setTimeout>; edit: number } | null = null
     const finish = (value: string | null) => {
       const request = pending
       if (!request) return
       clearTimeout(request.timer)
       pending = null
+      setSaveState(value === null ? "failed" : request.edit === lastEdit.current ? "saved" : "")
+      if (value !== null) measure("checkpoint-ack")
       request.done(value)
     }
     const reply = ({ payload }: { payload: string }) => {
@@ -422,10 +479,13 @@ function RoomEditor({
     }
     provider.on('stateless', reply)
     const save: SaveDraft = (id, publish, done) => {
-      if (pending || !provider.synced) { done(null); return }
-      pending = { id, done, timer: setTimeout(() => finish(null), 10000) }
+      if (pending || !provider.synced || editor?.view.composing || titleInput.current?.dataset.composing === "true") { done(null); return }
+      setSaveState("sending")
+      measure("checkpoint-sent")
+      pending = { id, done, edit: lastEdit.current, timer: setTimeout(() => finish(null), 10000) }
       try {
         assignBlockIds()
+        pending.edit = lastEdit.current
         provider.flushPendingUpdates()
         provider.sendStateless(prefix + (publish ? '' : 'draft:') + id)
       } catch {
@@ -442,22 +502,55 @@ function RoomEditor({
     }
   }, [provider, collabSynced, onSaveReady, readOnly, hostRoom, isolatedEntry, editor])
 
+  useEffect(() => {
+    if (!editor) return
+    const element = editor.view.dom
+    const viewport = window.visualViewport
+    const reveal = () => {
+      if (!editor.view.hasFocus() || editor.view.composing) return
+      editor.commands.scrollIntoView()
+    }
+    viewport?.addEventListener('resize', reveal)
+    let frame = 0
+    let samples = 0
+    const sample = (event: InputEvent) => {
+      if (frame || samples >= 100 || event.isComposing) return
+      const started = performance.now()
+      frame = requestAnimationFrame(() => {
+        performance.measure('article-editor:input-to-frame', { start: started, end: performance.now() })
+        samples++
+        frame = 0
+      })
+    }
+    element.addEventListener('beforeinput', sample)
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      viewport?.removeEventListener('resize', reveal)
+      element.removeEventListener('beforeinput', sample)
+    }
+  }, [editor])
+
+  useEffect(() => {
+    if (!editor || !nativeCommands) return
+    nativeCommands(action => {
+      if (action === 'history') { root.current?.querySelector<HTMLButtonElement>('.article-history-entry')?.click(); return }
+      if (action === 'title') { titleInput.current?.focus(); return }
+      if (!editor.isEditable || editor.view.composing) return
+      const chain = editor.chain().focus()
+      if (action === 'bold') chain.toggleBold().run()
+      else if (action === 'italic') chain.toggleItalic().run()
+      else if (action === 'list') chain.toggleBulletList().run()
+      else if (action === 'image') {
+        uploadInput.current?.click()
+      }
+    })
+    return () => nativeCommands(null)
+  }, [editor, nativeCommands])
+
   return (
-    <div className="simple-editor-wrapper">
+    <div ref={root} className="simple-editor-wrapper">
       <EditorContext.Provider value={{ editor }}>
-        <Toolbar
-          ref={toolbarRef}
-          className="tiptap-sticky-toolbar"
-          style={{
-              /*
-            ...(isMobile
-              ? {
-                  bottom: `calc(100% - ${height - rect.y}px)`,
-                }
-              : {}),
-              */
-          }}
-        >
+        {!nativeToolbar && <Toolbar className="tiptap-sticky-toolbar">
           {mobileView === "main" ? (
             <MainToolbarContent
               onHighlighterClick={() => setMobileView("highlighter")}
@@ -470,29 +563,54 @@ function RoomEditor({
               onBack={() => setMobileView("main")}
             />
           )}
-        </Toolbar>
+        </Toolbar>}
 
         {provider && <ArticleHistoryPanel provider={provider} roomId={roomId} changeRoom={changeRoom} editor={editor}
-          title={draftTitle} collabSynced={collabSynced} saveVersion={collabSynced && versionSaver ? (commit: boolean, done: (value: string | null) => void) => versionSaver(newId(), commit, done) : null} />}
+          title={draftTitle} hasRecovery={knownState} collabSynced={collabSynced} saveVersion={collabSynced && versionSaver ? (commit: boolean, done: (value: string | null) => void) => versionSaver(newId(), commit, done) : null} />}
 
         {/* 文章标题 */}
         <div className="simple-editor-content">
           {isCollabActive && !collabSynced ? (
             <div className="simple-editor-collab-status" role="status">
-              {collabError
-                ? `Collaborative editing is unavailable: ${collabError}. The document is read-only until the connection is restored.`
-                : "Connecting to the collaborative document..."}
+              {revoked ? 'Access or draft generation changed. Local recovery is not sent to another room.'
+                : writable ? 'Offline editing. Changes are not confirmed by the server.'
+                : knownState ? 'Showing local recovery read-only until access is verified.'
+                : 'Connecting to the collaborative document. No trusted local copy is available.'}
             </div>
           ) : null}
+          {isCollabActive && <p className="simple-editor-save-status" role="status">
+            {saveState === 'sending' ? 'Saving to server…' : saveState === 'saved' ? 'Saved on server'
+              : saveState === 'failed' ? 'Server save not confirmed'
+              : saveState === 'image-error' ? 'Choose a PNG, JPEG, GIF or WebP up to 512 KB'
+              : localState === 'local' ? 'Saved on this device'
+              : localState === 'storing' ? 'Storing on this device…'
+              : localState === 'storage-error' ? 'Local storage unavailable' : ''}
+          </p>}
           <input
+            ref={titleInput}
             type="text"
             className="simple-editor-title-input"
             placeholder="Article title..."
-            disabled={readOnly || (isCollabActive && !collabSynced)}
+            disabled={!writable}
             maxLength={512}
-            value={isCollabActive ? draftTitle : title || ""}
+            value={composingTitle ?? (isCollabActive ? draftTitle : title || "")}
+            onCompositionStart={event => {
+              event.currentTarget.dataset.composing = 'true'
+              setComposingTitle(event.currentTarget.value)
+            }}
+            onCompositionEnd={event => {
+              delete event.currentTarget.dataset.composing
+              setComposingTitle(null)
+              lastEdit.current++
+              setSaveState(current => current === 'saved' ? '' : current)
+              if (isCollabActive) metadata.set('title', event.currentTarget.value)
+              else onTitleChange?.(event.currentTarget.value)
+            }}
             onChange={(e) => {
+              if (e.currentTarget.dataset.composing === 'true') { setComposingTitle(e.target.value); return }
               if (isCollabActive) {
+                lastEdit.current++
+                setSaveState(current => current === 'saved' ? '' : current)
                 metadata.set('title', e.target.value)
               } else if (onTitleChange) {
                 onTitleChange(e.target.value)
@@ -500,6 +618,21 @@ function RoomEditor({
             }}
           />
 
+          {nativeToolbar && <input ref={uploadInput} type="file" accept="image/*" hidden onChange={event => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (!file || !editor?.isEditable) return
+            if (file.size > 512 * 1024 || !/^image\/(?:png|jpeg|gif|webp)$/.test(file.type)) { setSaveState('image-error'); return }
+            const anchor = editor.state.selection.getBookmark()
+            const before = editor.state.doc
+            const reader = new FileReader()
+            reader.onload = () => {
+              if (editor.isDestroyed || !editor.isEditable || editor.state.doc !== before || typeof reader.result !== 'string') return
+              const { from, to } = anchor.resolve(editor.state.doc)
+              editor.chain().focus().setTextSelection({ from, to }).setImage({ src: reader.result, alt: file.name }).run()
+            }
+            reader.readAsDataURL(file)
+          }} />}
           <EditorContent
             editor={editor}
             role="presentation"

@@ -12,6 +12,10 @@ val articleEditorModule =
                 articleRepository = get(),
                 userRepository = get(),
                 authRepository = get(),
+                recoveryIndex =
+                    get<com.github.woodsmarshes.chat.core.datastore.ArticleRecoveryIndex>().let { index ->
+                        index::room to index::remember
+                    },
                 articleId = articleId,
                 invitedRoom = invitedRoom,
             )

@@ -15,4 +15,7 @@ data class EditorUiState(
     val token: String? = null,
     val userInfoName: String? = null,
     val userInfoColor: String? = null,
+    val accountId: String? = null,
+    val serverInstance: String? = null,
+    val sessionGeneration: Long? = null,
 )

@@ -13,7 +13,9 @@ external interface TiptapEditorBridgeProps : Props {
     var title: String
     var onTitleChange: (String) -> Unit
     var content: dynamic
-    var onChange: (dynamic) -> Unit
+    var recoveryActor: String?
+    var offlineEntry: Boolean
+    var recoveryInstance: String?
     var collabUrl: String?
     var roomId: String?
     var token: String?

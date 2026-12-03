@@ -21,6 +21,9 @@ actual fun TiptapEditorWebView(
     userInfoName: String?,
     userInfoColor: String?,
     modifier: Modifier,
+    recoveryActor: String?,
+    recoveryInstance: String?,
+    offlineEntry: Boolean,
 ) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(com.github.woodsmarshes.chat.core.ui.resources.LocalStrings.current.webEditorHint)

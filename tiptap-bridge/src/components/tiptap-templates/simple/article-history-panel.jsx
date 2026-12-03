@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 const prefix = 'article-history:';
 let requestSequence = 0;
 
-export function ArticleHistoryPanel({ provider, roomId, changeRoom, saveVersion, editor, title, collabSynced }) {
+export function ArticleHistoryPanel({ provider, roomId, changeRoom, saveVersion, editor, title, collabSynced, hasRecovery }) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState(null);
   const [branchId, setBranchId] = useState('');
@@ -113,8 +113,8 @@ export function ArticleHistoryPanel({ provider, roomId, changeRoom, saveVersion,
 
   return <section className="article-history">
     <div className="article-history-actions">
-      <button type="button" onClick={() => { setOpen(!open); if (!open) perform(refresh); }}>History &amp; proposals</button>
-      {roomId?.startsWith('draft:') && !collabSynced && <button type="button" onClick={downloadDraft}>Export local draft</button>}
+      <button type="button" className="article-history-entry" onClick={() => { setOpen(!open); if (!open) perform(refresh); }}>History &amp; proposals</button>
+      {roomId?.startsWith('draft:') && hasRecovery && !collabSynced && <button type="button" onClick={downloadDraft}>Export local draft</button>}
     </div>
     {open && <div className="article-history-panel">
       {error && <p role="alert">{error}</p>}
