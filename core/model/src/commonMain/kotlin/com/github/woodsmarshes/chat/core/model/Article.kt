@@ -36,4 +36,5 @@ data class Article(
     @ProtoNumber(12) val slug: String? = null, // 友好 URL 别名
     @ProtoNumber(13) val stats: ArticleStats = ArticleStats(), // 统计信息（JSONB）
     @ProtoNumber(14) val publishedRevisionId: Uuid? = null,
+    @ProtoNumber(15) val draftRoomId: Uuid? = null,
 )

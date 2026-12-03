@@ -7,12 +7,13 @@ import kotlin.uuid.Uuid
 
 val articleEditorModule =
     module {
-        viewModel { (articleId: Uuid?) ->
+        viewModel { (articleId: Uuid?, invitedRoom: String?) ->
             ArticleEditorViewModel(
                 articleRepository = get(),
                 userRepository = get(),
                 authRepository = get(),
                 articleId = articleId,
+                invitedRoom = invitedRoom,
             )
         }
     }

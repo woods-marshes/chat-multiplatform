@@ -15,6 +15,10 @@ object ArticleRevisions : UuidTable(name = "article_revisions", uuidVersion = Uu
     val createdBy = reference("created_by", Users.id)
     val createdAt = timestamp("created_at")
     val snapshot = jsonb<PublishedArticle>("snapshot", ProjectJson)
+
+    // Parent links are set only when the immutable version is inserted.
+    val parentId = uuid("parent_id").nullable()
+    val mergeParentId = uuid("merge_parent_id").nullable()
     val draftRoomId = reference("draft_room_id", ArticleDraftRooms.id).nullable()
     val checkpointRequestId = uuid("checkpoint_request_id").nullable()
     val checkpointState = blob("checkpoint_state").nullable()

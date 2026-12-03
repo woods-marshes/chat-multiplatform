@@ -31,6 +31,9 @@ val ArticleEditorPage =
     FC<Props> {
         val path = Router.currentPath()
         val rawId = path.takeIf { it.endsWith("/edit") }?.removePrefix("/articles/")?.removeSuffix("/edit")
+        val prefix = path.substringAfter("/articles/").substringBefore('/')
+        val invitation = prefix.takeIf { it == "review" || it == "proposal" }
+        val review = invitation?.let { Uuid.parseOrNull(path.substringAfterLast('/')) }
         val session = useCurrentContext()
         val api = koinInject<ArticleApi>()
         val network = koinInject<NetworkConfig>()
@@ -47,7 +50,7 @@ val ArticleEditorPage =
                 { handler: ((String, Boolean, (String?) -> Unit) -> Unit)? -> setSave { handler } }
             }
 
-        useEffect(rawId, session.generation, session.isLoggedIn) {
+        useEffect(path, session.generation, session.isLoggedIn) {
             if (!session.isLoggedIn) return@useEffect
             scope.current = this
             setArticle(null)
@@ -57,7 +60,12 @@ val ArticleEditorPage =
             setPending(null)
             inFlight.current = false
             try {
-                if (rawId == null) {
+                if (review != null) {
+                    setLoading(false)
+                } else if (invitation != null) {
+                    setLoading(false)
+                    setError("Invalid review code.")
+                } else if (rawId == null) {
                     val blank = ArticleRepository.createBlank()
                     Router.navigate("/articles/${blank.id}/edit")
                 } else {
@@ -141,12 +149,20 @@ val ArticleEditorPage =
                 error?.let { message -> p { +message } }
                 val token = session.jwtToken
                 if (token == null && article != null) p { +"Waiting for an authenticated connection…" }
+                if (review != null && token != null) {
+                    TiptapEditorBridge {
+                        key = Key("review:$review")
+                        collabUrl = resolveCollabUrl(network)
+                        roomId = if (invitation == "proposal") "draft:$review" else "review:$review"
+                        this.token = token
+                    }
+                }
                 if (article != null && rawId == article.id.toString() && article.author.id == session.user?.id && token != null) {
                     TiptapEditorBridge {
                         key = Key("${session.generation}:$rawId")
                         this.onSaveReady = onSaveReady
                         collabUrl = resolveCollabUrl(network)
-                        roomId = "draft:$rawId"
+                        roomId = "draft:${article.draftRoomId ?: article.id}"
                         this.token = token
                         val info = js("{}")
                         info.name = session.user?.displayName ?: session.user?.username ?: "Anonymous"

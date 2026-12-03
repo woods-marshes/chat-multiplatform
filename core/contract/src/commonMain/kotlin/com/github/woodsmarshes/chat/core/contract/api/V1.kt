@@ -300,6 +300,19 @@ class V1 {
             val id: Uuid,
         )
 
+        @Resource("/{id}/branches")
+        class Branches(
+            val parent: Articles = Articles(),
+            val id: Uuid,
+        )
+
+        @Resource("/{id}/revisions/{revisionId}")
+        class Revision(
+            val parent: Articles = Articles(),
+            val id: Uuid,
+            val revisionId: Uuid,
+        )
+
         @Resource("/create-blank")
         class CreateBlank(
             val parent: Articles = Articles(),

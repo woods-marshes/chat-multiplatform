@@ -3,6 +3,7 @@ package com.github.woodsmarshes.chat.routes
 import com.github.woodsmarshes.chat.core.contract.api.V1
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleAuthorDto
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleListResponse
+import com.github.woodsmarshes.chat.core.contract.dto.article.CreateArticleBranchRequest
 import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.exceptions.getOrThrow
@@ -59,6 +60,17 @@ fun Route.articleRoutes() {
         }
         post<V1.Articles.CreateBlank> {
             call.respond(articleService.createBlank(call.extractUserId()))
+        }
+
+        get<V1.Articles.Branches> { params ->
+            call.respond(articleService.listBranches(params.id, call.extractUserId()).getOrThrow())
+        }
+        post<V1.Articles.Branches> { params ->
+            val request = call.receive<CreateArticleBranchRequest>()
+            call.respond(articleService.createBranch(params.id, call.extractUserId(), request).getOrThrow())
+        }
+        get<V1.Articles.Revision> { params ->
+            call.respond(articleService.getRevision(params.id, call.extractUserId(), params.revisionId).getOrThrow())
         }
 
         post<V1.Articles.Publish> { params ->

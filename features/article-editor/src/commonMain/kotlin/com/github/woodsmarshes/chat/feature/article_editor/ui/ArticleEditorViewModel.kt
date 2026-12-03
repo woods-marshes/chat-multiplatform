@@ -29,6 +29,7 @@ class ArticleEditorViewModel(
     private val userRepository: UserRepository,
     private val authRepository: AuthRepository,
     private val articleId: Uuid? = null,
+    private val invitedRoom: String? = null,
 ) : ViewModel() {
     private val log = KotlinLogging.logger {}
 
@@ -43,7 +44,9 @@ class ArticleEditorViewModel(
     private var pendingPublication: PublishArticleRevisionRequest? = null
 
     init {
-        if (articleId != null) {
+        if (invitedRoom != null) {
+            openReview(invitedRoom)
+        } else if (articleId != null) {
             loadArticle(articleId)
         } else {
             createBlankArticle()
@@ -53,8 +56,25 @@ class ArticleEditorViewModel(
     /** Re-run the initial load after a failure so the screen can offer a retry. */
     fun reload() {
         _uiState.update { it.copy(error = null, isLoading = true) }
+        if (invitedRoom != null) {
+            openReview(invitedRoom)
+            return
+        }
         val id = articleId ?: activeArticleId
         if (id != null) loadArticle(id) else createBlankArticle()
+    }
+
+    private fun openReview(room: String) {
+        viewModelScope.launch {
+            val (url, token) = collaborationCredentials()
+            if (url == null || token == null) {
+                loadFailed()
+                return@launch
+            }
+            _uiState.update {
+                it.copy(isLoading = false, isLoaded = true, isNew = false, collabUrl = url, roomId = room, token = token)
+            }
+        }
     }
 
     private fun loadArticle(id: Uuid) {
@@ -88,7 +108,7 @@ class ArticleEditorViewModel(
                 isLoading = false,
                 isLoaded = true,
                 collabUrl = url,
-                roomId = "draft:${article.id}",
+                roomId = "draft:${article.draftRoomId ?: article.id}",
                 token = token,
                 userInfoName = user.displayName ?: user.username,
                 userInfoColor = getHashColor(user.id.toString()),

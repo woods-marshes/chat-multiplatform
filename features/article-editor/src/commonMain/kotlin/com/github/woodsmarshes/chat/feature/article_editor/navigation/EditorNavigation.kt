@@ -9,6 +9,7 @@ import kotlin.uuid.Uuid
 @Serializable
 data class ArticleEditorNavKey(
     val id: Uuid? = null,
+    val invitedRoom: String? = null,
 ) : NavKey
 
 fun EntryProviderScope<NavKey>.editorEntry(
@@ -18,6 +19,7 @@ fun EntryProviderScope<NavKey>.editorEntry(
     entry<ArticleEditorNavKey>(metadata = metadata) { key ->
         ArticleEditorScreen(
             articleId = key.id,
+            invitedRoom = key.invitedRoom,
             onBack = onBack,
         )
     }

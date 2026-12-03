@@ -4,6 +4,7 @@ import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.model.UserRole
 import com.github.woodsmarshes.chat.repository.database.schema.ALL_SCHEMA_TABLES
 import com.github.woodsmarshes.chat.repository.database.schema.AdminBootstrap
+import com.github.woodsmarshes.chat.repository.database.schema.ArticleBranches
 import com.github.woodsmarshes.chat.repository.database.schema.ArticlePublications
 import com.github.woodsmarshes.chat.repository.database.schema.ArticleRevisions
 import com.github.woodsmarshes.chat.repository.database.schema.Articles
@@ -116,7 +117,7 @@ class SchemaDiffTest {
                     it[publishedSnapshot] = previous.takeIf { article == published }
                 }
             }
-            SchemaUtils.drop(ArticlePublications, ArticleRevisions)
+            SchemaUtils.drop(ArticleBranches, ArticlePublications, ArticleRevisions)
             execInBatch(Articles.publishedRevisionId.dropStatement())
         }
 

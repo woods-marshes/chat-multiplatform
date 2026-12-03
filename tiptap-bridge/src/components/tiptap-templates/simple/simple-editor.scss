@@ -139,3 +139,26 @@ body,
     padding: 1rem 1.5rem 30vh !important; /* 30vh 提供了充足的向上滚动视口 */
   }
 }
+
+.article-history {
+  padding: .5rem 1rem;
+  border-bottom: 1px solid var(--tt-border-color, #8884);
+}
+.article-history-panel {
+  max-height: 55vh;
+  overflow: auto;
+  padding: .5rem 0;
+}
+.article-history-actions, .article-history-diff {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+  margin-block: .5rem;
+}
+.article-history-diff > * { flex: 1 1 16rem; min-width: 0; }
+.article-history pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .25rem 0; }
+.article-history textarea { width: 100%; min-height: 4rem; }
+.article-history-versions { margin-block: .5rem; }
+.article-history-versions > div { padding: .2rem .5rem; border-inline-start: 2px solid currentColor; }
+.article-history-versions > .article-history-merge { border-inline-start-style: double; border-inline-start-width: .35rem; }
+.article-history-versions small { margin-inline-start: .5rem; }

@@ -347,6 +347,7 @@ private fun MainContent(
                 onCreateClick = {
                     openDetailFromList(ArticleEditorNavKey())
                 },
+                onReviewClick = { id -> openDetailFromList(ArticleEditorNavKey(invitedRoom = id)) },
                 selectedArticleId = {
                     val stack = navigationState.subStacks[ArticleListNavKey]
                     stack?.lastOrNull { it is ArticleDetailNavKey || it is ArticleEditorNavKey }?.let {

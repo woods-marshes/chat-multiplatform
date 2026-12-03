@@ -4,6 +4,7 @@ import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.coroutines.coroutineBinding
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticlePublicationReceipt
+import com.github.woodsmarshes.chat.core.contract.dto.article.CreateArticleBranchRequest
 import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
@@ -137,6 +138,23 @@ class ArticleService(
                 excerpt = resolvedExcerpt,
             ) ?: Err(ArticleError.OperationFailed).bind()
         }
+
+    suspend fun listBranches(
+        articleId: Uuid,
+        userId: Uuid,
+    ) = articleRepository.listBranches(articleId, userId)
+
+    suspend fun createBranch(
+        articleId: Uuid,
+        userId: Uuid,
+        request: CreateArticleBranchRequest,
+    ) = articleRepository.createBranch(articleId, userId, request)
+
+    suspend fun getRevision(
+        articleId: Uuid,
+        userId: Uuid,
+        revisionId: Uuid,
+    ) = articleRepository.getRevision(articleId, userId, revisionId)
 
     suspend fun publishRevision(
         userId: Uuid,

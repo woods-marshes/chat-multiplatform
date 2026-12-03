@@ -4,6 +4,8 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 
 import * as Y from 'yjs';
+import { IncomingMessage, MessageType } from '@hocuspocus/server';
+import { articleHistory, historyPrefix, persistRoomUpdate } from './article-history.js';
 import { schemaExtensions } from './article-document.js';
 import { checkpointPrefix, persistCheckpoint, readCheckpointRequest, storeDraftRoom, uuidPattern } from './article-checkpoint.js';
 
@@ -23,9 +25,15 @@ function articleDraftRoomName(documentName) {
   return name && uuidPattern.test(name) ? name : null;
 }
 
+function reviewRoomName(name) {
+  const revision = name.startsWith('review:') ? name.slice(7) : '';
+  return uuidPattern.test(revision) ? revision : null;
+}
+
 async function authenticate(token, documentName) {
+  const review = reviewRoomName(documentName);
   const draftRoom = articleDraftRoomName(documentName);
-  if (!token || (!draftRoom && !UUID_REGEX.test(documentName))) throw new Error('Forbidden');
+  if (!token || (!review && !draftRoom && !UUID_REGEX.test(documentName))) throw new Error('Forbidden');
   const authUrl = process.env.KTOR_AUTH_URL || 'http://localhost:9051/v1/auth/verify';
   const response = await fetch(authUrl, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
@@ -35,15 +43,19 @@ async function authenticate(token, documentName) {
   if (!response.ok) throw new Error('Unauthorized');
   const { userId } = await response.json();
   const result = await dbPool.query(
-    draftRoom
-      ? `SELECT 1 FROM article_draft_rooms r JOIN articles a ON a.id = r.article_id
-         WHERE r.id = $1::uuid AND a.author_id = $2::uuid AND r.retired_at IS NULL AND a.deleted_at IS NULL`
+    review
+      ? `SELECT false AS writable FROM article_branches b JOIN articles a ON a.id=b.article_id
+         WHERE b.review_revision_id=$1 AND b.reviewer_id=$2 AND a.deleted_at IS NULL`
+      : draftRoom
+      ? `SELECT true AS writable FROM article_draft_rooms r JOIN articles a ON a.id = r.article_id
+         WHERE r.id = $1::uuid AND r.retired_at IS NULL AND a.deleted_at IS NULL
+         AND (a.author_id = $2::uuid OR EXISTS (SELECT 1 FROM article_branches b WHERE b.room_id=r.id AND b.editor_id=$2::uuid))`
       : `SELECT 1 FROM articles a WHERE a.id = $1::uuid AND a.author_id = $2::uuid AND a.deleted_at IS NULL
          AND NOT EXISTS (SELECT 1 FROM article_draft_rooms r WHERE r.article_id = a.id)`,
-    [draftRoom ?? documentName, userId],
+    [review ?? draftRoom ?? documentName, userId],
   );
   if (!result.rowCount) throw new Error('Forbidden');
-  return userId;
+  return { userId, writable: !review && (!draftRoom || result.rows[0].writable) };
 }
 
 const server = new Server({
@@ -53,8 +65,10 @@ const server = new Server({
   debounce: 2000,      // 防抖：2 秒内无人打字则落库
   maxDebounce: 10000,  // 强制落库：打字不停时，最长 10 秒强制备份一次
 
-  async onAuthenticate({ token, documentName }) {
-    return { userId: await authenticate(token, documentName), token, timer: null };
+  async onAuthenticate({ token, documentName, connectionConfig }) {
+    const access = await authenticate(token, documentName);
+    connectionConfig.readOnly = !access.writable;
+    return { ...access, token, timer: null };
   },
 
   async connected({ context, connection, documentName }) {
@@ -63,7 +77,7 @@ const server = new Server({
       if (checking) return;
       checking = true;
       try {
-        if (await authenticate(context.token, documentName) !== context.userId) throw new Error('Forbidden');
+        if ((await authenticate(context.token, documentName)).userId !== context.userId) throw new Error('Forbidden');
       } catch {
         clearInterval(context.timer);
         connection.close({ code: 4403, reason: 'Authorization no longer valid' });
@@ -76,12 +90,32 @@ const server = new Server({
 
   async beforeHandleMessage({ context, connection, documentName, document, update }) {
     try {
-      if (await authenticate(context.token, documentName) !== context.userId) throw new Error('Forbidden');
+      if ((await authenticate(context.token, documentName)).userId !== context.userId) throw new Error('Forbidden');
     } catch {
       connection.close({ code: 4403, reason: 'Authorization no longer valid' });
       throw new Error('Forbidden');
     }
     const roomId = articleDraftRoomName(documentName);
+    const reviewId = reviewRoomName(documentName);
+    if (!roomId && !reviewId) return;
+    const frame = new IncomingMessage(update);
+    frame.readVarString();
+    if (frame.readVarUint() === MessageType.Stateless) {
+      const payload = frame.readVarString();
+      if (payload.startsWith(historyPrefix)) {
+        let requestId;
+        try {
+          if (payload.length > 2_000_000) throw new Error('History request is too large.');
+          const command = JSON.parse(payload.slice(historyPrefix.length));
+          requestId = command.requestId;
+          const data = await articleHistory(dbPool, { roomId, reviewId, userId: context.userId, command });
+          connection.sendStateless(historyPrefix + JSON.stringify({ requestId, data }));
+        } catch (error) {
+          connection.sendStateless(historyPrefix + JSON.stringify({ requestId, error: error.code ? 'History request failed.' : error.message }));
+        }
+        return;
+      }
+    }
     if (!roomId || connection.readOnly) return;
     const request = readCheckpointRequest(update);
     if (request === null) return;
@@ -95,8 +129,15 @@ const server = new Server({
     }
   },
 
+  async beforeSync({ documentName, connection, context, type, payload }) {
+    const roomId = articleDraftRoomName(documentName);
+    if (roomId && !connection.readOnly && (type === 1 || type === 2)) {
+      await persistRoomUpdate(dbPool, roomId, context.userId, payload);
+    }
+  },
+
   async onTokenSync({ context, token, documentName }) {
-    if (await authenticate(token, documentName) !== context.userId) throw new Error('Forbidden');
+    if ((await authenticate(token, documentName)).userId !== context.userId) throw new Error('Forbidden');
     context.token = token;
   },
 
@@ -105,6 +146,12 @@ const server = new Server({
   },
 
   async onLoadDocument({ documentName }) {
+    const review = reviewRoomName(documentName);
+    if (review) {
+      const { rows: [row] } = await dbPool.query('SELECT checkpoint_state FROM article_revisions WHERE id=$1', [review]);
+      if (!row?.checkpoint_state) throw new Error('Review snapshot unavailable');
+      return row.checkpoint_state;
+    }
     const roomId = articleDraftRoomName(documentName);
     if (roomId) {
       const { rows: [room] } = await dbPool.query(`
@@ -149,6 +196,7 @@ const server = new Server({
 
   // 存储文档 Hook
   async onStoreDocument({ documentName, document }) {
+    if (reviewRoomName(documentName)) return;
     const roomId = articleDraftRoomName(documentName);
     if (roomId) return storeDraftRoom(dbPool, roomId, document);
     const state = Y.encodeStateAsUpdate(document);

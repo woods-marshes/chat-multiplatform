@@ -14,16 +14,21 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -56,11 +61,13 @@ private val log = KotlinLogging.logger {}
 fun ArticleListScreen(
     onArticleClick: (id: Uuid, authorId: Uuid, authorPreview: Boolean) -> Unit,
     onCreateClick: () -> Unit,
+    onReviewClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     selectedArticleId: Uuid? = null,
     viewModel: ArticleListViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var reviewCode by remember { mutableStateOf<String?>(null) }
     val pagerState = rememberPagerState(pageCount = { 2 })
     val inMultiPane = isInListDetailScene()
     val strings = LocalStrings.current
@@ -76,6 +83,28 @@ fun ArticleListScreen(
         }
     }
 
+    reviewCode?.let { code ->
+        val input = code.trim()
+        val id =
+            Uuid.parseOrNull(input.substringAfter(':')).let { uuid ->
+                uuid?.takeIf { ':' !in input || input.startsWith("draft:") }
+            }
+        AlertDialog(
+            onDismissRequest = { reviewCode = null },
+            title = { Text("Open article review") },
+            text = { OutlinedTextField(code, { reviewCode = it }, singleLine = true, label = { Text("Review or editor code") }) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (id != null) onReviewClick(if (input.startsWith("draft:")) "draft:$id" else "review:$id")
+                        reviewCode = null
+                    },
+                    enabled = id != null,
+                ) { Text("Open") }
+            },
+        )
+    }
+
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -83,6 +112,7 @@ fun ArticleListScreen(
                 title = strings.articleTitle,
                 showAccountAffordance = true,
                 actions = {
+                    TextButton(onClick = { reviewCode = "" }) { Text("Review") }
                     IconButton(onClick = viewModel::showSortSheet) {
                         Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = strings.articleSortCd)
                     }

@@ -1,3 +1,5 @@
+import { Extension } from '@tiptap/core'
+import { ArticleHistoryPanel } from './article-history-panel.jsx'
 "use client"
 
 import { useEffect, useRef, useState, useMemo } from "react"
@@ -190,6 +192,31 @@ const MobileToolbarContent = ({
   </>
 )
 
+const ArticleBlockIds = Extension.create({
+  name: 'articleBlockIds',
+  addGlobalAttributes() {
+    return [{
+      types: ['paragraph', 'heading', 'blockquote', 'codeBlock', 'bulletList', 'orderedList', 'taskList', 'image', 'horizontalRule'],
+      attributes: { blockId: { default: null } },
+    }]
+  },
+})
+
+function newId() {
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 15) | 64
+  bytes[8] = (bytes[8] & 63) | 128
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+export function SimpleEditor(props: SimpleEditorProps) {
+  const [roomId, setRoomId] = useState(props.roomId)
+  const [mainRoom, setMainRoom] = useState(props.roomId)
+  const changeRoom = (id: string, main = false) => { if (main) setMainRoom(id); setRoomId(id) }
+  return <RoomEditor key={roomId} {...props} roomId={roomId} changeRoom={changeRoom} hostRoom={roomId === mainRoom} isolatedEntry={!props.onSaveReady} />
+}
+
 type SaveDraft = (id: string, publish: boolean, done: (revisionId: string | null) => void) => void
 
 interface SimpleEditorProps {
@@ -204,7 +231,10 @@ interface SimpleEditorProps {
   userInfo?: { name: string; color: string }
 }
 
-export function SimpleEditor({
+function RoomEditor({
+  changeRoom,
+  hostRoom,
+  isolatedEntry,
   onSaveReady,
   title, 
   onTitleChange, 
@@ -214,7 +244,7 @@ export function SimpleEditor({
   roomId, 
   token, 
   userInfo
- }: SimpleEditorProps) {
+ }: SimpleEditorProps & { changeRoom: (id: string, main?: boolean) => void; hostRoom: boolean; isolatedEntry: boolean }) {
   const isMobile = useIsBreakpoint()
   const { height } = useWindowSize()
   const [mobileView, setMobileView] = useState<"main" | "highlighter" | "link">(
@@ -238,6 +268,8 @@ export function SimpleEditor({
   // server answers. Without this flag the editor would be editable while empty and the
   // first keystroke would push that empty document into the host app, wiping the article.
   const [collabSynced, setCollabSynced] = useState(!isCollabActive)
+  const [readOnly, setReadOnly] = useState(!!roomId?.startsWith('review:'))
+  const [versionSaver, setVersionSaver] = useState<SaveDraft | null>(null)
   const [collabError, setCollabError] = useState<string | null>(null)
 
   // 在首次渲染时同步构建 Provider，确保 extensions 装载时拿到非空的对象
@@ -248,8 +280,10 @@ export function SimpleEditor({
       name: roomId,
       document: ydoc,
       token: token || '',
+      onAuthenticated: ({ scope }) => setReadOnly(scope === 'readonly'),
       onSynced: ({ state }) => { setCollabSynced(state); if (state) setCollabError(null) },
       onDisconnect: () => setCollabSynced(false),
+      onClose: () => setCollabSynced(false),
       onAuthenticationFailed: ({ reason }) => {
         setCollabError(reason)
         setCollabSynced(false)
@@ -265,47 +299,9 @@ export function SimpleEditor({
   }, [provider])
 
 
-  useEffect(() => {
-    if (!provider || !collabSynced || !onSaveReady) return
-    const prefix = 'article-checkpoint:'
-    let pending: { id: string; done: (value: string | null) => void; timer: ReturnType<typeof setTimeout> } | null = null
-    const finish = (value: string | null) => {
-      const request = pending
-      if (!request) return
-      clearTimeout(request.timer)
-      pending = null
-      request.done(value)
-    }
-    const reply = ({ payload }: { payload: string }) => {
-      if (!payload.startsWith(prefix) || !pending) return
-      try {
-        const result = JSON.parse(payload.slice(prefix.length))
-        if (result.requestId === pending.id) finish(result.error ? null : result.revisionId ?? '')
-      } catch {
-        finish(null)
-      }
-    }
-    provider.on('stateless', reply)
-    onSaveReady((id, publish, done) => {
-      if (pending || !provider.synced) { done(null); return }
-      pending = { id, done, timer: setTimeout(() => finish(null), 10000) }
-      try {
-        provider.flushPendingUpdates()
-        provider.sendStateless(prefix + (publish ? '' : 'draft:') + id)
-      } catch {
-        finish(null)
-      }
-    })
-    return () => {
-      provider.off('stateless', reply)
-      onSaveReady(null)
-      finish(null)
-    }
-  }, [provider, collabSynced, onSaveReady])
-
   const editor = useEditor({
     immediatelyRender: false,
-    editable: !isCollabActive || collabSynced,
+    editable: !readOnly && (!isCollabActive || collabSynced),
     editorProps: {
       attributes: {
         autocomplete: "off",
@@ -316,6 +312,7 @@ export function SimpleEditor({
       },
     },
     extensions: [
+      ArticleBlockIds,
       StarterKit.configure({
         horizontalRule: false,
         link: {
@@ -367,8 +364,8 @@ export function SimpleEditor({
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return
-    editor.setEditable(!isCollabActive || collabSynced)
-  }, [editor, isCollabActive, collabSynced])
+    editor.setEditable(!readOnly && (!isCollabActive || collabSynced))
+  }, [editor, isCollabActive, collabSynced, readOnly])
 
   useEffect(() => {
     if (!isCollabActive && editor && initialContent && !editor.isDestroyed) {
@@ -389,6 +386,61 @@ export function SimpleEditor({
       setMobileView("main")
     }
   }, [isMobile, mobileView])
+
+  function assignBlockIds() {
+    if (!editor) return
+    const transaction = editor.state.tr
+    const seen = new Set<string>()
+    editor.state.doc.forEach((node, offset) => {
+      if (!Object.hasOwn(node.attrs, 'blockId')) return
+      const id = node.attrs.blockId
+      if (!id || seen.has(id)) transaction.setNodeMarkup(offset, undefined, { ...node.attrs, blockId: newId() })
+      else seen.add(id)
+    })
+    if (transaction.docChanged) editor.view.dispatch(transaction)
+  }
+
+  useEffect(() => {
+    if (!provider || !collabSynced || readOnly) return
+    const prefix = 'article-checkpoint:'
+    let pending: { id: string; done: (value: string | null) => void; timer: ReturnType<typeof setTimeout> } | null = null
+    const finish = (value: string | null) => {
+      const request = pending
+      if (!request) return
+      clearTimeout(request.timer)
+      pending = null
+      request.done(value)
+    }
+    const reply = ({ payload }: { payload: string }) => {
+      if (!payload.startsWith(prefix) || !pending) return
+      try {
+        const result = JSON.parse(payload.slice(prefix.length))
+        if (result.requestId === pending.id) finish(result.error ? null : result.revisionId ?? '')
+      } catch {
+        finish(null)
+      }
+    }
+    provider.on('stateless', reply)
+    const save: SaveDraft = (id, publish, done) => {
+      if (pending || !provider.synced) { done(null); return }
+      pending = { id, done, timer: setTimeout(() => finish(null), 10000) }
+      try {
+        assignBlockIds()
+        provider.flushPendingUpdates()
+        provider.sendStateless(prefix + (publish ? '' : 'draft:') + id)
+      } catch {
+        finish(null)
+      }
+    }
+    setVersionSaver(() => save)
+    if (hostRoom && !isolatedEntry) onSaveReady?.(save)
+    return () => {
+      provider.off('stateless', reply)
+      onSaveReady?.(null)
+      setVersionSaver(null)
+      finish(null)
+    }
+  }, [provider, collabSynced, onSaveReady, readOnly, hostRoom, isolatedEntry, editor])
 
   return (
     <div className="simple-editor-wrapper">
@@ -420,6 +472,9 @@ export function SimpleEditor({
           )}
         </Toolbar>
 
+        {provider && <ArticleHistoryPanel provider={provider} roomId={roomId} changeRoom={changeRoom} editor={editor}
+          title={draftTitle} collabSynced={collabSynced} saveVersion={collabSynced && versionSaver ? (commit: boolean, done: (value: string | null) => void) => versionSaver(newId(), commit, done) : null} />}
+
         {/* 文章标题 */}
         <div className="simple-editor-content">
           {isCollabActive && !collabSynced ? (
@@ -433,7 +488,7 @@ export function SimpleEditor({
             type="text"
             className="simple-editor-title-input"
             placeholder="Article title..."
-            disabled={isCollabActive && !collabSynced}
+            disabled={readOnly || (isCollabActive && !collabSynced)}
             maxLength={512}
             value={isCollabActive ? draftTitle : title || ""}
             onChange={(e) => {

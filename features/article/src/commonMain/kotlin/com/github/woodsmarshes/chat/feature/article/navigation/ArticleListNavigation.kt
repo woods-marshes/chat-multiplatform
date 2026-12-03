@@ -22,6 +22,7 @@ data class ArticleDetailNavKey(
 fun EntryProviderScope<NavKey>.articleListEntry(
     onArticleClick: (id: Uuid, authorId: Uuid, authorPreview: Boolean) -> Unit,
     onCreateClick: () -> Unit,
+    onReviewClick: (String) -> Unit,
     selectedArticleId: () -> Uuid? = { null },
     metadata: Map<String, Any> = emptyMap(),
 ) {
@@ -29,6 +30,7 @@ fun EntryProviderScope<NavKey>.articleListEntry(
         ArticleListScreen(
             onArticleClick = onArticleClick,
             onCreateClick = onCreateClick,
+            onReviewClick = onReviewClick,
             selectedArticleId = selectedArticleId(),
         )
     }

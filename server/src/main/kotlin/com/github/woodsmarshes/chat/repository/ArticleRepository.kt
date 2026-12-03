@@ -3,12 +3,16 @@ package com.github.woodsmarshes.chat.repository
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleBranch
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticlePublicationReceipt
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleRevision
+import com.github.woodsmarshes.chat.core.contract.dto.article.CreateArticleBranchRequest
 import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.model.error.ArticleError
 import com.github.woodsmarshes.chat.exceptions.AppException
+import com.github.woodsmarshes.chat.repository.database.schema.ArticleBranches
 import com.github.woodsmarshes.chat.repository.database.schema.ArticleDraftRooms
 import com.github.woodsmarshes.chat.repository.database.schema.ArticlePublications
 import com.github.woodsmarshes.chat.repository.database.schema.ArticleRevisions
@@ -46,6 +50,23 @@ interface ArticleRepository {
     ): Article?
 
     suspend fun createBlank(authorId: Uuid): Article
+
+    suspend fun listBranches(
+        articleId: Uuid,
+        userId: Uuid,
+    ): Result<List<ArticleBranch>, ArticleError>
+
+    suspend fun createBranch(
+        articleId: Uuid,
+        userId: Uuid,
+        request: CreateArticleBranchRequest,
+    ): Result<ArticleBranch, ArticleError>
+
+    suspend fun getRevision(
+        articleId: Uuid,
+        userId: Uuid,
+        revisionId: Uuid,
+    ): Result<ArticleRevision, ArticleError>
 
     suspend fun getById(id: Uuid): Article?
 
@@ -139,7 +160,110 @@ class ArticleDataSourceImpl : ArticleRepository {
                 it[state] = ExposedBlob(byteArrayOf(0, 0))
                 it[updatedAt] = now
             }
+            ArticleBranches.insert {
+                it[id] = articleId
+                it[this.articleId] = articleId
+                it[roomId] = articleId
+                it[name] = "main"
+            }
             checkNotNull(findAuthorArticle(articleId))
+        }
+
+    private fun canReadHistory(
+        articleId: Uuid,
+        userId: Uuid,
+        lock: Boolean = false,
+    ): Boolean {
+        val query =
+            Articles.selectAll().where {
+                (Articles.id eq articleId) and (Articles.authorId eq userId) and Articles.deletedAt.isNull()
+            }
+        if (lock) query.forUpdate()
+        return query.singleOrNull() != null
+    }
+
+    override suspend fun listBranches(
+        articleId: Uuid,
+        userId: Uuid,
+    ): Result<List<ArticleBranch>, ArticleError> =
+        dbQuery {
+            if (!canReadHistory(articleId, userId)) return@dbQuery Err(ArticleError.NotFound)
+            Ok(
+                ArticleBranches
+                    .selectAll()
+                    .where { ArticleBranches.articleId eq articleId }
+                    .orderBy(ArticleBranches.name)
+                    .map {
+                        ArticleBranch(
+                            it[ArticleBranches.id],
+                            it[ArticleBranches.roomId],
+                            it[ArticleBranches.name],
+                            it[ArticleBranches.headRevisionId]?.value,
+                        )
+                    },
+            )
+        }
+
+    override suspend fun createBranch(
+        articleId: Uuid,
+        userId: Uuid,
+        request: CreateArticleBranchRequest,
+    ): Result<ArticleBranch, ArticleError> =
+        dbQuery {
+            if (!canReadHistory(articleId, userId, lock = true)) return@dbQuery Err(ArticleError.NotFound)
+            val name = request.name.trim()
+            if (name.isEmpty() || name.length > 80 || name.equals("main", ignoreCase = true)) {
+                return@dbQuery Err(ArticleError.InvalidBranchName)
+            }
+            val base = findRevision(articleId, request.baseRevisionId) ?: return@dbQuery Err(ArticleError.NotFound)
+            val state = base[ArticleRevisions.checkpointState] ?: return@dbQuery Err(ArticleError.RevisionConflict)
+            val id = Uuid.random()
+            ArticleDraftRooms.insert {
+                it[ArticleDraftRooms.id] = id
+                it[ArticleDraftRooms.articleId] = articleId
+                it[ArticleDraftRooms.state] = state
+                it[updatedAt] = Clock.System.now()
+            }
+            ArticleBranches.insert {
+                it[ArticleBranches.id] = id
+                it[ArticleBranches.articleId] = articleId
+                it[roomId] = id
+                it[ArticleBranches.name] = name
+                it[headRevisionId] = request.baseRevisionId
+            }
+            Ok(ArticleBranch(id, id, name, request.baseRevisionId))
+        }
+
+    private fun findRevision(
+        articleId: Uuid,
+        revisionId: Uuid,
+    ): ResultRow? =
+        ArticleRevisions
+            .selectAll()
+            .where {
+                (ArticleRevisions.id eq revisionId) and (ArticleRevisions.articleId eq articleId)
+            }.singleOrNull()
+
+    override suspend fun getRevision(
+        articleId: Uuid,
+        userId: Uuid,
+        revisionId: Uuid,
+    ): Result<ArticleRevision, ArticleError> =
+        dbQuery {
+            if (!canReadHistory(articleId, userId)) return@dbQuery Err(ArticleError.NotFound)
+            val row = findRevision(articleId, revisionId) ?: return@dbQuery Err(ArticleError.NotFound)
+            val snapshot = row[ArticleRevisions.snapshot]
+            Ok(
+                ArticleRevision(
+                    revisionId,
+                    row[ArticleRevisions.createdBy].value,
+                    row[ArticleRevisions.createdAt],
+                    snapshot.title,
+                    snapshot.content,
+                    row[ArticleRevisions.parentId],
+                    row[ArticleRevisions.mergeParentId],
+                ),
+            )
         }
 
     private fun findAuthorArticle(id: Uuid): Article? =
@@ -148,6 +272,15 @@ class ArticleDataSourceImpl : ArticleRepository {
             .where { Articles.id eq id }
             .singleOrNull()
             ?.toArticle()
+            ?.let { article ->
+                val room =
+                    ArticleBranches
+                        .selectAll()
+                        .where { ArticleBranches.id eq id }
+                        .singleOrNull()
+                        ?.get(ArticleBranches.roomId)
+                article.copy(draftRoomId = room)
+            }
 
     override suspend fun getById(id: Uuid): Article? = dbQuery { findAuthorArticle(id) }
 
@@ -323,7 +456,15 @@ class ArticleDataSourceImpl : ArticleRepository {
                             ArticleDraftRooms.retiredAt.isNull()
                     }.forUpdate()
                     .singleOrNull()
-            if (room == null) return@dbQuery Err(ArticleError.RevisionConflict)
+            if (room == null ||
+                !ArticleBranches
+                    .selectAll()
+                    .where {
+                        (ArticleBranches.id eq articleId) and (ArticleBranches.roomId eq roomId)
+                    }.any()
+            ) {
+                return@dbQuery Err(ArticleError.RevisionConflict)
+            }
 
             val now = Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds())
             ArticlePublications.insert {

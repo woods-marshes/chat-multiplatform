@@ -27,6 +27,7 @@ val ALL_SCHEMA_TABLES: List<Table> =
         Articles,
         ArticleDraftRooms,
         ArticleRevisions,
+        ArticleBranches,
         ArticlePublications,
         YjsDocuments,
         ArticleDraftMigrationCandidates,

@@ -37,7 +37,8 @@ fun ArticleEditorScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     articleId: Uuid? = null,
-    viewModel: ArticleEditorViewModel = koinViewModel { parametersOf(articleId) },
+    invitedRoom: String? = null,
+    viewModel: ArticleEditorViewModel = koinViewModel { parametersOf(articleId, invitedRoom) },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
@@ -48,18 +49,29 @@ fun ArticleEditorScreen(
         modifier = modifier,
         topBar = {
             ChatTopAppBar(
-                title = if (uiState.isNew) strings.articleNewTitle else strings.articleEditTitle,
+                title =
+                    if (invitedRoom !=
+                        null
+                    ) {
+                        "Article review"
+                    } else if (uiState.isNew) {
+                        strings.articleNewTitle
+                    } else {
+                        strings.articleEditTitle
+                    },
                 showBackButton = true,
                 onBackClick = onBack,
                 actions = {
-                    TextButton(
-                        onClick = { viewModel.saveArticle(ArticleStatus.DRAFT) },
-                        enabled = canSave,
-                    ) { Text(strings.articleSaveDraft) }
-                    TextButton(
-                        onClick = { viewModel.saveArticle(ArticleStatus.PUBLISHED) },
-                        enabled = canSave,
-                    ) { Text(strings.articlePublish) }
+                    if (invitedRoom == null) {
+                        TextButton(
+                            onClick = { viewModel.saveArticle(ArticleStatus.DRAFT) },
+                            enabled = canSave,
+                        ) { Text(strings.articleSaveDraft) }
+                        TextButton(
+                            onClick = { viewModel.saveArticle(ArticleStatus.PUBLISHED) },
+                            enabled = canSave,
+                        ) { Text(strings.articlePublish) }
+                    }
                 },
             )
         },
