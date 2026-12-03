@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.web.pages
 
+import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationTarget
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceReviewState
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
@@ -71,7 +72,7 @@ val ArticleSpacePage =
                 mode == "feed" -> controller.feed(null)
                 id == null -> controller.list(session.isLoggedIn)
                 mode == "manage" && session.isLoggedIn -> controller.manage(id)
-                mode != "manage" -> controller.read(id, entry, revision, mode == "restricted")
+                mode != "manage" -> controller.read(id, entry, revision, mode == "restricted" || mode == "review")
             }
         }
 
@@ -434,7 +435,7 @@ val ArticleSpacePage =
                         review.manifest.outline().filter { it.second.articleId != null }.forEach { (depth, item) ->
                             p {
                                 a {
-                                    href = "#" + link(id, "restricted", item.id, review.id)
+                                    href = "#" + link(id, "review", item.id, review.id)
                                     +("— ".repeat(depth) + item.label)
                                 }
                             }
@@ -491,7 +492,13 @@ val ArticleSpacePage =
                             }
                         }
                         h2 { +chapter.article.title }
-                        ArticleContentRenderer { content = chapter.article.content }
+                        ArticleContentRenderer {
+                            content = chapter.article.content
+                            annotationTarget =
+                                chapter.article.publishedRevisionId?.let {
+                                    AnnotationTarget(chapter.article.id, it, id, entry, release.id, mode == "review")
+                                }
+                        }
                         val chapters = outline.map { it.second }.filter { it.articleId != null }
                         val index = chapters.indexOfFirst { it.id == entry }
                         listOf("Previous" to chapters.getOrNull(index - 1), "Next" to chapters.getOrNull(index + 1)).forEach {

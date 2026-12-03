@@ -140,4 +140,5 @@ class NetworkArticleSpaceRepository(
 val articleSpaceDataModule =
     module {
         single<ArticleSpaceRepository> { NetworkArticleSpaceRepository(get()) }
+        single<ArticleAnnotationRepository> { NetworkArticleAnnotationRepository(get()) }
     }

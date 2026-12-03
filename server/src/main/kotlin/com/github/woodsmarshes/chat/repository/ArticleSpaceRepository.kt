@@ -346,6 +346,50 @@ class ArticleSpaceRepository {
             )
         }
 
+    internal fun annotationAccess(
+        id: Uuid,
+        entryId: Uuid,
+        releaseId: Uuid,
+        user: Uuid?,
+        review: Boolean,
+    ): Pair<SpaceEntry, Boolean> {
+        val space = find(id, lock = true)
+        val role = user?.let { role(space, it) }
+        val publication =
+            if (review) {
+                if (role !in setOf(SpaceRole.OWNER, SpaceRole.EDITOR, SpaceRole.REVIEWER)) fail(ArticleError.NotFound)
+                getRelease(id, releaseId)?.takeIf { space[ArticleSpaces.reviewId] == it.id } ?: fail(ArticleError.NotFound)
+            } else {
+                readable(space, user, releaseId).takeIf { it.state == SpaceReviewState.PUBLISHED } ?: fail(ArticleError.NotFound)
+            }
+        val entry = publication.manifest.entries.find { it.id == entryId && it.articleId != null } ?: fail(ArticleError.NotFound)
+        return entry to (role == SpaceRole.OWNER || role == SpaceRole.EDITOR)
+    }
+
+    internal fun annotationRevisions(
+        id: Uuid,
+        entry: Uuid,
+        article: Uuid,
+        actor: Uuid?,
+        review: Boolean,
+        release: Uuid,
+        current: Uuid,
+    ): Map<Uuid, Uuid> {
+        if (review) return mapOf(release to current)
+        val space = find(id)
+        val member = actor?.let { role(space, it) } != null
+        return ArticleSpaceReleases
+            .selectAll()
+            .where {
+                (ArticleSpaceReleases.spaceId eq id) and (ArticleSpaceReleases.state eq SpaceReviewState.PUBLISHED)
+            }.mapNotNull { row ->
+                val manifest = row[ArticleSpaceReleases.manifest]
+                if (!member && !manifest.isPublic) return@mapNotNull null
+                val version = manifest.entries.firstOrNull { it.id == entry && it.articleId == article }?.revisionId
+                version?.let { row[ArticleSpaceReleases.id].value to it }
+            }.toMap()
+    }
+
     suspend fun feed(
         beforeTime: String?,
         beforeId: Uuid?,

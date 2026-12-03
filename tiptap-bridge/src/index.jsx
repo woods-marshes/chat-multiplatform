@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { bindArticleAnnotations } from './article-annotations.js';
+import { AnnotationPanel } from './annotation-panel.jsx';
 import './index.css';
 import { SimpleEditor } from '@/components/tiptap-templates/simple/simple-editor';
 
@@ -96,4 +98,25 @@ export function renderArticleContent(json) {
       content: { type: 'doc', content: [{ type: 'paragraph' }] },
     });
   }
+}
+export function AnnotatedArticle({ contentJson, annotationJson, onCommand }) {
+  const ref = useRef(null);
+  const sink = useRef(null);
+  const [selection, setSelection] = useState(null);
+  const [active, setActive] = useState(null);
+  const content = useMemo(() => renderArticleContent(JSON.parse(contentJson)), [contentJson]);
+  const model = useMemo(() => annotationJson ? JSON.parse(annotationJson) : null, [annotationJson]);
+  sink.current = event => {
+    if (event.threadId) setActive(event.threadId);
+    if (event.selection) setSelection(event.selection);
+  };
+  useEffect(() => { setSelection(null); setActive(null); }, [contentJson]);
+  useEffect(() => {
+    if (!model || !ref.current) return;
+    return bindArticleAnnotations(ref.current, { ...model, focus: { id: active } }, event => sink.current?.(event));
+  }, [content, model, active]);
+  return <div className="annotated-article">
+    <div ref={ref} className="article-content tiptap ProseMirror">{content}</div>
+    {model && <AnnotationPanel model={model} selection={selection} activeId={active} onFocus={setActive} onCommand={onCommand} onSaved={() => setSelection(null)} />}
+  </div>;
 }

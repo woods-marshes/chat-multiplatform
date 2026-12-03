@@ -137,3 +137,34 @@ code {
 }
 */
 
+
+::highlight(article-shared-annotation) {
+  background-color: #ffe08280;
+  text-decoration: underline 2px #ae6200;
+}
+
+.dark ::highlight(article-shared-annotation) {
+  background-color: #b86d2866;
+  text-decoration-color: #ffd780;
+}
+
+.annotated-article { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.article-annotations { grid-row: 1; align-self: start; border: 1px solid #8885; border-radius: .5rem; padding: .75rem; background: inherit; }
+.annotation-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.article-annotations button { border: 1px solid #8887; border-radius: .25rem; padding: .2rem .4rem; margin: .15rem 0; }
+.article-annotations textarea { display: block; width: 100%; min-height: 4rem; }
+.annotation-item { display: block; text-align: start; width: 100%; overflow-wrap: anywhere; }
+.annotation-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (min-width: 900px) {
+  .annotated-article { grid-template-columns: minmax(0, 1fr) minmax(14rem, 19rem); }
+  .article-annotations { grid-column: 2; position: sticky; top: .5rem; max-height: 90vh; overflow: auto; }
+  .annotated-article > .article-content { grid-row: 1; grid-column: 1; }
+}
+
+@media (max-width: 899px) {
+  .article-annotations { position: sticky; top: 0; z-index: 2; background: var(--tt-bg-color, white); max-height: 55vh; overflow: auto; }
+  .dark .article-annotations { background: var(--tt-bg-color, #202020); }
+}
+
+.annotation-overlay { position: fixed; inset: 0; pointer-events: none; }
+.annotation-overlay span { position: absolute; border-bottom: 2px solid #ae6200; background: #ffe08255; }

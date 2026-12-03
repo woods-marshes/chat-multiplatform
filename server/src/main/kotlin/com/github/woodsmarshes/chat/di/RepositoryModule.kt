@@ -2,6 +2,7 @@ package com.github.woodsmarshes.chat.di
 
 import com.github.woodsmarshes.chat.repository.AdminAuditLogDataSourceImpl
 import com.github.woodsmarshes.chat.repository.AdminAuditLogRepository
+import com.github.woodsmarshes.chat.repository.ArticleAnnotationRepository
 import com.github.woodsmarshes.chat.repository.ArticleDataSourceImpl
 import com.github.woodsmarshes.chat.repository.ArticleRepository
 import com.github.woodsmarshes.chat.repository.ArticleSpaceRepository
@@ -74,6 +75,7 @@ val repositoryModule =
         }
 
         singleOf(::ArticleSpaceRepository)
+        singleOf(::ArticleAnnotationRepository)
         singleOf(::ArticleDataSourceImpl) {
             bind<ArticleRepository>()
         }

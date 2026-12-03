@@ -8,6 +8,8 @@ sealed interface ArticleError : DomainError {
 
     @Serializable data object PermissionDenied : ArticleError
 
+    @Serializable data object InvalidAnnotation : ArticleError
+
     @Serializable data object InvalidSpace : ArticleError
 
     @Serializable data object InvalidBranchName : ArticleError

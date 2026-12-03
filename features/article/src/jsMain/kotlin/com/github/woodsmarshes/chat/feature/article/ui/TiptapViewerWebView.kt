@@ -13,6 +13,8 @@ actual fun TiptapViewerWebView(
     onScrollUp: () -> Unit,
     onScrollDown: () -> Unit,
     modifier: Modifier,
+    annotationJson: String?,
+    onAnnotation: (String, (Boolean) -> Unit) -> Unit,
 ) {
     // JS target uses web module's React-based rendering instead.
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

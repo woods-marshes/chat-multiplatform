@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useRef, useState, useEffect } from 'react';
+import { AnnotationPanel } from '../annotation-panel.jsx';
+import { bindArticleAnnotations } from '../article-annotations.js';
 import { prepareViewerContent } from './viewer-protocol.js';
 import { createRoot } from 'react-dom/client';
 import { renderArticleContent } from '@/index';
@@ -16,6 +18,26 @@ import '@/components/tiptap-node/paragraph-node/paragraph-node.scss';
 // eslint-disable-next-line react-refresh/only-export-components
 function ViewerApp() {
   const [render, setRender] = useState({ content: null, requestId: null, status: null });
+
+  const ref = useRef(null);
+  const [marks, setMarks] = useState(null);
+  const [selection, setSelection] = useState(null);
+  const [active, setActive] = useState(null);
+  const pending = useRef(new Map());
+  useEffect(() => { setActive(null); setSelection(null); }, [render]);
+  useEffect(() => {
+    if (!marks || !ref.current) return;
+    return bindArticleAnnotations(ref.current, { ...marks, focus: { id: active } }, event => {
+      if (event.threadId) setActive(event.threadId);
+      if (event.selection) setSelection(event.selection);
+    });
+  }, [marks, render, active]);
+  const onCommand = command => new Promise(resolve => {
+    const id = globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-');
+    const timer = setTimeout(() => { pending.current.delete(id); resolve(false); }, 15000);
+    pending.current.set(id, ok => { clearTimeout(timer); resolve(ok); });
+    window.kmpJsBridge?.callNative('onArticleAnnotation', { id, command });
+  });
 
   // This acknowledges React commit, not native compositor presentation.
   useEffect(() => {
@@ -45,6 +67,8 @@ function ViewerApp() {
   useEffect(() => {
     // Expose the shell protocol to Kotlin.
     window.__viewerShell = {
+      setAnnotations: value => setMarks(value ? JSON.parse(value) : null),
+      annotationResult: (id, ok) => { const resolve = pending.current.get(id); pending.current.delete(id); resolve?.(ok); },
       // The optional request ID preserves older Android and Wasm callers.
       renderContent: (jsonStr, requestId = null) => {
         setRender(prepareViewerContent(jsonStr, requestId, renderArticleContent));
@@ -99,8 +123,9 @@ function ViewerApp() {
 
   return (
     <div className="article-view" style={{ padding: '16px', maxWidth: '100%', margin: '0 auto' }}>
-      <div className="article-content tiptap ProseMirror">
-        {render.content}
+      <div className="annotated-article">
+        <div ref={ref} className="article-content tiptap ProseMirror">{render.content}</div>
+        {marks && <AnnotationPanel model={marks} selection={selection} activeId={active} onFocus={setActive} onCommand={onCommand} onSaved={() => setSelection(null)} />}
       </div>
     </div>
   );

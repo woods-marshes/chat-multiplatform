@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationTarget
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceReviewState
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
@@ -87,7 +88,7 @@ fun ArticleSpaceScreen(
                 mode == "feed" -> controller.feed(null)
                 spaceId == null -> controller.list(requester != null)
                 mode == "manage" && requester != null -> controller.manage(spaceId)
-                mode != "manage" -> controller.read(spaceId, entryId, releaseId, mode == "restricted")
+                mode != "manage" -> controller.read(spaceId, entryId, releaseId, mode == "restricted" || mode == "review")
             }
         }
     }
@@ -135,7 +136,11 @@ fun ArticleSpaceScreen(
                 }
                 Text(chapter.article.title)
                 val json = remember(chapter) { ProjectJson.encodeToString(JsonElement.serializer(), chapter.article.content) }
-                TiptapViewerWebView(json, {}, {}, Modifier.weight(1f))
+                val target =
+                    chapter.article.publishedRevisionId?.let {
+                        AnnotationTarget(chapter.article.id, it, spaceId, entryId, release.id, mode == "review")
+                    }
+                ArticleReader(json, target, user?.id, Modifier.weight(1f))
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (mode == "feed") {
@@ -448,7 +453,7 @@ fun ArticleSpaceScreen(
                                     onClick = {
                                         onSpace(
                                             spaceId,
-                                            "restricted",
+                                            "review",
                                             item.id,
                                             review.id,
                                         )

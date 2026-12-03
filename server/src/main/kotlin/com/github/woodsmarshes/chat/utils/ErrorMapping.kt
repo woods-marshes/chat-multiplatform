@@ -132,7 +132,7 @@ fun ArticleError.mapToStatus(): HttpStatusCode =
     when (this) {
         ArticleError.NotFound -> HttpStatusCode.NotFound
         ArticleError.PermissionDenied -> HttpStatusCode.Forbidden
-        ArticleError.InvalidSpace, ArticleError.InvalidBranchName -> HttpStatusCode.BadRequest
+        ArticleError.InvalidAnnotation, ArticleError.InvalidSpace, ArticleError.InvalidBranchName -> HttpStatusCode.BadRequest
         ArticleError.RevisionConflict -> HttpStatusCode.Conflict
         ArticleError.OperationFailed -> HttpStatusCode.InternalServerError
         is ArticleError.Unknown -> HttpStatusCode.InternalServerError

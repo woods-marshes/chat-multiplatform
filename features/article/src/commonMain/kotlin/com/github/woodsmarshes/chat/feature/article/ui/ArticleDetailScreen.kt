@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationTarget
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
@@ -32,6 +33,7 @@ fun ArticleDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val actor by viewModel.user.collectAsStateWithLifecycle(initialValue = null)
     val isOwnArticle by viewModel.isOwnArticle.collectAsStateWithLifecycle()
 
     val article = uiState.article
@@ -84,10 +86,16 @@ fun ArticleDetailScreen(
                         remember(article) {
                             ProjectJson.encodeToString(JsonElement.serializer(), article.content)
                         }
-                    TiptapViewerWebView(
-                        jsonContentStr = jsonStr,
-                        onScrollUp = {},
-                        onScrollDown = {},
+                    ArticleReader(
+                        content = jsonStr,
+                        target =
+                            article.publishedRevisionId?.takeUnless { viewModel.authorPreview }?.let {
+                                AnnotationTarget(
+                                    article.id,
+                                    it,
+                                )
+                            },
+                        actor = actor?.id,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

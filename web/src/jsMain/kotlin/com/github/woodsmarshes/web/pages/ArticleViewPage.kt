@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.web.pages
 
+import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationTarget
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.web.Router
@@ -124,6 +125,7 @@ val ArticleViewPage =
 
                     ArticleContentRenderer.invoke {
                         content = a.content
+                        annotationTarget = a.publishedRevisionId?.takeUnless { authorPreview }?.let { AnnotationTarget(a.id, it) }
                     }
                 }
             }

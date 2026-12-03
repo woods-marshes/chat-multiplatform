@@ -6,6 +6,7 @@ package com.github.woodsmarshes.web.wrapper.tiptap
 import react.FC
 import react.Props
 import react.ReactElement
+import kotlin.js.Promise
 
 external interface TiptapEditorBridgeProps : Props {
     var onSaveReady: (((String, Boolean, (String?) -> Unit) -> Unit)?) -> Unit
@@ -31,3 +32,12 @@ external val TiptapEditorBridge: FC<TiptapEditorBridgeProps>
  */
 @JsName("renderArticleContent")
 external fun renderArticleContent(json: dynamic): ReactElement<Props>
+
+external interface AnnotatedArticleProps : Props {
+    var contentJson: String
+    var annotationJson: String?
+    var onCommand: (String) -> Promise<Boolean>
+}
+
+@JsName("AnnotatedArticle")
+external val AnnotatedArticle: FC<AnnotatedArticleProps>

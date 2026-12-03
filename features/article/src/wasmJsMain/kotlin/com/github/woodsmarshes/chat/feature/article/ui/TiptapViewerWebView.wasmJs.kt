@@ -44,6 +44,8 @@ actual fun TiptapViewerWebView(
     onScrollUp: () -> Unit,
     onScrollDown: () -> Unit,
     modifier: Modifier,
+    annotationJson: String?,
+    onAnnotation: (String, (Boolean) -> Unit) -> Unit,
 ) {
     var attempt by remember { mutableStateOf(0) }
     var htmlContent by remember(attempt) { mutableStateOf<String?>(null) }
@@ -90,6 +92,8 @@ actual fun TiptapViewerWebView(
             onScrollDown = onScrollDown,
             onRetry = { attempt++ },
             modifier = modifier,
+            annotationJson = annotationJson,
+            onAnnotation = onAnnotation,
         )
     }
 }
@@ -102,9 +106,12 @@ private fun TiptapViewerWebViewContent(
     onScrollDown: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier,
+    annotationJson: String?,
+    onAnnotation: (String, (Boolean) -> Unit) -> Unit,
 ) {
     val currentOnScrollUp by rememberUpdatedState(onScrollUp)
     val currentOnScrollDown by rememberUpdatedState(onScrollDown)
+    val currentAnnotation by rememberUpdatedState(onAnnotation)
 
     val state = rememberWebViewStateWithHTMLData(data = content)
     val navigator = rememberWebViewNavigator()
@@ -158,14 +165,35 @@ private fun TiptapViewerWebViewContent(
                 }
             }
 
+        val annotationHandler =
+            object : IJsMessageHandler {
+                override fun methodName(): String = "onArticleAnnotation"
+
+                override fun handle(
+                    message: JsMessage,
+                    navigator: WebViewNavigator?,
+                    callback: (String) -> Unit,
+                ) {
+                    handleViewerAnnotation(message.params, currentAnnotation) { id, result ->
+                        navigator?.evaluateJavaScript("window.__viewerShell.annotationResult('$id', $result);")
+                    }
+                    callback("ok")
+                }
+            }
+        jsBridge.register(annotationHandler)
         jsBridge.register(scrollHandler)
         jsBridge.register(readyHandler)
 
         onDispose {
+            jsBridge.unregister(annotationHandler)
             jsBridge.unregister(scrollHandler)
             jsBridge.unregister(readyHandler)
             isJsReady = false
         }
+    }
+
+    LaunchedEffect(isJsReady, annotationJson, jsonContentStr) {
+        if (isJsReady) navigator.evaluateJavaScript(viewerAnnotationScript(annotationJson))
     }
 
     LaunchedEffect(jsonContentStr, isJsReady) {

@@ -2,6 +2,9 @@ package com.github.woodsmarshes.chat.feature.article.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -11,6 +14,8 @@ expect fun TiptapViewerWebView(
     onScrollUp: () -> Unit,
     onScrollDown: () -> Unit,
     modifier: Modifier = Modifier,
+    annotationJson: String? = null,
+    onAnnotation: (String, (Boolean) -> Unit) -> Unit = { _, reply -> reply(false) },
 )
 
 /**
@@ -33,4 +38,23 @@ internal fun buildViewerRenderScript(
     } else {
         "window.__viewerShell.renderContent($contentExpr);"
     }
+}
+
+@OptIn(ExperimentalEncodingApi::class)
+internal fun viewerAnnotationScript(json: String?): String {
+    val encoded = json?.let { Base64.encode(it.encodeToByteArray()) }
+    val value = encoded?.let { "decodeURIComponent(escape(window.atob(\"$it\")))" } ?: "null"
+    return "window.__viewerShell.setAnnotations($value);"
+}
+
+internal fun handleViewerAnnotation(
+    payload: String,
+    handle: (String, (Boolean) -> Unit) -> Unit,
+    reply: (String, Boolean) -> Unit,
+) {
+    if (payload.length > 64_000) return
+    val obj = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return
+    val id = obj["id"]?.jsonPrimitive?.content?.takeIf { it.matches(Regex("[0-9-]{7,43}")) } ?: return
+    val command = obj["command"]?.jsonPrimitive?.content
+    if (command == null) reply(id, false) else handle(command) { reply(id, it) }
 }

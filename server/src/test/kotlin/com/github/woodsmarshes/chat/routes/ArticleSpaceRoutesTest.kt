@@ -1,5 +1,8 @@
 package com.github.woodsmarshes.chat.routes
 
+import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationAction
+import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationCommand
+import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationView
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleFeedPage
 import com.github.woodsmarshes.chat.core.contract.dto.article.SaveSpaceDraft
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceChapter
@@ -13,6 +16,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceSummary
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceTitle
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceWorkspace
+import com.github.woodsmarshes.chat.core.contract.dto.article.TextSelection
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthResponse
 import com.github.woodsmarshes.chat.core.contract.dto.auth.RegisterRequest
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
@@ -22,6 +26,7 @@ import com.github.woodsmarshes.chat.repository.database.schema.ArticleRevisions
 import com.github.woodsmarshes.chat.repository.database.schema.Articles
 import com.github.woodsmarshes.chat.repository.database.schema.PublishedArticle
 import com.github.woodsmarshes.chat.utils.dbQuery
+import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
@@ -90,7 +95,15 @@ class ArticleSpaceRoutesTest {
                                 it[createdAt] = now
                                 it[parentId] = parent
                                 it[snapshot] =
-                                    PublishedArticle(title, Json.parseToJsonElement("""{"type":"doc","content":[]}"""), null, null)
+                                    PublishedArticle(
+                                        title,
+                                        Json.parseToJsonElement(
+                                            """{"type":"doc","content":[{"type":"paragraph","attrs":{"blockId":"intro"},
+                                          "content":[{"type":"text","text":"$title"}]}]}""",
+                                        ),
+                                        null,
+                                        null,
+                                    )
                                 it[draftRoomId] = article.id
                             }[ArticleRevisions.id]
                             .value
@@ -184,9 +197,16 @@ class ArticleSpaceRoutesTest {
                     }.body<SpaceChapter>()
                     .article.publishedRevisionId,
             )
+            val annotationBase = "/v1/annotations?articleId=${a.id}"
+            val independent = "$annotationBase&revisionId=$v2"
+            val chapterMarks = "$annotationBase&revisionId=$v1&spaceId=${space.id}&entryId=${first.id}&releaseId=${firstRelease.id}"
+            val reviewMarks = "$chapterMarks&review=true"
+            val discussion = checkVisibility(client, independent, chapterMarks, reviewMarks, owner, reviewer, reader)
             assertEquals(HttpStatusCode.Forbidden, decide(firstRelease.id, owner).status)
             assertEquals(HttpStatusCode.OK, decide(firstRelease.id, reviewer).status)
             assertEquals(HttpStatusCode.OK, publish(firstRelease.id).status)
+            assertEquals(emptyList(), client.get(chapterMarks).body<AnnotationView>().annotations)
+            checkReplies(client, chapterMarks, owner, reader, discussion)
             val firstFeed =
                 client
                     .get("/v1/article-feed?tag=browse-$suffix")
@@ -259,6 +279,167 @@ class ArticleSpaceRoutesTest {
                     .items
                     .any(),
             )
+            assertEquals(HttpStatusCode.NotFound, client.get(chapterMarks).status)
+            assertEquals(HttpStatusCode.NotFound, client.get(reviewMarks) { bearerAuth(reviewer) }.status)
+            assertEquals(
+                1,
+                client
+                    .get(independent)
+                    .body<AnnotationView>()
+                    .annotations.size,
+            )
+            verifyPrivateOrigins(client, base, annotationBase, hidden, owner, first.id, v2)
             assertEquals(b.id, client.get("/v1/articles/my/${b.id}") { bearerAuth(owner) }.body<Article>().id)
         }
+
+    private suspend fun verifyPrivateOrigins(
+        client: HttpClient,
+        base: String,
+        annotations: String,
+        hidden: SpaceRelease,
+        owner: String,
+        entry: Uuid,
+        revision: Uuid,
+    ) {
+        val space = base.substringAfterLast('/')
+        val query = "$annotations&revisionId=$revision&spaceId=$space&entryId=$entry"
+        val hid = "$query&releaseId=${hidden.id}"
+        val command =
+            AnnotationCommand(Uuid.random(), AnnotationAction.DISCUSS, selection = TextSelection(0, 0, 7, "Install"), text = "Private only")
+        assertEquals(HttpStatusCode.OK, annotate(client, hid, owner, command).status)
+
+        suspend fun workspace() = client.get("$base/workspace") { bearerAuth(owner) }.body<SpaceWorkspace>()
+        val changed =
+            client
+                .post("$base/draft") {
+                    bearerAuth(owner)
+                    contentType(ContentType.Application.Json)
+                    setBody(SaveSpaceDraft(checkNotNull(workspace().draftToken), hidden.manifest.copy(isPublic = true)))
+                }.body<SpaceDraftToken>()
+        val review =
+            client
+                .post("$base/review") {
+                    bearerAuth(owner)
+                    contentType(ContentType.Application.Json)
+                    setBody(changed)
+                }.body<SpaceRelease>()
+        val assigned = workspace().members.single { it.role == SpaceRole.REVIEWER }
+        client.post("$base/members") {
+            bearerAuth(owner)
+            contentType(ContentType.Application.Json)
+            setBody(SpaceMember(assigned.username, null))
+        }
+        val approved =
+            client.post("$base/review/${review.id}") {
+                bearerAuth(owner)
+                contentType(ContentType.Application.Json)
+                setBody(SpaceReviewDecision(true))
+            }
+        assertEquals(HttpStatusCode.OK, approved.status)
+        assertEquals(HttpStatusCode.OK, client.post("$base/publish/${review.id}") { bearerAuth(owner) }.status)
+        val visible = client.get("$query&releaseId=${review.id}").body<AnnotationView>().annotations
+        assertEquals(emptyList(), visible.flatMap { it.messages }.filter { it.text == "Private only" })
+        assertEquals(HttpStatusCode.NotFound, client.get(hid).status)
+    }
+
+    private suspend fun checkVisibility(
+        client: HttpClient,
+        independent: String,
+        chapterMarks: String,
+        reviewMarks: String,
+        owner: String,
+        reviewer: String,
+        reader: String,
+    ): AnnotationCommand {
+        val selected = TextSelection(0, 0, 7, "Install")
+        val highlight = AnnotationCommand(Uuid.random(), AnnotationAction.HIGHLIGHT, selection = selected)
+        val discussion = AnnotationCommand(Uuid.random(), AnnotationAction.DISCUSS, selection = selected, text = "Question")
+        assertEquals(HttpStatusCode.OK, annotate(client, independent, owner, highlight).status)
+        assertEquals(HttpStatusCode.OK, annotate(client, independent, owner, highlight).status)
+        val shared = client.get(independent).body<AnnotationView>()
+        assertFalse(shared.canWrite)
+        assertEquals(1, shared.annotations.size)
+        assertEquals(
+            shared.annotations.single().id,
+            client
+                .get(independent) { bearerAuth(reader) }
+                .body<AnnotationView>()
+                .annotations
+                .single()
+                .id,
+        )
+        assertEquals(HttpStatusCode.NotFound, client.get(chapterMarks).status)
+        assertEquals(HttpStatusCode.NotFound, client.get(reviewMarks).status)
+        assertEquals(HttpStatusCode.OK, annotate(client, reviewMarks, reviewer, discussion).status)
+        assertEquals(HttpStatusCode.NotFound, client.get(reviewMarks) { bearerAuth(reader) }.status)
+        return discussion
+    }
+
+    private suspend fun checkReplies(
+        client: HttpClient,
+        chapterMarks: String,
+        owner: String,
+        reader: String,
+        discussion: AnnotationCommand,
+    ) {
+        val publicDiscussion = discussion.copy(requestId = Uuid.random())
+        val thread = annotate(client, chapterMarks, reader, publicDiscussion).body<AnnotationView>().annotations.single()
+        val originalMessage = thread.messages.single().id
+        val reply = AnnotationCommand(Uuid.random(), AnnotationAction.REPLY, threadId = thread.id, text = "Reply")
+        assertEquals(
+            2,
+            annotate(client, chapterMarks, owner, reply)
+                .body<AnnotationView>()
+                .annotations
+                .single()
+                .messages.size,
+        )
+        assertEquals(
+            2,
+            annotate(client, chapterMarks, owner, reply)
+                .body<AnnotationView>()
+                .annotations
+                .single()
+                .messages.size,
+        )
+        val delete = AnnotationCommand(Uuid.random(), AnnotationAction.DELETE, threadId = thread.id, messageId = originalMessage)
+        assertEquals(HttpStatusCode.Forbidden, annotate(client, chapterMarks, owner, delete).status)
+        val remaining =
+            annotate(client, chapterMarks, reader, delete)
+                .body<AnnotationView>()
+                .annotations
+                .single()
+                .messages
+        assertNull(remaining.first().text)
+        assertEquals("Reply", remaining.last().text)
+        val resolve = AnnotationCommand(Uuid.random(), AnnotationAction.RESOLVE, threadId = thread.id)
+        assertEquals(
+            true,
+            annotate(client, chapterMarks, owner, resolve)
+                .body<AnnotationView>()
+                .annotations
+                .single()
+                .resolved,
+        )
+        val reopen = AnnotationCommand(Uuid.random(), AnnotationAction.REOPEN, threadId = thread.id)
+        assertEquals(
+            false,
+            annotate(client, chapterMarks, reader, reopen)
+                .body<AnnotationView>()
+                .annotations
+                .single()
+                .resolved,
+        )
+    }
+
+    suspend fun annotate(
+        client: HttpClient,
+        url: String,
+        token: String,
+        request: AnnotationCommand,
+    ) = client.post(url) {
+        bearerAuth(token)
+        contentType(ContentType.Application.Json)
+        setBody(request)
+    }
 }

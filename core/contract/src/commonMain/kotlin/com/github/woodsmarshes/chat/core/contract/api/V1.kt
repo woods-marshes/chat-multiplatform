@@ -281,6 +281,17 @@ class V1 {
         }
     }
 
+    @Resource("/annotations")
+    class Annotations(
+        val parent: V1 = V1(),
+        val articleId: Uuid,
+        val revisionId: Uuid,
+        val spaceId: Uuid? = null,
+        val entryId: Uuid? = null,
+        val releaseId: Uuid? = null,
+        val review: Boolean = false,
+    )
+
     @Resource("/spaces")
     class Spaces(
         val parent: V1 = V1(),
