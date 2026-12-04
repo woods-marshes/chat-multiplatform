@@ -7,6 +7,7 @@ import io.ktor.server.auth.principal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.exposed.v1.jdbc.transactions.suspendTransaction
+import java.sql.Connection
 import kotlin.uuid.Uuid
 
 /**
@@ -21,6 +22,12 @@ import kotlin.uuid.Uuid
 suspend fun <T> dbQuery(block: suspend () -> T): T =
     withContext(Dispatchers.IO) {
         suspendTransaction { block() }
+    }
+
+/** Keep visibility checks and the rows they authorize on one snapshot without locking readers. */
+suspend fun <T> readSnapshot(block: suspend () -> T): T =
+    withContext(Dispatchers.IO) {
+        suspendTransaction(transactionIsolation = Connection.TRANSACTION_REPEATABLE_READ, readOnly = true) { block() }
     }
 
 /**

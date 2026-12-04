@@ -30,17 +30,30 @@ function reviewRoomName(name) {
   return uuidPattern.test(revision) ? revision : null;
 }
 
+function accessError(reason = 'article-access-revoked') {
+  return Object.assign(new Error(reason), { reason });
+}
+
 async function authenticate(token, documentName) {
+  try {
+    return await verifyAccess(token, documentName);
+  } catch (error) {
+    throw accessError(error.reason === 'article-access-revoked' ? error.reason : 'article-auth-unavailable');
+  }
+}
+
+async function verifyAccess(token, documentName) {
   const review = reviewRoomName(documentName);
   const draftRoom = articleDraftRoomName(documentName);
-  if (!token || (!review && !draftRoom && !UUID_REGEX.test(documentName))) throw new Error('Forbidden');
+  if (!token || (!review && !draftRoom && !UUID_REGEX.test(documentName))) throw accessError();
   const authUrl = process.env.KTOR_AUTH_URL || 'http://localhost:9051/v1/auth/verify';
   const response = await fetch(authUrl, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
     redirect: 'error',
     signal: AbortSignal.timeout(3000),
   });
-  if (!response.ok) throw new Error('Unauthorized');
+  if (response.status === 401 || response.status === 403) throw accessError();
+  if (!response.ok) throw accessError('article-auth-unavailable');
   const { userId } = await response.json();
   const result = await dbPool.query(
     review
@@ -54,7 +67,7 @@ async function authenticate(token, documentName) {
          AND NOT EXISTS (SELECT 1 FROM article_draft_rooms r WHERE r.article_id = a.id)`,
     [review ?? draftRoom ?? documentName, userId],
   );
-  if (!result.rowCount) throw new Error('Forbidden');
+  if (!result.rowCount) throw accessError();
   return { userId, writable: !review && (!draftRoom || result.rows[0].writable) };
 }
 
@@ -85,10 +98,10 @@ const server = new Server({
       if (checking) return;
       checking = true;
       try {
-        if ((await authenticate(context.token, documentName)).userId !== context.userId) throw new Error('Forbidden');
-      } catch {
+        if ((await authenticate(context.token, documentName)).userId !== context.userId) throw accessError();
+      } catch (error) {
         clearInterval(context.timer);
-        connection.close({ code: 4403, reason: 'Authorization no longer valid' });
+        connection.close({ reason: error.reason ?? 'article-auth-unavailable' });
       } finally {
         checking = false;
       }
@@ -97,12 +110,7 @@ const server = new Server({
   },
 
   async beforeHandleMessage({ context, connection, documentName, document, update }) {
-    try {
-      if ((await authenticate(context.token, documentName)).userId !== context.userId) throw new Error('Forbidden');
-    } catch {
-      connection.close({ code: 4403, reason: 'Authorization no longer valid' });
-      throw new Error('Forbidden');
-    }
+    if ((await authenticate(context.token, documentName)).userId !== context.userId) throw accessError();
     const roomId = articleDraftRoomName(documentName);
     const reviewId = reviewRoomName(documentName);
     if (!roomId && !reviewId) return;
@@ -145,7 +153,7 @@ const server = new Server({
   },
 
   async onTokenSync({ context, token, documentName }) {
-    if ((await authenticate(token, documentName)).userId !== context.userId) throw new Error('Forbidden');
+    if ((await authenticate(token, documentName)).userId !== context.userId) throw accessError();
     context.token = token;
   },
 

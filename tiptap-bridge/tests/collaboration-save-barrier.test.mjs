@@ -217,12 +217,19 @@ test('two real collaboration clients capture deletions and retry the same checkp
     const { rows: [merged] } = await pool.query('SELECT parent_id,merge_parent_id FROM article_revisions WHERE id=$1', [combined.data.revisionId]);
     assert.deepEqual(merged, { parent_id: afterEdit.revisionId, merge_parent_id: proposed.revisionId });
     assert.equal((await pool.query('SELECT published_revision_id FROM articles WHERE id=$1', [article])).rows[0].published_revision_id, null);
+    const close = waitFor('Retired editor did not receive a document close', done => {
+      mergedEditor.on('close', ({ event }) => done(event));
+    });
     const reverted = await history(mergedEditor, 'revert', { revisionId: combined.data.revisionId, targetId: combined.data.revisionId });
     assert.ok(reverted.data?.roomId, reverted.error);
     const restored = await connect(nextEndpoint, `draft:${reverted.data.roomId}`);
     assert.equal(text(restored.document).toString(), 'AD!');
     const { rows: [revert] } = await pool.query('SELECT parent_id,merge_parent_id FROM article_revisions WHERE id=$1', [reverted.data.revisionId]);
     assert.deepEqual(revert, { parent_id: combined.data.revisionId, merge_parent_id: null });
+    mergedEditor.sendStateless('check-access');
+    const event = await close;
+    assert.equal(event.code, 1000);
+    assert.equal(event.reason, 'article-access-revoked');
   } finally {
     await stopService();
     if (auth.listening) await new Promise(resolve => auth.close(resolve));

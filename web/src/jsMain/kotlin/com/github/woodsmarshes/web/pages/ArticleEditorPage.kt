@@ -5,6 +5,7 @@ import com.github.woodsmarshes.chat.core.datastore.ArticleRecoveryIndex
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.AuthSessionSnapshot
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
+import com.github.woodsmarshes.chat.core.network.api.rest.isRetryableArticleRead
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.koinInject
@@ -49,6 +50,7 @@ val ArticleEditorPage =
         val (error, setError) = useState<String?>(null)
         val (loading, setLoading) = useState(true)
         val (busy, setBusy) = useState(false)
+        val (needsRefresh, setNeedsRefresh) = useState(false)
         val (pending, setPending) = useState<PublishArticleRevisionRequest?>(null)
         val (save, setSave) = useState<((String, Boolean, (String?) -> Unit) -> Unit)?>(null)
         val onSaveReady =
@@ -65,6 +67,7 @@ val ArticleEditorPage =
             setLoading(true)
             setBusy(false)
             setPending(null)
+            setNeedsRefresh(false)
             inFlight.current = false
             try {
                 if (review != null) {
@@ -86,10 +89,10 @@ val ArticleEditorPage =
                             id?.let { api.getMyArticle(it) }
                         } catch (error: CancellationException) {
                             throw error
-                        } catch (_: ResponseException) {
-                            null
-                        } catch (_: Throwable) {
-                            recovered = id?.let { recoveryIndex.room(actor, it) }?.let { "draft:$it" }
+                        } catch (error: Exception) {
+                            if (error !is ResponseException || isRetryableArticleRead(error.response.status.value)) {
+                                recovered = id?.let { recoveryIndex.room(actor, it) }?.let { "draft:$it" }
+                            }
                             setOfflineRoom(recovered)
                             null
                         }
@@ -129,14 +132,38 @@ val ArticleEditorPage =
             setBusy(true)
             setError(null)
 
+            suspend fun refreshPublication() {
+                setPending(null)
+                setNeedsRefresh(true)
+                try {
+                    setArticle(api.getMyArticle(own.id))
+                    setNeedsRefresh(false)
+                    setError("The published version changed. Review the latest version before publishing again.")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    setError("The published version changed. Retry to refresh its status.")
+                }
+            }
+
             fun finish(request: PublishArticleRevisionRequest?) {
                 if (scope.current !== page) return
                 page.launch {
                     try {
+                        if (publish && needsRefresh) {
+                            refreshPublication()
+                            return@launch
+                        }
                         if (request != null) api.publish(own.id, request)
                         Router.navigate("/articles/${own.id}" + if (request == null) "/preview" else "")
                     } catch (e: CancellationException) {
                         throw e
+                    } catch (error: ResponseException) {
+                        if (error.response.status.value == 409) {
+                            refreshPublication()
+                        } else {
+                            setError("Could not publish the saved version. Try again.")
+                        }
                     } catch (_: Exception) {
                         setError("Could not publish the saved version. Try again.")
                     } finally {
@@ -146,7 +173,7 @@ val ArticleEditorPage =
                 }
             }
 
-            if (publish && pending != null) {
+            if (publish && (needsRefresh || pending != null)) {
                 finish(pending)
             } else {
                 val requestId = Uuid.random()
@@ -199,7 +226,23 @@ val ArticleEditorPage =
                     TiptapEditorBridge {
                         key = Key("${session.generation}:${network.baseUrl}:$rawId")
                         offlineEntry = own == null
-                        if (own != null) this.onSaveReady = onSaveReady
+                        if (own != null) {
+                            this.onSaveReady = onSaveReady
+                            onMainRoomChanged = { room ->
+                                val next = room.takeIf { it.startsWith("draft:") }?.removePrefix("draft:")?.let(Uuid::parseOrNull)
+                                if (next != null) {
+                                    scope.current?.launch {
+                                        try {
+                                            recoveryIndex.remember(actor, own.id, next)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            setError("Could not update the offline recovery room.")
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         collabUrl = resolveCollabUrl(network)
                         roomId = own?.let { "draft:${it.draftRoomId ?: it.id}" } ?: offlineRoom
                         this.token = token

@@ -90,7 +90,7 @@ function EditorApp() {
     };
   }, []);
 
-  return config && <SimpleEditor {...config} nativeCommands={nativeCommands} shellPhase={shellPhase}
+  return config && <SimpleEditor {...config} onMainRoomChanged={room => window.kmpJsBridge?.callNative('onMainRoomChanged', { room })} nativeCommands={nativeCommands} shellPhase={shellPhase}
     recoveryHost={config.useHostStorage ? recoveryHost : undefined} onSaveReady={onSaveReady} />;
 }
 

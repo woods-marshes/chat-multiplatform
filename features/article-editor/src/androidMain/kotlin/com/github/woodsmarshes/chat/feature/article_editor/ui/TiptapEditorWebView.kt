@@ -54,6 +54,7 @@ actual fun TiptapEditorWebView(
     publishRequested: Boolean,
     onSaveReady: (Boolean) -> Unit,
     onSaveResult: (String, String?) -> Unit,
+    onMainRoomChanged: (String) -> Unit,
     collabUrl: String?,
     roomId: String?,
     token: String?,
@@ -104,6 +105,7 @@ actual fun TiptapEditorWebView(
 
     key(attempt) {
         val recoveryScope = rememberCoroutineScope()
+        val currentRoomChanged by rememberUpdatedState(onMainRoomChanged)
         val currentOnSaveReady by rememberUpdatedState(onSaveReady)
         val currentOnSaveResult by rememberUpdatedState(onSaveResult)
 
@@ -122,6 +124,28 @@ actual fun TiptapEditorWebView(
         }
 
         DisposableEffect(jsBridge, state) {
+            val roomHandler =
+                object : IJsMessageHandler {
+                    override fun methodName() = "onMainRoomChanged"
+
+                    override fun handle(
+                        message: JsMessage,
+                        navigator: WebViewNavigator?,
+                        callback: (String) -> Unit,
+                    ) {
+                        val room =
+                            runCatching {
+                                json
+                                    .parseToJsonElement(
+                                        message.params,
+                                    ).jsonObject["room"]
+                                    ?.jsonPrimitive
+                                    ?.content
+                            }.getOrNull()
+                        if (room != null) currentRoomChanged(room)
+                        callback("ok")
+                    }
+                }
             val saveReadyHandler =
                 object : IJsMessageHandler {
                     override fun methodName(): String = "onSaveReady"
@@ -207,6 +231,7 @@ actual fun TiptapEditorWebView(
                     }
                 }
             jsBridge.register(phaseHandler)
+            jsBridge.register(roomHandler)
             jsBridge.register(saveReadyHandler)
             jsBridge.register(saveResultHandler)
             jsBridge.register(readyHandler)
@@ -214,6 +239,7 @@ actual fun TiptapEditorWebView(
             onDispose {
                 jsBridge.unregister(recoveryHandler)
                 jsBridge.unregister(phaseHandler)
+                jsBridge.unregister(roomHandler)
                 jsBridge.unregister(saveReadyHandler)
                 jsBridge.unregister(saveResultHandler)
                 jsBridge.unregister(readyHandler)

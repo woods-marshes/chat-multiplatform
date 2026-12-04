@@ -20,6 +20,7 @@ import com.github.woodsmarshes.chat.core.model.error.ArticleError
 import com.github.woodsmarshes.chat.core.model.error.AuthError
 import com.github.woodsmarshes.chat.core.model.error.UserError
 import com.github.woodsmarshes.chat.core.model.presentation.ArticleListUiModel
+import com.github.woodsmarshes.chat.core.network.api.rest.isRetryableArticleRead
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -140,6 +141,70 @@ class ArticleEditorViewModelTest {
             assertNull(vm.uiState.value.roomId)
             vm.onSaveResult(id, Uuid.random().toString())
             assertTrue(published.isEmpty())
+        }
+
+    @Test
+    fun conflictRequiresAnotherPublishWithTheRefreshedBase() =
+        runTest {
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val competing = Uuid.random()
+            val requests = mutableListOf<PublishArticleRevisionRequest>()
+            val repo =
+                object : ArticleRepository by FakeArticleRepository(Ok(storedArticle())) {
+                    override suspend fun getArticle(
+                        getMyArticle: Boolean,
+                        articleId: Uuid,
+                    ): Flow<Result<Article?, ArticleError>> =
+                        flowOf(Ok(storedArticle().copy(publishedRevisionId = competing.takeIf { requests.isNotEmpty() })))
+
+                    override suspend fun publish(
+                        id: Uuid,
+                        request: PublishArticleRevisionRequest,
+                    ): Result<Unit, ArticleError> {
+                        requests += request
+                        return if (requests.size == 1) Err(ArticleError.RevisionConflict) else Ok(Unit)
+                    }
+                }
+            val vm = ArticleEditorViewModel(repo, FakeUserRepository(me()), FakeAuthRepository(), articleId)
+            vm.onSaveReady(true)
+            repeat(2) {
+                vm.saveArticle(ArticleStatus.PUBLISHED)
+                vm.onSaveResult(assertNotNull(vm.uiState.value.saveRequestId), Uuid.random().toString())
+                advanceUntilIdle()
+                assertEquals(it + 1, requests.size)
+            }
+            assertNull(requests.first().expectedPublishedRevisionId)
+            assertEquals(competing, requests.last().expectedPublishedRevisionId)
+            assertTrue(vm.uiState.value.isSaved)
+        }
+
+    @Test
+    fun temporaryHttpFailuresAllowRecoveryButMissingOrDeniedArticlesDoNot() {
+        listOf(408, 429, 500, 502, 503, 504).forEach { assertTrue(isRetryableArticleRead(it)) }
+        listOf(400, 401, 403, 404, 410).forEach { assertFalse(isRetryableArticleRead(it)) }
+    }
+
+    @Test
+    fun offlineReopenUsesRotatedMainRoom() =
+        runTest {
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val auth = FakeAuthRepository(flowOf(AuthSessionSnapshot(1, me(), "http://127.0.0.1:9051", "token")))
+            val rooms = mutableMapOf<Uuid, Uuid>()
+
+            fun editor(result: Result<Article?, ArticleError>) =
+                ArticleEditorViewModel(
+                    FakeArticleRepository(result),
+                    FakeUserRepository(me()),
+                    auth,
+                    articleId,
+                    recoveryIndex = Pair({ _, id -> rooms[id] }, { _, id, room -> rooms[id] = room }),
+                )
+            val vm = editor(Ok(storedArticle()))
+            val next = Uuid.random()
+            vm.onMainRoomChanged("draft:$next")
+            val offline = editor(Err(ArticleError.Unknown("unavailable")))
+            assertEquals("draft:$next", offline.uiState.value.roomId)
+            assertNull(editor(Err(ArticleError.PermissionDenied)).uiState.value.roomId)
         }
 
     /** [loadResult] null models a load that emits nothing at all. */

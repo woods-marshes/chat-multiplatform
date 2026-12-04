@@ -13,6 +13,8 @@ import io.ktor.client.plugins.resources.post
 import io.ktor.client.request.setBody
 import kotlin.uuid.Uuid
 
+fun isRetryableArticleRead(status: Int): Boolean = status == 408 || status == 429 || status in 500..599
+
 class ArticleApi(
     private val client: HttpClient,
 ) {

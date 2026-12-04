@@ -222,6 +222,12 @@ class ArticleSpaceRoutesTest {
                     .items
                     .single()
             assertEquals(second.id, firstFeed.entryId)
+            val after =
+                client
+                    .get(
+                        "/v1/article-feed?tag=browse-$suffix&beforeTime=${firstFeed.publishedAt}&beforeId=${firstFeed.id}",
+                    ).body<ArticleFeedPage>()
+            assertEquals(emptyList(), after.items)
             assertEquals(
                 v1,
                 client
@@ -428,6 +434,15 @@ class ArticleSpaceRoutesTest {
         }
         val latest = client.get(source).body<AnnotationReplies>()
         assertEquals(40, latest.messages.size)
+        val preview =
+            client
+                .get(url)
+                .body<AnnotationView>()
+                .annotations
+                .single { it.id == mark.id }
+        assertEquals(42, preview.messageCount)
+        assertEquals(latest.messages, preview.messages)
+        assertEquals(latest.next, preview.olderMessage)
         val older = client.get("$source&beforeMessage=${assertNotNull(latest.next)}").body<AnnotationReplies>()
         assertEquals(listOf("Full article comment", "Reply 0"), older.messages.map { it.text })
         assertNull(mark.position)

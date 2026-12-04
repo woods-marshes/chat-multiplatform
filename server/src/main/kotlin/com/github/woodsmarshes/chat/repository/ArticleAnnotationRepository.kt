@@ -19,19 +19,25 @@ import com.github.woodsmarshes.chat.repository.database.schema.ArticleRevisions
 import com.github.woodsmarshes.chat.repository.database.schema.Articles
 import com.github.woodsmarshes.chat.repository.database.schema.Users
 import com.github.woodsmarshes.chat.utils.dbQuery
+import com.github.woodsmarshes.chat.utils.readSnapshot
 import org.jetbrains.exposed.v1.core.ResultRow
+import org.jetbrains.exposed.v1.core.RowNumber
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.alias
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.count
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.less
+import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.insertIgnore
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import java.security.MessageDigest
@@ -62,7 +68,7 @@ class ArticleAnnotationRepository(
         actor: Uuid?,
         before: Uuid? = null,
     ): AnnotationView =
-        dbQuery {
+        readSnapshot {
             view(access(target, actor), target.revisionId, actor, before)
         }
 
@@ -72,7 +78,7 @@ class ArticleAnnotationRepository(
         command: AnnotationCommand,
     ): AnnotationView =
         dbQuery {
-            val access = access(target, actor)
+            val access = access(target, actor, lock = true)
             if ((command.text?.length ?: 0) > 4000 || (command.selection?.quote?.length ?: 0) > 1000) invalid()
             if (!recordRequest(actor, "${access.scope}:${target.revisionId}", command)) {
                 return@dbQuery view(access, target.revisionId, actor)
@@ -247,6 +253,7 @@ class ArticleAnnotationRepository(
     private fun access(
         target: AnnotationTarget,
         actor: Uuid?,
+        lock: Boolean = false,
     ): Access {
         val (articleId, revision, space, entry, release, review) = target
         var manager = false
@@ -260,7 +267,7 @@ class ArticleAnnotationRepository(
                 "article:$articleId"
             } else {
                 if (entry == null || release == null) invalid()
-                val (chapter, manages) = spaces.annotationAccess(space, entry, release, actor, review)
+                val (chapter, manages) = spaces.annotationAccess(space, entry, release, actor, review, lock)
                 if (chapter.articleId != articleId || chapter.revisionId != revision) fail(ArticleError.NotFound)
                 manager = manages
                 if (!review && spaces.isPublicAnnotationEntry(space, entry, release)) sharePath = "/#/spaces/$space/public/$entry"
@@ -273,7 +280,7 @@ class ArticleAnnotationRepository(
             Articles
                 .selectAll()
                 .where { (Articles.id eq articleId) and Articles.deletedAt.isNull() }
-                .forUpdate()
+                .let { if (lock) it.forUpdate() else it }
                 .singleOrNull() ?: fail(ArticleError.NotFound)
         if (space == null) {
             if (article[Articles.publishedRevisionId] != revision) fail(ArticleError.NotFound)
@@ -342,7 +349,7 @@ class ArticleAnnotationRepository(
         thread: Uuid,
         before: Uuid?,
     ): AnnotationReplies =
-        dbQuery {
+        readSnapshot {
             val access = access(target, actor)
             val row =
                 Threads
@@ -373,7 +380,7 @@ class ArticleAnnotationRepository(
         command: AnnotationCommand,
     ): String =
         dbQuery {
-            val access = access(target, null)
+            val access = access(target, null, lock = true)
             val path = access.sharePath ?: fail(ArticleError.NotFound)
             recordRequest(actor, "forward:${access.scope}:${target.revisionId}", command)
             path
@@ -413,25 +420,49 @@ class ArticleAnnotationRepository(
                 .take(31)
                 .toList()
         val threads = candidates.take(30)
+        val ids = threads.map { it[Threads.id].value }
+        val position =
+            RowNumber()
+                .over()
+                .partitionBy(Messages.thread)
+                .orderBy(Messages.id, SortOrder.DESC)
+                .alias("position_in_thread")
+        val count =
+            Messages.body
+                .count()
+                .over()
+                .partitionBy(Messages.thread)
+                .alias("live_count")
+        val ranked =
+            (Messages innerJoin Users)
+                .select(Messages.id, Messages.thread, Users.username, Messages.author, Messages.body, position, count)
+                .where { Messages.thread inList ids }
+                .apply { access.allowedReleases?.let { allowed -> andWhere { Messages.originRelease inList allowed } } }
+                .alias("ranked_messages")
         val messages =
-            threads.associate { row ->
-                val id = row[Threads.id].value
-                val query =
-                    (Messages innerJoin Users).selectAll().where { Messages.thread eq id }.apply {
-                        access.allowedReleases?.let { allowed -> andWhere { Messages.originRelease inList allowed } }
-                    }
-                val count =
-                    query
-                        .copy()
-                        .andWhere { Messages.body.isNotNull() }
-                        .count()
-                        .toInt()
-                val page =
-                    query.orderBy(Messages.id, SortOrder.DESC).limit(41).map {
-                        AnnotationMessage(it[Messages.id].value, it[Users.username], it[Messages.body], actor == it[Messages.author].value)
-                    }
-                val items = page.take(40).asReversed()
-                id to (count to AnnotationReplies(items, items.firstOrNull()?.id?.takeIf { page.size > 40 }))
+            ranked
+                .select(
+                    ranked[Messages.id],
+                    ranked[Messages.thread],
+                    ranked[Users.username],
+                    ranked[Messages.author],
+                    ranked[Messages.body],
+                    ranked[count],
+                ).where {
+                    ranked[position] lessEq
+                        41L
+                }.orderBy(ranked[Messages.id], SortOrder.DESC)
+                .groupBy { it[ranked[Messages.thread]].value }
+        val reportCount = Reports.actor.count()
+        val reports =
+            if (moderator && ids.isNotEmpty()) {
+                Reports
+                    .select(Reports.thread, reportCount)
+                    .where { Reports.thread inList ids }
+                    .groupBy(Reports.thread)
+                    .associate { it[Reports.thread].value to it[reportCount].toInt() }
+            } else {
+                emptyMap()
             }
         val marks =
             threads.map { row ->
@@ -448,6 +479,16 @@ class ArticleAnnotationRepository(
                         ?: original
                 val owner = actor == row[Threads.author].value
                 val id = row[Threads.id].value
+                val page = messages[id].orEmpty()
+                val replies =
+                    page.take(40).asReversed().map {
+                        AnnotationMessage(
+                            it[ranked[Messages.id]].value,
+                            it[ranked[Users.username]],
+                            it[ranked[Messages.body]],
+                            actor == it[ranked[Messages.author]].value,
+                        )
+                    }
                 ArticleAnnotation(
                     id,
                     row[Users.username],
@@ -457,21 +498,12 @@ class ArticleAnnotationRepository(
                     row[Threads.resolved],
                     owner || access.maintainer,
                     owner && !row[Threads.discussion],
-                    messages.getValue(id).second.messages,
+                    replies,
                     fullArticle = row[Threads.fullArticle],
                     hidden = row[Threads.hidden],
-                    reportCount =
-                        if (moderator) {
-                            Reports
-                                .selectAll()
-                                .where { Reports.thread eq id }
-                                .count()
-                                .toInt()
-                        } else {
-                            0
-                        },
-                    messageCount = messages.getValue(id).first,
-                    olderMessage = messages.getValue(id).second.next,
+                    reportCount = reports[id] ?: 0,
+                    messageCount = page.firstOrNull()?.get(ranked[count])?.toInt() ?: 0,
+                    olderMessage = replies.firstOrNull()?.id?.takeIf { page.size > 40 },
                 )
             }
         val reactions = Reactions.selectAll().where { Reactions.scope eq access.scope }

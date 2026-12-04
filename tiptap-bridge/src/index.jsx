@@ -27,6 +27,7 @@ export function TiptapEditorBridge({
     title,
     onTitleChange,
     onSaveReady,
+    onMainRoomChanged,
     content,
     recoveryActor,
     offlineEntry,
@@ -42,6 +43,7 @@ export function TiptapEditorBridge({
       title={title}
       onTitleChange={onTitleChange}
       onSaveReady={onSaveReady}
+      onMainRoomChanged={onMainRoomChanged}
       initialContent={initialValue}
       recoveryActor={recoveryActor}
       offlineEntry={offlineEntry}

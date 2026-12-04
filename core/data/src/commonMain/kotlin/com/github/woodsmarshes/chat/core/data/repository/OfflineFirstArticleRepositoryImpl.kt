@@ -19,7 +19,9 @@ import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.error.ArticleError
 import com.github.woodsmarshes.chat.core.model.presentation.ArticleListUiModel
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
+import com.github.woodsmarshes.chat.core.network.api.rest.isRetryableArticleRead
 import com.github.woodsmarshes.chat.core.network.ktor.bindApi
+import com.github.woodsmarshes.chat.core.network.ktor.toDomainError
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CancellationException
@@ -59,7 +61,15 @@ class OfflineFirstArticleRepositoryImpl(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: ResponseException) {
-                    emit(Err(if (e.response.status.value == 403) ArticleError.PermissionDenied else ArticleError.NotFound))
+                    val status = e.response.status.value
+                    val error =
+                        when {
+                            isRetryableArticleRead(status) -> ArticleError.Unknown("Article request unavailable")
+                            status == 401 || status == 403 -> ArticleError.PermissionDenied
+                            status == 404 -> ArticleError.NotFound
+                            else -> ArticleError.OperationFailed
+                        }
+                    emit(Err(error))
                 } catch (_: Exception) {
                     emit(Err(ArticleError.Unknown("Article request unavailable")))
                 }
@@ -98,7 +108,14 @@ class OfflineFirstArticleRepositoryImpl(
     ): Result<Unit, ArticleError> =
         sessionOperation {
             coroutineBinding {
-                bindApi(ArticleError::Unknown) { articleApi.publish(id, request) }
+                try {
+                    articleApi.publish(id, request)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ResponseException) {
+                    if (e.response.status.value == 409) Err(ArticleError.RevisionConflict).bind()
+                    e.toDomainError<ArticleError>(ArticleError::Unknown).bind()
+                }
                 // The receipt is authoritative; a failed cache refresh is not a failed publication.
                 try {
                     articleDao.upsertAll(listOf(articleApi.getArticle(id).toDBArticle(isAuthorCopy = false)))

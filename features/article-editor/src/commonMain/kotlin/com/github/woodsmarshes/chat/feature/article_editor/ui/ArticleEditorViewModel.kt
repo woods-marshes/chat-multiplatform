@@ -48,6 +48,7 @@ class ArticleEditorViewModel(
 
     private var activeArticleId: Uuid? = articleId
     private var publishedRevisionId: Uuid? = null
+    private var needsPublicationRefresh = false
     private var loadJob: Job? = null
     private var publicationJob: Job? = null
     private var pendingPublication: PublishArticleRevisionRequest? = null
@@ -223,6 +224,28 @@ class ArticleEditorViewModel(
         _uiState.update { it.copy(isLoading = false, error = strings.articleLoadFailed) }
     }
 
+    fun onMainRoomChanged(room: String) {
+        val state = _uiState.value
+        val id = activeArticleId ?: return
+        if (invitedRoom != null || !room.startsWith("draft:")) return
+        val next = Uuid.parseOrNull(room.removePrefix("draft:")) ?: return
+        viewModelScope.launch {
+            val session = authRepository.observeAuthSession()?.first() ?: return@launch
+            if (session.generation != state.sessionGeneration || session.user?.id?.toString() != state.accountId ||
+                session.serverBaseUrl != state.serverInstance
+            ) {
+                return@launch
+            }
+            try {
+                recoveryIndex.second(session, id, next)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.warn(e) { "Unable to update the recovery room" }
+            }
+        }
+    }
+
     fun onSaveReady(ready: Boolean) {
         _uiState.update { it.copy(canSave = ready && it.isLoaded) }
     }
@@ -231,6 +254,11 @@ class ArticleEditorViewModel(
         val state = _uiState.value
         if (!state.canSave || state.isSaving) return
         val publish = status == ArticleStatus.PUBLISHED
+        if (publish && needsPublicationRefresh) {
+            _uiState.update { it.copy(isSaving = true) }
+            publicationJob = viewModelScope.launch { refreshConflictingPublication(checkNotNull(activeArticleId)) }
+            return
+        }
         val retry = pendingPublication.takeIf { publish }
         if (retry != null) {
             _uiState.update { it.copy(isSaving = true, error = null) }
@@ -286,9 +314,25 @@ class ArticleEditorViewModel(
                         _uiState.update { it.copy(isSaving = false, isSaved = true, isNew = false) }
                     }.onErr {
                         log.warn { "[editor] publish article $id failed: $it" }
-                        saveFailed()
+                        if (it == ArticleError.RevisionConflict) {
+                            pendingPublication = null
+                            needsPublicationRefresh = true
+                            refreshConflictingPublication(id)
+                        } else {
+                            saveFailed()
+                        }
                     }
             }
+    }
+
+    private suspend fun refreshConflictingPublication(id: Uuid) {
+        articleRepository.getArticle(true, id).first().onOk { latest ->
+            if (latest != null) {
+                publishedRevisionId = latest.publishedRevisionId
+                needsPublicationRefresh = false
+            }
+        }
+        _uiState.update { it.copy(isSaving = false, error = strings.articlePublishConflict) }
     }
 
     private fun saveFailed() {

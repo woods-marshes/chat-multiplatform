@@ -191,6 +191,7 @@
     <string name="article_save_draft">存草稿</string>
     <string name="article_publish">发布</string>
     <string name="article_not_found">文章未找到</string>
+    <string name="article_publish_conflict">公开版本已变化。本次没有发布；请核对最新版本后再点击发布。</string>
     <string name="article_save_failed">保存失败</string>
     <string name="article_untitled">无标题</string>
 

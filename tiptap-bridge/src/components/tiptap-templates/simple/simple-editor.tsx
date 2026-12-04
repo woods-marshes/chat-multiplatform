@@ -212,13 +212,20 @@ function newId() {
 export function SimpleEditor(props: SimpleEditorProps) {
   const [roomId, setRoomId] = useState(props.roomId)
   const [mainRoom, setMainRoom] = useState(props.roomId)
-  const changeRoom = (id: string, main = false) => { if (main) setMainRoom(id); setRoomId(id) }
+  const changeRoom = (id: string, main = false) => {
+    if (main) {
+      setMainRoom(id)
+      props.onMainRoomChanged?.(id)
+    }
+    setRoomId(id)
+  }
   return <RoomEditor key={roomId} {...props} roomId={roomId} changeRoom={changeRoom} hostRoom={roomId === mainRoom} isolatedEntry={!props.onSaveReady} />
 }
 
 type SaveDraft = (id: string, publish: boolean, done: (revisionId: string | null) => void) => void
 
 interface SimpleEditorProps {
+  onMainRoomChanged?: (room: string) => void
   onSaveReady?: (save: SaveDraft | null) => void
   title?: string
   onTitleChange?: (newTitle: string) => void
@@ -300,8 +307,16 @@ function RoomEditor({
     let transport: HocuspocusProviderWebsocket | null = null
     const key = recoveryKey(recoveryInstance, recoveryActor, roomId)
     const recovery = articleRecovery(key, ydoc, recoveryHost)
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const unavailable = () => {
+      if (disposed || retry !== undefined) return
+      setCollabSynced(false)
+      transport?.disconnect()
+      retry = setTimeout(() => { retry = undefined; if (!disposed) void transport?.connect() }, 3000)
+    }
     const denied = () => {
       if (disposed) return
+      clearTimeout(retry)
       setRevoked(true)
       setReadOnly(true)
       setCollabSynced(false)
@@ -338,8 +353,12 @@ function RoomEditor({
           if (state) { setKnownState(true); measure('synchronized') }
         },
         onDisconnect: () => setCollabSynced(false),
-        onClose: ({ event }) => { setCollabSynced(false); if (event.code === 4403) denied() },
-        onAuthenticationFailed: denied,
+        onClose: ({ event }) => {
+          setCollabSynced(false)
+          if (event.code === 4403 || event.reason === 'article-access-revoked') denied()
+          else if (event.reason === 'article-auth-unavailable') unavailable()
+        },
+        onAuthenticationFailed: ({ reason }) => reason === 'article-auth-unavailable' ? unavailable() : denied(),
         onOutgoingMessage: () => { metrics.current.sentFrames++ },
         onMessage: ({ event }) => { metrics.current.frames++; metrics.current.bytes += event.data?.byteLength ?? 0 },
       })
@@ -350,6 +369,7 @@ function RoomEditor({
     })()
     return () => {
       disposed = true
+      clearTimeout(retry)
       recovery.close()
       connection?.destroy()
       transport?.destroy()

@@ -28,16 +28,26 @@ import com.github.woodsmarshes.chat.repository.database.schema.ArticleSpaces
 import com.github.woodsmarshes.chat.repository.database.schema.Articles
 import com.github.woodsmarshes.chat.repository.database.schema.Users
 import com.github.woodsmarshes.chat.utils.dbQuery
+import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.exposed.v1.core.Column
 import org.jetbrains.exposed.v1.core.JoinType
+import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.TextColumnType
+import org.jetbrains.exposed.v1.core.alias
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.castTo
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.less
+import org.jetbrains.exposed.v1.core.notExists
 import org.jetbrains.exposed.v1.core.or
+import org.jetbrains.exposed.v1.core.regexp
+import org.jetbrains.exposed.v1.core.vendors.H2Dialect
+import org.jetbrains.exposed.v1.core.vendors.currentDialect
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -47,6 +57,7 @@ import org.jetbrains.exposed.v1.jdbc.update
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import org.jetbrains.exposed.v1.json.contains as jsonContains
 
 class ArticleSpaceRepository {
     suspend fun create(
@@ -374,8 +385,9 @@ class ArticleSpaceRepository {
         releaseId: Uuid,
         user: Uuid?,
         review: Boolean,
+        lock: Boolean,
     ): Pair<SpaceEntry, Boolean> {
-        val space = find(id, lock = true)
+        val space = find(id, lock = lock)
         val role = user?.let { role(space, it) }
         val publication =
             if (review) {
@@ -443,13 +455,12 @@ class ArticleSpaceRepository {
             if (time != null && beforeId != null) {
                 standalone.andWhere { (Articles.publishedAt less time) or ((Articles.publishedAt eq time) and (Articles.id less beforeId)) }
             }
+            if (tag != null) standalone.andWhere { Articles.tags.hasFeedTag(tag) }
             val independent =
                 standalone
                     .orderBy(Articles.publishedAt, SortOrder.DESC)
                     .orderBy(Articles.id, SortOrder.DESC)
-                    .asSequence()
-                    .filter { tag == null || tag in it[Articles.tags] }
-                    .take(21)
+                    .limit(21)
                     .map {
                         ArticleFeedItem(
                             it[Articles.id].value,
@@ -461,7 +472,8 @@ class ArticleSpaceRepository {
                     }.toList()
             // Choose the canonical space before applying the cursor or tag
             // Otherwise a duplicate can appear on a later page.
-            val chapters =
+            val earlier = ArticleSpaceFeed.alias("earlier")
+            val chapterQuery =
                 (ArticleSpaceFeed innerJoin Articles innerJoin Users)
                     .select(
                         Articles.id,
@@ -478,10 +490,31 @@ class ArticleSpaceRepository {
                         ArticleSpaceFeed.spaceId,
                         ArticleSpaceFeed.entryId,
                     ).where { Articles.deletedAt.isNull() and Articles.publishedRevisionId.isNull() }
-                    .orderBy(ArticleSpaceFeed.announcedAt, SortOrder.ASC)
-                    .orderBy(ArticleSpaceFeed.spaceId, SortOrder.ASC)
-                    .asSequence()
-                    .distinctBy { it[Articles.id].value }
+                    .andWhere {
+                        notExists(
+                            earlier.select(earlier[ArticleSpaceFeed.articleId]).where {
+                                (earlier[ArticleSpaceFeed.articleId] eq ArticleSpaceFeed.articleId) and
+                                    (
+                                        (earlier[ArticleSpaceFeed.announcedAt] less ArticleSpaceFeed.announcedAt) or
+                                            (
+                                                (earlier[ArticleSpaceFeed.announcedAt] eq ArticleSpaceFeed.announcedAt) and
+                                                    (earlier[ArticleSpaceFeed.spaceId] less ArticleSpaceFeed.spaceId)
+                                            )
+                                    )
+                            },
+                        )
+                    }
+            if (time != null && beforeId != null) {
+                chapterQuery.andWhere {
+                    (ArticleSpaceFeed.announcedAt less time) or ((ArticleSpaceFeed.announcedAt eq time) and (Articles.id less beforeId))
+                }
+            }
+            if (tag != null) chapterQuery.andWhere { ArticleSpaceFeed.tags.hasFeedTag(tag) }
+            val chapters =
+                chapterQuery
+                    .orderBy(ArticleSpaceFeed.announcedAt, SortOrder.DESC)
+                    .orderBy(Articles.id, SortOrder.DESC)
+                    .limit(21)
                     .map {
                         ArticleFeedItem(
                             it[Articles.id].value,
@@ -492,11 +525,19 @@ class ArticleSpaceRepository {
                             it[ArticleSpaceFeed.spaceId].value,
                             it[ArticleSpaceFeed.entryId],
                         )
-                    }.filter { tag == null || tag in it.tags }
-                    .filter { time == null || beforeId == null || it.publishedAt < time || (it.publishedAt == time && it.id < beforeId) }
+                    }
             val order = compareByDescending<ArticleFeedItem> { it.publishedAt }.thenByDescending { it.id }
             val page = (independent.asSequence() + chapters).sortedWith(order).take(21).toList()
             ArticleFeedPage(page.take(20), page.getOrNull(19)?.takeIf { page.size > 20 }?.let { ArticleFeedCursor(it.publishedAt, it.id) })
+        }
+
+    private fun Column<List<String>>.hasFeedTag(tag: String): Op<Boolean> =
+        if (currentDialect is H2Dialect) {
+            // H2 lacks JSON containment. Match complete JSON string elements, including escaped quotes.
+            val encoded = Regex.escape(JsonPrimitive(tag).toString())
+            castTo(TextColumnType()) regexp """^\s*\[\s*(?:"(?:[^"\\]|\\.)*"\s*,\s*)*$encoded\s*[,\]]"""
+        } else {
+            this.jsonContains(listOf(tag))
         }
 
     private fun ResultRow.feedAuthor() =

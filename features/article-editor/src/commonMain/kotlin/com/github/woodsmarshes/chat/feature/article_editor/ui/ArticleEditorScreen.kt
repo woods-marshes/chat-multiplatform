@@ -115,6 +115,7 @@ fun ArticleEditorScreen(
                         publishRequested = uiState.publishRequested,
                         onSaveReady = viewModel::onSaveReady,
                         onSaveResult = viewModel::onSaveResult,
+                        onMainRoomChanged = viewModel::onMainRoomChanged,
                         collabUrl = uiState.collabUrl,
                         roomId = uiState.roomId,
                         token = uiState.token,

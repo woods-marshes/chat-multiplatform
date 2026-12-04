@@ -15,6 +15,7 @@ actual fun TiptapEditorWebView(
     publishRequested: Boolean,
     onSaveReady: (Boolean) -> Unit,
     onSaveResult: (String, String?) -> Unit,
+    onMainRoomChanged: (String) -> Unit,
     collabUrl: String?,
     roomId: String?,
     token: String?,

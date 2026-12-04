@@ -9,6 +9,7 @@ import react.ReactElement
 import kotlin.js.Promise
 
 external interface TiptapEditorBridgeProps : Props {
+    var onMainRoomChanged: (String) -> Unit
     var onSaveReady: (((String, Boolean, (String?) -> Unit) -> Unit)?) -> Unit
     var title: String
     var onTitleChange: (String) -> Unit
