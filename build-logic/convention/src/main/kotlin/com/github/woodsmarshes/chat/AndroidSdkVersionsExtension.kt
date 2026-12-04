@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat
 
+import com.android.build.api.dsl.CompileSdkSpec
 import org.gradle.api.Project
 
 /**
@@ -7,7 +8,7 @@ import org.gradle.api.Project
  */
 internal fun Project.getAndroidSdkVersions(): AndroidSdkVersions {
     return AndroidSdkVersions(
-        compileSdk = libs.findVersion("android-compileSdk").get().requiredVersion.toInt(),
+        compileSdk = libs.findVersion("android-compileSdk").get().requiredVersion,
         minSdk = libs.findVersion("android-minSdk").get().requiredVersion.toInt(),
         targetSdk = libs.findVersion("android-targetSdk").get().requiredVersion.toInt()
     )
@@ -17,7 +18,11 @@ internal fun Project.getAndroidSdkVersions(): AndroidSdkVersions {
  * Data class to hold Android SDK version information
  */
 data class AndroidSdkVersions(
-    val compileSdk: Int,
+    val compileSdk: String,
     val minSdk: Int,
     val targetSdk: Int
 )
+fun CompileSdkSpec.useAndroidPlatform(platform: String) {
+    val (major, minor) = platform.split('.')
+    version = release(major.toInt()) { minorApiLevel = minor.toInt() }
+}

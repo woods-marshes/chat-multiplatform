@@ -66,11 +66,9 @@ jobs:
           : "${ANDROID_HOME:?Android SDK must be available on the runner}"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$sdkmanager"
-          compile_sdk=$(sed -nE 's/^android-compileSdk[[:space:]]*=[[:space:]]*"([0-9]+)".*/\1/p' gradle/libs.versions.toml)
+          compile_sdk=$(sed -nE 's/^android-compileSdk[[:space:]]*=[[:space:]]*"([0-9]+\.[0-9]+)".*/\1/p' gradle/libs.versions.toml)
           test -n "$compile_sdk"
-          if ! "$sdkmanager" "platforms;android-$compile_sdk" "platform-tools"; then
-            "$sdkmanager" "platforms;android-$compile_sdk.0" "platform-tools"
-          fi
+          "$sdkmanager" "platforms;android-$compile_sdk" "platform-tools"
 
       - uses: gradle/actions/setup-gradle@v6
 
@@ -244,11 +242,9 @@ jobs:
           : "${ANDROID_HOME:?Android SDK must be available on the runner}"
           sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$sdkmanager"
-          compile_sdk=$(sed -nE 's/^android-compileSdk[[:space:]]*=[[:space:]]*"([0-9]+)".*/\1/p' gradle/libs.versions.toml)
+          compile_sdk=$(sed -nE 's/^android-compileSdk[[:space:]]*=[[:space:]]*"([0-9]+\.[0-9]+)".*/\1/p' gradle/libs.versions.toml)
           test -n "$compile_sdk"
-          if ! "$sdkmanager" "platforms;android-$compile_sdk" "platform-tools"; then
-            "$sdkmanager" "platforms;android-$compile_sdk.0" "platform-tools"
-          fi
+          "$sdkmanager" "platforms;android-$compile_sdk" "platform-tools"
 
       - uses: gradle/actions/setup-gradle@v6
 

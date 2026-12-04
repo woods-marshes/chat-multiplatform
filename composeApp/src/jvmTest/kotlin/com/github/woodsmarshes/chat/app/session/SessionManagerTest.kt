@@ -314,7 +314,17 @@ class SessionManagerTest {
                 }
             db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0, archived_at = null),
+                ConversationEntity(
+                    conversationId,
+                    ConversationType.PRIVATE,
+                    null,
+                    null,
+                    now,
+                    now,
+                    null,
+                    unread_count = 0,
+                    archived_at = null,
+                ),
             )
 
             val dispatcher = StandardTestDispatcher(testScheduler)
@@ -451,7 +461,17 @@ class SessionManagerTest {
                 }
             db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0, archived_at = null),
+                ConversationEntity(
+                    conversationId,
+                    ConversationType.PRIVATE,
+                    null,
+                    null,
+                    now,
+                    now,
+                    null,
+                    unread_count = 0,
+                    archived_at = null,
+                ),
             )
 
             val dispatcher = StandardTestDispatcher(testScheduler)
@@ -988,7 +1008,17 @@ class SessionManagerTest {
                 }
             db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0, archived_at = null),
+                ConversationEntity(
+                    conversationId,
+                    ConversationType.PRIVATE,
+                    null,
+                    null,
+                    now,
+                    now,
+                    null,
+                    unread_count = 0,
+                    archived_at = null,
+                ),
             )
 
             val dispatcher = StandardTestDispatcher(testScheduler)
@@ -1130,7 +1160,17 @@ class SessionManagerTest {
                 }
             db.usersQueries.upsertUser(UserEntity(userId, "user", null, null, null, null, now, now, null, UserRole.MEMBER))
             db.conversationsQueries.upsertConversation(
-                ConversationEntity(conversationId, ConversationType.PRIVATE, null, null, now, now, null, unread_count = 0, archived_at = null),
+                ConversationEntity(
+                    conversationId,
+                    ConversationType.PRIVATE,
+                    null,
+                    null,
+                    now,
+                    now,
+                    null,
+                    unread_count = 0,
+                    archived_at = null,
+                ),
             )
 
             val dispatcher = StandardTestDispatcher(testScheduler)

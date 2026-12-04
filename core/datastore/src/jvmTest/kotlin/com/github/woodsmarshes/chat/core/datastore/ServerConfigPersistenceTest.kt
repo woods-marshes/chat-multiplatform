@@ -106,6 +106,7 @@ class ServerConfigPersistenceTest {
                 dir.toFile().deleteRecursively()
             }
         }
+
     @Test
     fun failedSwitchDoesNotPublishAnyPartOfTheNewSession() =
         runBlocking {

@@ -1,6 +1,7 @@
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryExtension
 import com.github.woodsmarshes.chat.getAndroidSdkVersions
 import com.github.woodsmarshes.chat.libs
+import com.github.woodsmarshes.chat.useAndroidPlatform
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.tasks.compile.JavaCompile
@@ -33,7 +34,7 @@ class KotlinMultiplatformConventionPlugin : Plugin<Project> {
                 if (project.extra["enableAndroid"] as Boolean) {
                     extensions.configure<KotlinMultiplatformAndroidLibraryExtension> {
                         val sdkVersions = getAndroidSdkVersions()
-                        compileSdk = sdkVersions.compileSdk
+                        compileSdk { useAndroidPlatform(sdkVersions.compileSdk) }
                         minSdk = sdkVersions.minSdk
 
                         androidResources.enable = true

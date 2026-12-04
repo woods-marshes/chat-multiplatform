@@ -19,7 +19,7 @@
 | 依赖 | 版本 |
 |---|---|
 | AGP | 9.2.1 |
-| compileSdk / targetSdk | 37 |
+| compileSdk / targetSdk | 37.1 / 37 |
 | minSdk | 24 |
 | Navigation 3 | 1.1.1 |
 | Navigation Event | 1.1.0 |

@@ -1,3 +1,4 @@
+import com.github.woodsmarshes.chat.useAndroidPlatform
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -23,7 +24,7 @@ kotlin {
     if (project.extra["enableAndroid"] as Boolean) {
         targets.withType<com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget>().configureEach {
             namespace = "com.github.woodsmarshes.chat.ui"
-            compileSdk = libs.versions.android.compileSdk.get().toInt()
+            compileSdk { useAndroidPlatform(libs.versions.android.compileSdk.get()) }
             minSdk = libs.versions.android.minSdk.get().toInt()
 
             androidResources {

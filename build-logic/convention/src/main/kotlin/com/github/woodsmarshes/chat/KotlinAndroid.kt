@@ -17,7 +17,7 @@ internal fun Project.configureKotlinAndroid(
 ) {
     val sdkVersions = getAndroidSdkVersions()
     commonExtension.apply {
-        compileSdk = sdkVersions.compileSdk
+        compileSdk { useAndroidPlatform(sdkVersions.compileSdk) }
 
         defaultConfig.apply {
             minSdk = sdkVersions.minSdk
