@@ -149,7 +149,9 @@
     <string name="minutes_ago">%s分钟前</string>
     <string name="hours_ago">%s小时前</string>
     <string name="days_ago">%s天前</string>
-    <string name="month_day">%s月%s日</string>
+    <!-- Lyricist only substitutes one %s per string, so month and day stay separate. -->
+    <string name="month_fmt">%s月</string>
+    <string name="day_fmt">%s日</string>
 
     <!-- App Brand -->
     <string name="app_name">Chat</string>
@@ -280,7 +282,8 @@
     <string name="feature_coming_soon">该功能即将上线</string>
     <string name="avatar_cd">头像</string>
     <string name="anonymous_user">匿名用户</string>
-    <string name="build_version_fmt">构建号 %s (%s)</string>
+    <string name="build_version_fmt">构建号 %s</string>
+    <string name="build_revision_fmt">(%s)</string>
     <string name="session_start_failed">初始化本地会话失败，请重试或重新登录</string>
     <string name="role_owner">群主</string>
     <string name="role_admin">管理员</string>

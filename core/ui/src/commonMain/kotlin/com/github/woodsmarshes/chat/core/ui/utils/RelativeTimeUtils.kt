@@ -50,7 +50,7 @@ fun formatRelativeTime(
             val localDate = instant.toLocalDateTime(timeZone).date
             val month = localDate.month.number.toString()
             val day = localDate.day.toString()
-            strings.monthDay(month, day)
+            strings.monthFmt(month) + strings.dayFmt(day)
         }
     }
 }

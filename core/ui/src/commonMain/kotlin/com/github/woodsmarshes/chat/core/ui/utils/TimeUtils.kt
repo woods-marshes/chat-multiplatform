@@ -56,10 +56,10 @@ fun formatMessageTime(
         }
 
         else -> {
-            // 使用 monthDay 格式化月份和日期
+            // Month and day are separate strings: Lyricist substitutes only one %s per string.
             val month = msgDate.month.number.toString()
             val day = msgDate.day.toString()
-            "${strings.monthDay(month, day)} $timeStr"
+            "${strings.monthFmt(month)}${strings.dayFmt(day)} $timeStr"
         }
     }
 }
