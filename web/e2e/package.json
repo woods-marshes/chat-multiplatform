@@ -1,0 +1,12 @@
+{
+  "name": "chat-multiplatform-web-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser smoke test for the web client. CI starts the Ktor fat jar, which serves the SPA from classpath resources.",
+  "scripts": {
+    "smoke": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
