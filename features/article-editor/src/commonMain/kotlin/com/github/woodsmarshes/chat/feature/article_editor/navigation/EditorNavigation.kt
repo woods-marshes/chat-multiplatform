@@ -14,6 +14,7 @@ data class ArticleEditorNavKey(
 
 fun EntryProviderScope<NavKey>.editorEntry(
     onBack: () -> Unit,
+    onPublished: (Uuid, Uuid) -> Unit,
     metadata: Map<String, Any> = emptyMap(),
 ) {
     entry<ArticleEditorNavKey>(metadata = metadata) { key ->
@@ -21,6 +22,7 @@ fun EntryProviderScope<NavKey>.editorEntry(
             articleId = key.id,
             invitedRoom = key.invitedRoom,
             onBack = onBack,
+            onPublished = onPublished,
         )
     }
 }

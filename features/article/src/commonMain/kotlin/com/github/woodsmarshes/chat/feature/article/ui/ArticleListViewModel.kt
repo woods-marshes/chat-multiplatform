@@ -56,12 +56,4 @@ class ArticleListViewModel(
     fun selectTab(index: Int) {
         _uiState.value = _uiState.value.copy(selectedTabIndex = index)
     }
-
-    fun showSortSheet() {
-        _uiState.value = _uiState.value.copy(showSortSheet = true)
-    }
-
-    fun dismissSortSheet() {
-        _uiState.value = _uiState.value.copy(showSortSheet = false)
-    }
 }

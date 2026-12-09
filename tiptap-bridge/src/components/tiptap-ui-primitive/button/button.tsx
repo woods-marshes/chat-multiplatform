@@ -1,3 +1,4 @@
+import { articleText } from '@/article-strings.js'
 import { forwardRef, Fragment, useMemo } from "react"
 
 // --- Tiptap UI Primitive ---
@@ -69,6 +70,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           data-style={variant}
           data-size={size}
           {...props}
+          aria-label={props["aria-label"] && articleText(props["aria-label"])}
         >
           {children}
         </button>
@@ -84,11 +86,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           data-style={variant}
           data-size={size}
           {...props}
+          aria-label={props["aria-label"] && articleText(props["aria-label"])}
         >
           {children}
         </TooltipTrigger>
         <TooltipContent>
-          {tooltip}
+          {typeof tooltip === "string" ? articleText(tooltip) : tooltip}
           <ShortcutDisplay shortcuts={shortcuts} />
         </TooltipContent>
       </Tooltip>

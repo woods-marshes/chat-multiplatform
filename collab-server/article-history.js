@@ -72,6 +72,7 @@ export async function articleHistory(pool, { roomId, reviewId, userId, command }
     switch (command.action) {
       case 'list': {
         const { rows: revisions } = await db.query(`SELECT id,parent_id,merge_parent_id,created_at,created_by,
+          (SELECT username FROM users WHERE users.id=article_revisions.created_by) AS author_name,
           snapshot->>'title' AS title FROM article_revisions WHERE article_id=$1
           AND ($2 OR id=$3 OR id=$4)
           ORDER BY created_at DESC,id DESC`, [article, owner, reviewId ?? null, editorBranch?.head_revision_id ?? null]);

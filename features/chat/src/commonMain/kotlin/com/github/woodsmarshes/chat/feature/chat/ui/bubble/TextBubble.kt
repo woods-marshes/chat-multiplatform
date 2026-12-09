@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import com.github.woodsmarshes.chat.core.model.FormattingEntity
 import com.github.woodsmarshes.chat.core.model.TextContent
 import com.github.woodsmarshes.chat.core.model.presentation.MessageState
+import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleColors
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleShapes
 
@@ -56,8 +57,11 @@ fun TextBubble(
                 .clickable { formatter.onUrlClicked.invoke(articleUrl) }
                 .padding(12.dp),
         ) {
-            BasicText("Shared article", style = LocalTextStyle.current.copy(color = textColor, fontWeight = FontWeight.SemiBold))
-            BasicText("Open article", style = LocalTextStyle.current.copy(color = linkColor))
+            BasicText(
+                LocalStrings.current.sharedArticleLabel,
+                style = LocalTextStyle.current.copy(color = textColor, fontWeight = FontWeight.SemiBold),
+            )
+            BasicText(LocalStrings.current.openSharedArticle, style = LocalTextStyle.current.copy(color = linkColor))
         }
         return
     }

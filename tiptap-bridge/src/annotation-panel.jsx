@@ -1,27 +1,47 @@
+import { articleText } from './article-strings.js';
+import { createPortal } from 'react-dom';
+import { groupsFor } from './highlight-groups.js';
+import { observeReadingBar } from './reading-bar.js';
 import React, { useEffect, useRef, useState } from 'react';
 
-export function AnnotationPanel({ model, selection, activeId, onFocus, onCommand, onSaved, onShare, tabRequest }) {
-  const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState('selection');
+function ActionIcon({ path }) {
+  return <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={path}/></svg>;
+}
+
+export function AnnotationPanel({ model, tool, setTool, groupRequest, activeId, onFocus, onCommand, onSaved, onShare, rootRef }) {
+  const [opened,setOpened] = useState(false);
+  const [bar,setBar] = useState(true);
+  const dialog = useRef(null);
+  useEffect(() => observeReadingBar(rootRef.current, setBar), [rootRef]);
+  useEffect(() => { const node = dialog.current; if(opened && !node.open) node.showModal(); if(!opened && node.open) node.close(); },[opened]);
+  const close = () => { setOpened(false); onFocus(null); setConfirming(null); };
+  const [filter,setFilter]=useState(null);
+  const selection=tool?.valid?tool.selection:null;
+  const [quoted, setQuoted] = useState(null);
+  const composer = useRef(null);
+  const [tab, setTab] = useState('article');
   const [text, setText] = useState('');
   const [pending, setPending] = useState(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(null);
   const [forwarding, setForwarding] = useState(false);
   const [conversation, setConversation] = useState('');
   const request = useRef(false);
   const panel = useRef(null);
-  useEffect(() => {
-    if (!tabRequest) return;
-    chooseTab(tabRequest.tab);
-    panel.current?.scrollIntoView({ block: "start" });
-  }, [tabRequest]);
-  const items = model?.annotations ?? [];
+  useEffect(()=>{if(!tool)return;const off=e=>{if(!e.target.closest?.('.passage-menu')&&!rootRef.current?.contains(e.target))setTool(null)};const esc=e=>{if(e.key==='Escape')setTool(null)};document.addEventListener('pointerdown',off);document.addEventListener('keydown',esc);return()=>{document.removeEventListener('pointerdown',off);document.removeEventListener('keydown',esc)}},[tool,rootRef,setTool]);
+  function openRange(g,p){setFilter(g?.selection??null);setQuoted(p);setTab('selection');setText('');onFocus(null);setTool(null);setConfirming(null);setOpened(true)}
+  useEffect(()=>{if(groupRequest)openRange(groupRequest.group,groupRequest.group.selection)},[groupRequest]);
+  // Memoised so the reference stays stable: `items` feeds a useMemo below, and a fresh array on
+  // every render made that memo recompute highlight groups on every keystroke and scroll.
+  const items = React.useMemo(() => model?.annotations ?? [], [model]);
   const active = items.find(item => item.id === activeId);
   useEffect(() => {
     if (!active) return;
-    setOpen(true);
-    setTab(active.fullArticle ? 'article' : 'selection');
+
+    setOpened(true); setTab(active.fullArticle ? 'article' : 'selection'); setConfirming(null);
+    const frame = requestAnimationFrame(() => dialog.current?.querySelector('[data-focused=true]')?.scrollIntoView({block:'nearest'}));
+    return () => cancelAnimationFrame(frame);
   }, [activeId, active?.fullArticle]);
 
   const execute = async (payload, success = '') => {
@@ -30,10 +50,10 @@ export function AnnotationPanel({ model, selection, activeId, onFocus, onCommand
     setBusy(true);
     setNotice('');
     try {
-      if (!await onCommand(payload)) throw new Error('Could not complete the action. Refresh and try again.');
+      if (!await onCommand(payload)) throw new Error(articleText("Could not complete the action. Refresh and try again."));
       setNotice(success);
       return true;
-    } catch (e) { setNotice(e.message); return false; }
+    } catch (e) { setNotice(articleText(e.message)); return false; }
     finally { request.current = false; setBusy(false); }
   };
 
@@ -50,7 +70,7 @@ export function AnnotationPanel({ model, selection, activeId, onFocus, onCommand
     if (!await execute(JSON.stringify({ requestId: id, ...payload }), success)) return false;
     setPending(null);
     if (['DISCUSS', 'COMMENT', 'REPLY'].includes(action)) setText('');
-    if (action === 'DISCUSS' || action === 'REATTACH') onSaved?.();
+    if (action === 'DISCUSS' || action === 'REATTACH' || action === 'HIGHLIGHT') { setQuoted(null); setTool(null); onSaved?.(); }
     return true;
   };
 
@@ -61,95 +81,113 @@ export function AnnotationPanel({ model, selection, activeId, onFocus, onCommand
       if (onShare) await onShare(mode, model.shareUrl);
       else if (mode === 'share' && navigator.share) await navigator.share({ url: model.shareUrl });
       else await navigator.clipboard.writeText(model.shareUrl);
-      setNotice(mode === 'copy' ? 'Link copied.' : 'Share link ready.');
+      setNotice(mode === 'copy' ? articleText("Link copied.") : articleText("Share link ready."));
     } catch (error) {
-      if (error.name !== 'AbortError') setNotice('Select and copy the public link below.');
+      if (error.name !== 'AbortError') setNotice(articleText("Select and copy the public link below."));
     }
   };
 
-  function chooseTab(next) { setTab(next); onFocus(null); setOpen(true); setText(''); }
-  const selectedItems = items.filter(item => tab === 'moderation' ? item.hidden || item.reportCount > 0 : !item.hidden && Boolean(item.fullArticle) === (tab === 'article'));
-  const canCompose = model?.canWrite && (active ? active.discussion && !active.resolved && !active.hidden : tab === 'article' || tab === 'selection' && selection);
-  return <aside ref={panel} className="article-annotations" aria-label="Article interactions">
-    {model?.shareUrl && <div className="annotation-actions">
-      <button type="button" disabled={busy || !model.canWrite} aria-pressed={!!model.liked} onClick={() => send(model.liked ? 'UNLIKE' : 'LIKE')}>
-        {model.liked ? 'Unlike' : 'Like'} ({model.likes ?? 0})
+  function chooseTab(next) { setFilter(null);setTool(null);setTab(next); onFocus(null); setText(''); setQuoted(null); setConfirming(null); }
+  const key=p=>p&&[p.block,p.start,p.endBlock??p.block,p.end].join(':');
+  const currentGroup=React.useMemo(()=>filter && groupsFor(items).find(g=>key(g.selection)===key(filter)),[items,filter]);
+  const selectedItems = items.filter(item=>!filter || currentGroup?.ids.includes(item.id)).filter(item => tab === 'moderation' ? item.hidden || item.reportCount > 0 : !item.hidden && Boolean(item.fullArticle) === (tab === 'article'));
+  const pure = new Map();
+  if(tab !== 'moderation') for(const item of selectedItems){if(!item.fullArticle && !item.discussion){const k=key(item.position??item.original.selection);if(!pure.has(k))pure.set(k,{people:new Set(),quote:item.original.selection.quote});pure.get(k).people.add(item.author)}}
+  const canCompose = model?.canWrite && (active ? active.discussion && !active.resolved && !active.hidden : tab === 'article' || tab === 'selection' && quoted);
+  const count = items.filter(i => i.discussion && !i.hidden).length + (model.older ? '+' : '');
+  return <>
+    <nav className="reader-action-bar" hidden={!bar} aria-label={articleText("Article interactions")}>
+    {model?.shareUrl && <button type="button" disabled={busy || !model.canWrite} aria-label={articleText(model.liked?'Unlike':'Like')+' '+(model.likes??0)} aria-pressed={!!model.liked} onClick={() => send(model.liked ? 'UNLIKE' : 'LIKE')}>
+        <ActionIcon path="M3 10h4v11H3z M7 11l5-8c2 0 3 1 2 4l-1 3h6c2 0 2 2 2 3l-2 7H7"/><span className="bar-label">{model.liked ? articleText("Unlike") : articleText("Like")}</span><span>{model.likes ?? 0}</span>
+      </button>}
+    <button className="comment-trigger" aria-label={articleText('Comments')+' '+count} onClick={()=>{chooseTab('article');setOpened(true)}}><ActionIcon path="M21 11a8 8 0 0 1-8 8H8l-5 3 1-6A8 8 0 1 1 21 11Z"/><span className="bar-label">{articleText('Comments')}</span><span>{count}</span></button>
+      {model?.shareUrl && <><button type="button" disabled={busy || !model.canWrite} aria-label={articleText(model.saved?'Remove bookmark':'Bookmark')+' '+(model.saves??0)} aria-pressed={!!model.saved} onClick={() => send(model.saved ? 'UNSAVE' : 'SAVE')}>
+        <ActionIcon path="M6 3h12v18l-6-4-6 4z"/><span className="bar-label">{model.saved ? articleText("Remove bookmark") : articleText("Bookmark")}</span><span>{model.saves ?? 0}</span>
       </button>
-      <button type="button" disabled={busy || !model.canWrite} aria-pressed={!!model.saved} onClick={() => send(model.saved ? 'UNSAVE' : 'SAVE')}>
-        {model.saved ? 'Remove bookmark' : 'Bookmark'} ({model.saves ?? 0})
-      </button>
-      <button type="button" disabled={busy} onClick={() => share('copy')}>Copy link</button>
-      <button type="button" disabled={busy} onClick={() => share('share')}>Share</button>
-      {model.canWrite && <button type="button" disabled={busy} onClick={async () => setForwarding(await execute('conversations'))}>Forward to chat</button>}
-    </div>}
+      <details className="annotation-share"><summary aria-label={articleText("Share")}><ActionIcon path="M14 3l7 6-7 6V11c-5 0-8 2-11 6 1-7 4-10 11-10z"/><span className="bar-label">{articleText("Share")}</span></summary><div className="annotation-actions">
+      <button type="button" disabled={busy} onClick={() => share('copy')}>{articleText("Copy link")}</button>
+      <button type="button" disabled={busy} onClick={() => share('share')}>{articleText("Share")}</button>
+      {model.canWrite && <button type="button" disabled={busy} onClick={async () => { if(await execute('conversations')) { setForwarding(true);setOpened(true) } }}>{articleText("Forward to chat")}</button>}
+      </div></details>
+    </>}
+    </nav>
+    {tool && !opened && createPortal(<PassageMenu tool={tool} canWrite={model.canWrite} busy={busy}
+      onCopy={async()=>{try{await navigator.clipboard.writeText(tool.selection.quote);setTool(null)}catch{setNotice(articleText('Copy failed'))}}}
+      onMark={async()=>{const mine=tool.group?.mine??tool.mine; if(await send(mine?'DELETE':'HIGHLIGHT',mine?{threadId:mine}:{selection:tool.selection}))setTool(null)}}
+      onComment={()=>openRange(tool.group,tool.selection)} />, document.body)}
+    <dialog ref={dialog} className="reader-comments-dialog" aria-label={articleText('Comments')} onCancel={close} onClose={close} onClick={e=>{if(e.target===dialog.current) {const r=e.currentTarget.getBoundingClientRect(); if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()}}}>
+    <section ref={panel} className="article-annotations"><header className="annotation-head"><h2>{filter ? articleText('Highlight comments') : articleText('Comments')+' '+count}</h2><button onClick={close} aria-label={articleText('Close')}>×</button></header>
     {forwarding && <form onSubmit={async event => {
       event.preventDefault();
-      if (conversation && await send('FORWARD', { conversationId: conversation }, 'Forwarded to chat.')) setForwarding(false);
+      if (conversation && await send('FORWARD', { conversationId: conversation }, articleText("Forwarded to chat."))) setForwarding(false);
     }}>
-      <label>Conversation <select value={conversation} onChange={event => setConversation(event.target.value)}>
-        <option value="">Choose an existing chat</option>
+      <label>{articleText("Conversation")}{' '}<select value={conversation} onChange={event => setConversation(event.target.value)}>
+        <option value="">{articleText("Choose an existing chat")}</option>
         {model?.conversations?.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
       </select></label>
-      <button type="submit" disabled={busy || !conversation}>Forward</button>
-      <button type="button" onClick={() => setForwarding(false)}>Cancel</button>
+      <button type="submit" disabled={busy || !conversation}>{articleText("Forward")}</button>
+      <button type="button" onClick={() => setForwarding(false)}>{articleText("Cancel")}</button>
     </form>}
-    <div className="annotation-actions">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>Annotations ({items.filter(item => !item.hidden).length})</button>
-      <button type="button" onClick={() => execute('refresh')} disabled={busy}>Refresh</button>
-      {selection && model?.canWrite && <>
-        <button type="button" disabled={busy} onClick={() => send('HIGHLIGHT', { selection })}>Highlight for all readers</button>
-        <button type="button" onClick={() => chooseTab('selection')}>Discuss selection</button>
-      </>}
-    </div>
     {notice && <p role="status">{notice}</p>}
-    {notice.startsWith('Select and copy') && model?.shareUrl && <input readOnly aria-label="Public article link" value={model.shareUrl} onFocus={e => e.target.select()} />}
-    {open && <div>
-      <div className="annotation-tabs" aria-label="Comment types">
-        <button type="button" aria-pressed={tab === 'article'} onClick={() => chooseTab('article')}>Article comments</button>
-        <button type="button" aria-pressed={tab === 'selection'} onClick={() => chooseTab('selection')}>Highlight comments</button>
-        {model?.canModerate && <button type="button" aria-pressed={tab === 'moderation'} onClick={() => chooseTab('moderation')}>Moderation</button>}
-      </div>
-      {!model?.canWrite && <p>Sign in to highlight or reply.</p>}
-      {selectedItems.map(item => <button type="button" className="annotation-item" key={item.id} onClick={() => onFocus(item.id)}>
-        {item.fullArticle ? 'Article comment' : item.discussion ? 'Discussion' : 'Highlight'} · {item.author}: {item.fullArticle ? item.messages?.[0]?.text ?? '[Deleted message]' : item.original.selection.quote}
-        {!item.fullArticle && !item.position && !item.hidden ? ' (not located)' : ''}{item.hidden ? ' (hidden)' : ''}{item.reportCount ? ` · ${item.reportCount} reports` : ''}
-      </button>)}
-      {model?.older && <button type="button" disabled={busy} onClick={() => execute('older')}>Load older interactions</button>}
-      {active && <section>
-        {!active.fullArticle && <blockquote>{active.original.selection.quote}</blockquote>}
-        {!active.fullArticle && !active.position && !active.hidden && <p>Original text not located in this version.</p>}
-        {active.hidden && <p>Hidden by a moderator</p>}
-        {active.resolved && <p>Resolved</p>}
-        {active.olderMessage && <button type="button" disabled={busy} onClick={() => execute(`replies:${active.id}`)}>Load older replies</button>}
-        {active.messages?.map(message => <div key={message.id} className="annotation-message">
-          <strong>{message.author}</strong>: {message.text ?? '[Deleted message]'}{' '}
-          {message.canDelete && message.text != null && <button type="button" disabled={busy} onClick={() => send('DELETE', { threadId: active.id, messageId: message.id })}>Delete message</button>}
+    {notice === articleText("Select and copy the public link below.") && model?.shareUrl && <input readOnly aria-label={articleText("Public article link")} value={model.shareUrl} onFocus={e => e.target.select()} />}
+      {filter ? <blockquote className="range-quote">{filter.quote}</blockquote> : <div className="reader-tabs" role="tablist" aria-label={articleText('Comment types')}>
+        {[['article','Article comments'],['selection','Highlight comments'],...(model.canModerate?[['moderation','Moderation']]:[])].map(([id,label],i,all)=><button key={id} id={'reader-tab-'+id} type="button" role="tab" aria-selected={id===tab} aria-controls="reader-tab-panel" tabIndex={id===tab?0:-1} onClick={()=>chooseTab(id)} onKeyDown={e=>{const n=all.length;const k={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,Home:0,End:n-1}[e.key];if(k!==undefined){e.preventDefault();chooseTab(all[k][0]);e.currentTarget.parentElement.children[k].focus()}}}>{articleText(label)}</button>)}
+      </div>}
+      <div className="comment-scroll" id="reader-tab-panel" role={filter?undefined:"tabpanel"} aria-labelledby={filter?undefined:"reader-tab-"+tab}>
+      {!model?.canWrite && <p>{articleText("Sign in to react or comment.")}</p>}
+      {!selectedItems.length && <p className="annotation-empty">{articleText(tab === 'article' ? 'Be the first to comment.' : tab === 'selection' ? 'No discussions yet.' : 'No reports.')}</p>}
+      {Array.from(pure,([k,mark])=><p className="pure-highlight" key={k}>{[...mark.people].join('、')} {articleText('highlighted')}「{mark.quote}」</p>)}
+      {selectedItems.filter(i=>tab==='moderation'||i.discussion||i.fullArticle).map(item => <article key={item.id} className="annotation-thread" data-focused={item.id === activeId}>
+        <header><span className="annotation-avatar" aria-hidden="true">{Array.from(item.author)[0]}</span><strong>{item.author}</strong>{item.resolved && <small>{articleText('Resolved')}</small>}{item.hidden && <small>{articleText('Hidden by a moderator')}</small>}</header>
+        {!item.fullArticle && <blockquote>{item.original.selection.quote}</blockquote>}
+        {!item.fullArticle && !item.position && !item.hidden && <small>{articleText('Original text not located in this version.')}</small>}
+        {item.olderMessage && <button disabled={busy} onClick={() => execute('replies:'+item.id)}>{articleText('Load older replies')}</button>}
+        {item.messages?.map((message,index) => <div key={message.id} className={'annotation-message'+(index || item.olderMessage ? ' reply' : '')}>
+          {(index > 0 || item.olderMessage || item.author !== message.author) && <strong>{message.author}</strong>}
+          <p>{message.text ?? articleText('[Deleted message]')}</p>
+          {message.canDelete && message.text != null && <details><summary>{articleText('More actions')}</summary>
+            {confirming === 'message:'+message.id
+              ? <span className="annotation-confirm"><button className="danger" disabled={busy} onClick={() => { setConfirming(null); send('DELETE',{threadId:item.id,messageId:message.id}); }}>{articleText('Confirm delete')}</button><button type="button" disabled={busy} onClick={() => setConfirming(null)}>{articleText('Cancel')}</button></span>
+              : <button className="danger" disabled={busy} onClick={() => setConfirming('message:'+message.id)}>{articleText('Delete message')}</button>}
+          </details>}
         </div>)}
-        <div className="annotation-actions">
-          <button type="button" onClick={() => onFocus(null)}>Back to annotations</button>
-          {active.canDelete && <button type="button" disabled={busy} onClick={() => send('DELETE', { threadId: active.id })}>Remove highlight</button>}
-          {model?.canWrite && !active.hidden && <button type="button" disabled={busy} onClick={() => send('REPORT', { threadId: active.id }, 'Report submitted.')}>Report</button>}
-          {model?.canModerate && <button type="button" disabled={busy} onClick={() => send(active.hidden ? 'RESTORE' : 'HIDE', { threadId: active.id })}>{active.hidden ? 'Restore visibility' : 'Hide interaction'}</button>}
-          {active.canManage && active.discussion && !active.hidden && <button type="button" disabled={busy} onClick={() => send(active.resolved ? 'REOPEN' : 'RESOLVE', { threadId: active.id })}>{active.resolved ? 'Reopen' : 'Resolve'}</button>}
-          {active.canManage && selection && !active.fullArticle && !active.hidden && <button type="button" disabled={busy} onClick={() => send('REATTACH', { threadId: active.id, selection })}>Reattach to selection</button>}
-        </div>
-      </section>}
+        <footer>
+          {item.discussion && model.canWrite && !item.resolved && !item.hidden && <button onClick={() => { onFocus(item.id); requestAnimationFrame(()=>composer.current?.focus()); }}>{articleText('Reply')}</button>}
+          {(!item.fullArticle || model.canModerate || model.canWrite && !item.isMine) && <details><summary>{articleText('More actions')}</summary>
+            {item.canDelete && (confirming === 'thread:'+item.id
+              ? <span className="annotation-confirm"><button className="danger" disabled={busy} onClick={() => { setConfirming(null); send('DELETE',{threadId:item.id}); }}>{articleText('Confirm removal')}</button><button type="button" disabled={busy} onClick={() => setConfirming(null)}>{articleText('Cancel')}</button></span>
+              : <button className="danger" disabled={busy} onClick={() => setConfirming('thread:'+item.id)}>{articleText('Remove highlight')}</button>)}
+            {model.canWrite && !item.isMine && !item.hidden && <button disabled={busy} onClick={()=>send('REPORT',{threadId:item.id},articleText('Report submitted.'))}>{articleText('Report')}</button>}
+            {model.canModerate && <button disabled={busy} onClick={()=>send(item.hidden?'RESTORE':'HIDE',{threadId:item.id})}>{articleText(item.hidden?'Restore visibility':'Hide interaction')}</button>}
+            {!item.fullArticle && item.canManage && item.discussion && !item.hidden && <button disabled={busy} onClick={()=>send(item.resolved?'REOPEN':'RESOLVE',{threadId:item.id})}>{articleText(item.resolved?'Reopen':'Resolve')}</button>}
+            {!item.fullArticle && item.canManage && selection && !item.hidden && <button disabled={busy} onClick={()=>send('REATTACH',{threadId:item.id,selection})}>{articleText('Reattach to selection')}</button>}
+          </details>}
+        </footer>
+      </article>)}
+      {model?.older && <button disabled={busy} onClick={()=>execute('older')}>{articleText('Load older interactions')}</button>}
+      {active && <button onClick={()=>onFocus(null)}>{articleText('Back to annotations')}</button>}
+      </div>
       {canCompose && <form onSubmit={event => {
         event.preventDefault();
         if (active) send('REPLY', { threadId: active.id, text });
         else if (tab === 'article') send('COMMENT', { text });
-        else send('DISCUSS', { selection, text });
+        else send('DISCUSS', { selection: quoted, text });
       }}>
-        <label>{active ? 'Reply' : tab === 'article' ? 'Article comment' : 'Discussion'} <textarea value={text} maxLength={4000} onChange={event => setText(event.target.value)} /></label>
-        <button type="submit" disabled={busy || !text.trim()}>{active ? 'Send reply' : tab === 'article' ? 'Post article comment' : 'Start discussion'}</button>
+        {quoted && !filter && !active && <blockquote>{quoted.quote}</blockquote>}
+        <label>{active ? articleText("Reply") : tab === 'article' ? articleText("Article comment") : articleText("Discussion")} <textarea ref={composer} value={text} maxLength={4000} onChange={event => setText(event.target.value)} /></label>
+        <button type="submit" disabled={busy || !text.trim()}>{active ? articleText("Send reply") : tab === 'article' ? articleText("Post article comment") : articleText("Start discussion")}</button>
       </form>}
-    </div>}
-  </aside>;
+    </section></dialog>
+  </>;
 }
 
-export function AnnotationFooter({ onOpen }) {
-  return <footer className="annotation-tabs" aria-label="Article discussion">
-    <button type="button" onClick={() => onOpen('article')}>Article comments</button>
-    <button type="button" onClick={() => onOpen('selection')}>Highlight comments</button>
-  </footer>;
+function PassageMenu({tool,canWrite,busy,onCopy,onMark,onComment}) {
+  const left=Math.min(Math.max(8,tool.x*innerWidth-96),innerWidth-200), above=tool.top*innerHeight>=86;
+  const style={left,top:above?tool.top*innerHeight-82:tool.bottom*innerHeight+9,'--tip':Math.max(10,Math.min(182,tool.x*innerWidth-left))+'px'};
+  const options=[['Copy','M8 8h12v13H8z M5 16H3V3h12v2',onCopy,false],['Highlight','M3 20h18 M5 16l2-6L17 1l5 5-10 10z',onMark,!canWrite||!tool.valid],['Comments','M21 12a8 8 0 0 1-8 8H8l-5 2 1-6a8 8 0 1 1 17-4z',onComment,!tool.valid||(!canWrite&&!tool.existing)]];
+  return <div className={'passage-menu '+(above?'above':'below')} role="group" aria-label={articleText('Select a passage')} style={style} onMouseDown={e=>e.preventDefault()}>
+    <svg className="passage-tip" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><path d="M0 0C4 0 7.5 7.5 10 7.5S16 0 20 0Z"/></svg>
+    {options.map(([label,path,click,disabled],i)=><button key={label} aria-label={articleText(label)} aria-pressed={i===1?Boolean(tool.group?.mine??tool.mine):undefined} disabled={disabled||busy} onClick={click}><ActionIcon path={path}/><span>{tool.existing&&i>0?(i===1?tool.group.highlights:tool.group.comments):articleText(label)}</span></button>)}
+    {!tool.valid&&<small>{articleText('Select within one paragraph')}</small>}
+  </div>;
 }

@@ -5,6 +5,7 @@ import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.components.ArticleCard
 import com.github.woodsmarshes.web.components.Sidebar
 import com.github.woodsmarshes.web.storage.ArticleRepository
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import react.FC
@@ -62,20 +63,20 @@ val HomePage =
 
                 div {
                     className = ClassName("toolbar")
-                    h2 { +"Articles" }
+                    h2 { +articleText("Articles") }
                     a {
                         href = "#/spaces"
-                        +"Spaces"
+                        +articleText("Spaces")
                     }
                     a {
                         href = "#/feed"
-                        +"Article feed"
+                        +articleText("Article feed")
                     }
                     div { className = ClassName("toolbar-spacer") }
                     button {
                         className = ClassName("btn btn-primary")
                         onClick = { Router.navigate("/articles/new") }
-                        +"+ New Article"
+                        +articleText("New article")
                     }
                 }
 
@@ -87,12 +88,12 @@ val HomePage =
                 } else if (articles.isEmpty()) {
                     div {
                         className = ClassName("empty-state")
-                        h2 { +"No articles yet" }
-                        p { +"Start writing your first article." }
+                        h2 { +articleText("No articles yet") }
+                        p { +articleText("Start writing your first article.") }
                         button {
                             className = ClassName("btn btn-primary")
                             onClick = { Router.navigate("/articles/new") }
-                            +"Create Your First Article"
+                            +articleText("Create Your First Article")
                         }
                     }
                 } else {
@@ -105,7 +106,7 @@ val HomePage =
                         button {
                             className = ClassName("btn load-more")
                             onClick = { loadPage(lastId) }
-                            +"加载更多"
+                            +articleText("More")
                         }
                     }
                 }

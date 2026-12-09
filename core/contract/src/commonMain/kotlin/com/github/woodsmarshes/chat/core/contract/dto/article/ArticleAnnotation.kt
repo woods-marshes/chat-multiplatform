@@ -89,6 +89,8 @@ data class ArticleAnnotation(
     @ProtoNumber(12) val reportCount: Int = 0,
     @ProtoNumber(13) val messageCount: Int = 0,
     @ProtoNumber(14) val olderMessage: Uuid? = null,
+    @ProtoNumber(15) val isMine: Boolean = false,
+    @ProtoNumber(16) val commenters: List<Uuid> = emptyList(),
 )
 
 @Serializable

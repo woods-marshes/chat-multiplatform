@@ -213,9 +213,25 @@ class ArticleSpaceRepository {
             val space = find(id, lock = true)
             val role = requireRole(space, user, SpaceRole.OWNER, SpaceRole.EDITOR)
             val allowed = space[ArticleSpaces.draft].entries.mapNotNull { it.articleId }.toSet()
-            available(space[ArticleSpaces.ownerId].value, if (role == SpaceRole.OWNER) null else allowed).flatMap { (article, versions) ->
-                versions.values.map { SpaceArticleChoice(article, it[ArticleRevisions.snapshot].title, it[ArticleRevisions.id].value) }
-            }
+            val versions = available(space[ArticleSpaces.ownerId].value, if (role == SpaceRole.OWNER) null else allowed)
+            val published =
+                Articles
+                    .selectAll()
+                    .where { Articles.id inList versions.keys }
+                    .associate { it[Articles.id].value to it[Articles.publishedRevisionId] }
+            versions
+                .flatMap { (article, revisions) ->
+                    revisions.values.map { row ->
+                        val revision = row[ArticleRevisions.id].value
+                        SpaceArticleChoice(
+                            articleId = article,
+                            title = row[ArticleRevisions.snapshot].title,
+                            revisionId = revision,
+                            createdAt = row[ArticleRevisions.createdAt],
+                            published = published[article] == revision,
+                        )
+                    }
+                }.sortedByDescending { it.createdAt }
         }
 
     suspend fun submit(

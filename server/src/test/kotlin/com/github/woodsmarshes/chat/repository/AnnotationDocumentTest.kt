@@ -47,6 +47,8 @@ class AnnotationDocumentTest {
     fun crossBlockSelectionMovesTogetherAndCannotSplitGraphemes() {
         val before = document("a" to "prefix first", "b" to "second suffix", "c" to "Other")
         val selected = TextSelection(0, 7, 6, "first\nsecond", 1)
+        kotlin.test.assertFalse(before.withinParagraph(selected))
+        kotlin.test.assertTrue(before.withinParagraph(TextSelection(0, 7, 12, "first")))
         val anchor = assertNotNull(before.anchor(original, selected))
         assertEquals(
             selected.copy(block = 1, endBlock = 2),

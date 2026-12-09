@@ -1,6 +1,7 @@
 package com.github.woodsmarshes.web.components
 
 import com.github.woodsmarshes.web.Router
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import react.FC
 import react.PropsWithChildren
 import react.dom.html.ReactHTML.a
@@ -27,7 +28,7 @@ val Layout =
                             event.preventDefault()
                             Router.back()
                         }
-                        +("← Back")
+                        +"← ${articleText("Back")}"
                     }
                 }
                 a {
@@ -37,7 +38,7 @@ val Layout =
                         event.preventDefault()
                         Router.navigate("/")
                     }
-                    +"Writing Platform"
+                    +articleText("Reading room")
                 }
                 // 右侧：当前用户菜单（头像 + 下拉）
                 // 与左侧 Back 按钮对称，绝对定位在容器右端

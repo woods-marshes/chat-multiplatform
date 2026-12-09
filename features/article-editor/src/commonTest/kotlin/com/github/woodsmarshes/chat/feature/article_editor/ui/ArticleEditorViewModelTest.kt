@@ -101,6 +101,20 @@ class ArticleEditorViewModelTest {
         }
 
     @Test
+    fun savingDraftDoesNotNavigateOrPublish() =
+        runTest {
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val vm = editorViewModel(loadResult = Ok(storedArticle()))
+            vm.onSaveReady(true)
+            vm.saveArticle(ArticleStatus.DRAFT)
+            vm.onSaveResult(assertNotNull(vm.uiState.value.saveRequestId), "")
+            advanceUntilIdle()
+            assertNull(vm.uiState.value.publishedArticleId)
+            assertFalse(vm.uiState.value.isSaving)
+            assertTrue(published.isEmpty())
+        }
+
+    @Test
     fun publishingWaitsForTheMatchingPersistenceReceipt() =
         runTest {
             Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
@@ -114,7 +128,7 @@ class ArticleEditorViewModelTest {
             viewModel.onSaveResult(requestId, revision.toString())
             advanceUntilIdle()
             assertEquals(listOf(revision), published)
-            assertTrue(viewModel.uiState.value.isSaved)
+            assertEquals(articleId, viewModel.uiState.value.publishedArticleId)
         }
 
     @Test
@@ -175,7 +189,7 @@ class ArticleEditorViewModelTest {
             }
             assertNull(requests.first().expectedPublishedRevisionId)
             assertEquals(competing, requests.last().expectedPublishedRevisionId)
-            assertTrue(vm.uiState.value.isSaved)
+            assertEquals(articleId, vm.uiState.value.publishedArticleId)
         }
 
     @Test

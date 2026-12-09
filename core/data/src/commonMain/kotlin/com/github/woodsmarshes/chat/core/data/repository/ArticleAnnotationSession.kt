@@ -19,6 +19,20 @@ class ArticleAnnotationSession(
     private val mutable = MutableStateFlow(AnnotationView(emptyList()))
     val state = mutable.asStateFlow()
 
+    // Groups and their participant counts must not depend on the comment-list cursor.
+    private suspend fun withAllThreads(first: AnnotationView): AnnotationView {
+        if (first.older == null) return first
+        val rows = first.annotations.associateByTo(linkedMapOf()) { it.id }
+        var page = first
+        while (true) {
+            val cursor = page.older ?: break
+            page = repository.list(target, cursor)
+            check(page.older == null || page.older != cursor)
+            page.annotations.forEach { mark -> rows.getOrPut(mark.id) { mark } }
+        }
+        return first.copy(annotations = rows.values.toList(), older = null)
+    }
+
     suspend fun perform(payload: String): Boolean =
         requests.withLock {
             try {
@@ -31,7 +45,7 @@ class ArticleAnnotationSession(
                 mutable.value =
                     when (payload) {
                         "refresh" -> {
-                            repository.list(target)
+                            withAllThreads(repository.list(target))
                         }
 
                         "conversations" -> {
@@ -70,7 +84,7 @@ class ArticleAnnotationSession(
                                 )
                             } else {
                                 val command = ProjectJson.decodeFromString(AnnotationCommand.serializer(), payload)
-                                repository.apply(target, command).copy(conversations = mutable.value.conversations)
+                                withAllThreads(repository.apply(target, command)).copy(conversations = mutable.value.conversations)
                             }
                         }
                     }

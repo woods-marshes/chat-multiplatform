@@ -1,8 +1,10 @@
+import { createPortal } from 'react-dom'
+import { articleText } from '../../../article-strings.js';
 import { Extension } from '@tiptap/core'
 import { ArticleHistoryPanel } from './article-history-panel.jsx'
 "use client"
 
-import { useEffect, useRef, useState, useMemo } from "react"
+import { useCallback, useEffect, useRef, useState, useMemo } from "react"
 import { EditorContent, EditorContext, useEditor } from "@tiptap/react"
 
 // --- Tiptap Core Extensions ---
@@ -148,7 +150,7 @@ const MainToolbarContent = ({
       <ToolbarSeparator />
 
       <ToolbarGroup>
-        <ImageUploadButton text="Add" />
+        <ImageUploadButton text={articleText("Add")} />
       </ToolbarGroup>
 
       <Spacer />
@@ -156,7 +158,7 @@ const MainToolbarContent = ({
       {isMobile && <ToolbarSeparator />}
 
       <ToolbarGroup>
-        <ThemeToggle />
+        {!("kmpJsBridge" in window) && <ThemeToggle />}
       </ToolbarGroup>
     </>
   )
@@ -281,6 +283,12 @@ function RoomEditor({
   }, [metadata])
 
   const [collabSynced, setCollabSynced] = useState(!isCollabActive)
+  const [initialSyncSlow, setInitialSyncSlow] = useState(false)
+  useEffect(() => {
+    if (!isCollabActive || collabSynced) { setInitialSyncSlow(false); return }
+    const timer = setTimeout(() => setInitialSyncSlow(true), 8000)
+    return () => clearTimeout(timer)
+  }, [isCollabActive, collabSynced])
   const [knownState, setKnownState] = useState(false)
   const [hasRecovery, setHasRecovery] = useState(false)
   const [everWritable, setEverWritable] = useState(false)
@@ -288,10 +296,27 @@ function RoomEditor({
   const [revoked, setRevoked] = useState(false)
   const [versionSaver, setVersionSaver] = useState<SaveDraft | null>(null)
   const [localState, setLocalState] = useState('')
-  const [saveState, setSaveState] = useState('')
+  const [notice, setNotice] = useState('')
+  // Cloud draft state: the server persists every sync frame, so the editor only has to report
+  // what it knows. `checkpoint` covers the explicit/auto draft checkpoints, `savedAt` their receipt.
+  const [checkpoint, setCheckpoint] = useState<'' | 'saving' | 'failed'>('')
+  const [savedAt, setSavedAt] = useState(0)
+  const [dirty, setDirty] = useState(false)
   const lastEdit = useRef(0)
+  const savedEdit = useRef(0)
+  const autosave = useRef<(() => void) | null>(null)
+  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const markEdited = useCallback(() => {
+    lastEdit.current++
+    setDirty(true)
+    setNotice('')
+    clearTimeout(autosaveTimer.current)
+    autosaveTimer.current = setTimeout(() => autosave.current?.(), 2000)
+  }, [])
   const [provider, setProvider] = useState<HocuspocusProvider | null>(null)
   const writable = !revoked && !readOnly && (!isCollabActive || (knownState && (collabSynced || everWritable || (offlineEntry && hasRecovery))))
+  const waitingForDocument = isCollabActive && !knownState && !collabSynced
+  const [historySlot, setHistorySlot] = useState<HTMLDivElement | null>(null)
   const phase = useRef(shellPhase)
   phase.current = shellPhase
   const metrics = useRef({ bytes: 0, frames: 0, sentFrames: 0, connections: 0 })
@@ -362,7 +387,8 @@ function RoomEditor({
         onOutgoingMessage: () => { metrics.current.sentFrames++ },
         onMessage: ({ event }) => { metrics.current.frames++; metrics.current.bytes += event.data?.byteLength ?? 0 },
       })
-      recovery.start((value: string) => { setLocalState(value); if (value === "local") setHasRecovery(true) })
+      // The transient 'storing' state is no longer surfaced, so skip it to avoid a re-render per keystroke.
+      recovery.start((value: string) => { if (value === 'storing') return; setLocalState(value); if (value === "local") setHasRecovery(true) })
       setProvider(connection)
       connection.attach()
       void transport.connect()
@@ -390,7 +416,7 @@ function RoomEditor({
         autocomplete: "off",
         autocorrect: "off",
         autocapitalize: "off",
-        "aria-label": "Main content area, start typing to enter text.",
+        "aria-label": articleText("Main content area, start typing to enter text."),
         class: "simple-editor",
       },
     },
@@ -428,7 +454,7 @@ function RoomEditor({
         CollaborationCaret.configure({
           provider: provider,
           user: {
-            name: userInfo?.name || 'Anonymous',
+            name: userInfo?.name || articleText("Anonymous"),
             color: userInfo?.color || '#ffcc00', // 协同光标气泡框颜色 
           }
         })
@@ -436,8 +462,7 @@ function RoomEditor({
     ],
     content: !isCollabActive ? (initialContent !== undefined ? initialContent : { type: "doc", content: [] }) : undefined,
     onUpdate: () => {
-      lastEdit.current++
-      setSaveState(current => current === 'saved' ? '' : current)
+      markEdited()
     },
   }, [provider])
 
@@ -478,39 +503,68 @@ function RoomEditor({
   useEffect(() => {
     if (!provider || !editor || !collabSynced || readOnly) return
     const prefix = 'article-checkpoint:'
-    let pending: { id: string; done: (value: string | null) => void; timer: ReturnType<typeof setTimeout>; edit: number } | null = null
-    const finish = (value: string | null) => {
-      const request = pending
-      if (!request) return
-      clearTimeout(request.timer)
-      pending = null
-      setSaveState(value === null ? "failed" : request.edit === lastEdit.current ? "saved" : "")
-      if (value !== null) measure("checkpoint-ack")
+    type Request = { id: string; publish: boolean; auto: boolean; done: (value: string | null) => void; timer: ReturnType<typeof setTimeout> | null; edit: number }
+    let active: Request | null = null
+    const queue: Request[] = []
+    const settle = (request: Request, value: string | null) => {
+      if (request.timer) clearTimeout(request.timer)
+      if (active === request) active = null
+      if (value === null) {
+        setCheckpoint('failed')
+      } else {
+        savedEdit.current = request.edit
+        setSavedAt(Date.now())
+        setDirty(lastEdit.current !== request.edit)
+        setCheckpoint('')
+        measure("checkpoint-ack")
+      }
       request.done(value)
+      pump()
     }
     const reply = ({ payload }: { payload: string }) => {
-      if (!payload.startsWith(prefix) || !pending) return
+      if (!payload.startsWith(prefix) || !active) return
       try {
         const result = JSON.parse(payload.slice(prefix.length))
-        if (result.requestId === pending.id) finish(result.error ? null : result.revisionId ?? '')
+        if (result.requestId === active.id) settle(active, result.error ? null : result.revisionId ?? '')
       } catch {
-        finish(null)
+        if (active) settle(active, null)
       }
     }
-    provider.on('stateless', reply)
-    const save: SaveDraft = (id, publish, done) => {
-      if (pending || !provider.synced || editor?.view.composing || titleInput.current?.dataset.composing === "true") { done(null); return }
-      setSaveState("sending")
+    // Requests run one at a time so an automatic draft checkpoint never makes an explicit
+    // save or publish fail just because it happened to be in flight.
+    const pump = () => {
+      if (active || !queue.length) return
+      const request = queue.shift() as Request
+      if (!provider.synced || editor?.view.composing || titleInput.current?.dataset.composing === "true") {
+        request.done(null)
+        pump()
+        return
+      }
+      active = request
+      setCheckpoint('saving')
       measure("checkpoint-sent")
-      pending = { id, done, edit: lastEdit.current, timer: setTimeout(() => finish(null), 10000) }
+      request.timer = setTimeout(() => settle(request, null), 10000)
       try {
         assignBlockIds()
-        pending.edit = lastEdit.current
+        request.edit = lastEdit.current
         provider.flushPendingUpdates()
-        provider.sendStateless(prefix + (publish ? '' : 'draft:') + id)
+        provider.sendStateless(prefix + (request.publish ? '' : 'draft:') + request.id)
       } catch {
-        finish(null)
+        settle(request, null)
       }
+    }
+    const enqueue = (id: string, publish: boolean, auto: boolean, done: (value: string | null) => void) => {
+      queue.push({ id, publish, auto, done, timer: null, edit: lastEdit.current })
+      pump()
+    }
+    provider.on('stateless', reply)
+    const save: SaveDraft = (id, publish, done) => enqueue(id, publish, false, done)
+    // Idle autosave: a draft checkpoint persists the room and refreshes the author projection,
+    // so the REST side (my articles, space chapter choices) stops lagging behind the editor.
+    autosave.current = () => {
+      if (active || queue.length || !provider.synced) return
+      if (lastEdit.current === savedEdit.current) return
+      enqueue(newId(), false, true, () => {})
     }
     setVersionSaver(() => save)
     if (hostRoom && !isolatedEntry) onSaveReady?.(save)
@@ -518,7 +572,9 @@ function RoomEditor({
       provider.off('stateless', reply)
       onSaveReady?.(null)
       setVersionSaver(null)
-      finish(null)
+      autosave.current = null
+      if (active) settle(active, null)
+      queue.splice(0).forEach(request => request.done(null))
     }
   }, [provider, collabSynced, onSaveReady, readOnly, hostRoom, isolatedEntry, editor])
 
@@ -567,10 +623,39 @@ function RoomEditor({
     return () => nativeCommands(null)
   }, [editor, nativeCommands])
 
+  const status = revoked ? 'revoked'
+    : readOnly ? 'readonly'
+    : !isCollabActive ? 'local'
+    : waitingForDocument ? 'connecting'
+    : !collabSynced ? 'offline'
+    : checkpoint === 'saving' ? 'saving'
+    : checkpoint === 'failed' ? 'failed'
+    : dirty ? 'pending'
+    : savedAt ? 'saved' : 'connecting'
+  const savedTime = savedAt
+    ? new Date(savedAt).toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' })
+    : ''
+  const statusLabel = {
+    connecting: articleText("Connecting to the cloud draft…"),
+    saving: articleText("Saving the cloud draft…"),
+    pending: articleText("New changes, saving shortly"),
+    saved: articleText("Cloud draft saved") + (savedTime ? ' · ' + savedTime : ''),
+    offline: articleText("Offline. Saved on this device only."),
+    failed: articleText("Cloud draft not confirmed"),
+    revoked: articleText("Access or draft generation changed. Local recovery is not sent to another room."),
+    readonly: articleText("Read only"),
+    local: articleText("Local editing"),
+  }[status]
+  const statusSub = status === 'offline' || status === 'failed'
+    ? localState === 'local' ? articleText("Backed up on this device")
+      : localState === 'storage-error' ? articleText("Local storage unavailable") : ''
+    : ''
+  const retryAutosave = () => { setCheckpoint(''); autosave.current?.() }
+
   return (
-    <div ref={root} className="simple-editor-wrapper">
+    <div ref={root} className="simple-editor-wrapper" data-native-toolbar={nativeToolbar || undefined}>
       <EditorContext.Provider value={{ editor }}>
-        {!nativeToolbar && <Toolbar className="tiptap-sticky-toolbar">
+        {!nativeToolbar && !readOnly && !waitingForDocument && <Toolbar className="tiptap-sticky-toolbar">
           {mobileView === "main" ? (
             <MainToolbarContent
               onHighlighterClick={() => setMobileView("highlighter")}
@@ -583,34 +668,34 @@ function RoomEditor({
               onBack={() => setMobileView("main")}
             />
           )}
+          <div ref={setHistorySlot} className="article-history-slot" />
         </Toolbar>}
 
-        {provider && <ArticleHistoryPanel provider={provider} roomId={roomId} changeRoom={changeRoom} editor={editor}
-          title={draftTitle} hasRecovery={knownState} collabSynced={collabSynced} saveVersion={collabSynced && versionSaver ? (commit: boolean, done: (value: string | null) => void) => versionSaver(newId(), commit, done) : null} />}
+        {provider && !waitingForDocument && createPortal(<ArticleHistoryPanel provider={provider} roomId={roomId} changeRoom={changeRoom} editor={editor}
+          title={draftTitle} instance={recoveryInstance} hasRecovery={knownState} collabSynced={collabSynced} saveVersion={collabSynced && versionSaver ? (commit: boolean, done: (value: string | null) => void) => versionSaver(newId(), commit, done) : null} />, historySlot || root.current || document.body)}
 
         {/* 文章标题 */}
         <div className="simple-editor-content">
-          {isCollabActive && !collabSynced ? (
+          {isCollabActive && !writable && !revoked ? (
             <div className="simple-editor-collab-status" role="status">
-              {revoked ? 'Access or draft generation changed. Local recovery is not sent to another room.'
-                : writable ? 'Offline editing. Changes are not confirmed by the server.'
-                : knownState ? 'Showing local recovery read-only until access is verified.'
-                : 'Connecting to the collaborative document. No trusted local copy is available.'}
+              {knownState ? articleText("Showing local recovery read-only until access is verified.")
+                : initialSyncSlow ? articleText("The document has not synchronized. Retrying automatically; editing will unlock after synchronization.")
+                : articleText("Connecting to the collaborative document. No trusted local copy is available.")}
             </div>
           ) : null}
-          {isCollabActive && <p className="simple-editor-save-status" role="status">
-            {saveState === 'sending' ? 'Saving to server…' : saveState === 'saved' ? 'Saved on server'
-              : saveState === 'failed' ? 'Server save not confirmed'
-              : saveState === 'image-error' ? 'Choose a PNG, JPEG, GIF or WebP up to 512 KB'
-              : localState === 'local' ? 'Saved on this device'
-              : localState === 'storing' ? 'Storing on this device…'
-              : localState === 'storage-error' ? 'Local storage unavailable' : ''}
-          </p>}
+          <div className="editor-status" role="status" data-state={status}>
+            <span className="editor-status-dot" aria-hidden="true" />
+            <span className="editor-status-text">{statusLabel}</span>
+            {statusSub && <span className="editor-status-sub">{statusSub}</span>}
+            {status === 'failed' && <button type="button" className="editor-status-retry" onClick={retryAutosave}>{articleText("Retry")}</button>}
+          </div>
+          {notice && <p className="editor-notice" role="alert">{notice}</p>}
+          {!waitingForDocument && <>
           <input
             ref={titleInput}
             type="text"
             className="simple-editor-title-input"
-            placeholder="Article title..."
+            placeholder={articleText("Article title...")}
             disabled={!writable}
             maxLength={512}
             value={composingTitle ?? (isCollabActive ? draftTitle : title || "")}
@@ -621,16 +706,14 @@ function RoomEditor({
             onCompositionEnd={event => {
               delete event.currentTarget.dataset.composing
               setComposingTitle(null)
-              lastEdit.current++
-              setSaveState(current => current === 'saved' ? '' : current)
+              markEdited()
               if (isCollabActive) metadata.set('title', event.currentTarget.value)
               else onTitleChange?.(event.currentTarget.value)
             }}
             onChange={(e) => {
               if (e.currentTarget.dataset.composing === 'true') { setComposingTitle(e.target.value); return }
               if (isCollabActive) {
-                lastEdit.current++
-                setSaveState(current => current === 'saved' ? '' : current)
+                markEdited()
                 metadata.set('title', e.target.value)
               } else if (onTitleChange) {
                 onTitleChange(e.target.value)
@@ -642,7 +725,7 @@ function RoomEditor({
             const file = event.target.files?.[0]
             event.target.value = ''
             if (!file || !editor?.isEditable) return
-            if (file.size > 512 * 1024 || !/^image\/(?:png|jpeg|gif|webp)$/.test(file.type)) { setSaveState('image-error'); return }
+            if (file.size > 512 * 1024 || !/^image\/(?:png|jpeg|gif|webp)$/.test(file.type)) { setNotice(articleText("Choose a PNG, JPEG, GIF or WebP up to 512 KB")); return }
             const anchor = editor.state.selection.getBookmark()
             const before = editor.state.doc
             const reader = new FileReader()
@@ -658,6 +741,7 @@ function RoomEditor({
             role="presentation"
             className="simple-editor-editor"
           />
+          </>}
         </div>
       </EditorContext.Provider>
     </div>

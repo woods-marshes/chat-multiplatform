@@ -2,6 +2,7 @@ package com.github.woodsmarshes.chat.feature.article.navigation
 
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
 import com.github.woodsmarshes.chat.feature.article.ui.ArticleDetailScreen
 import com.github.woodsmarshes.chat.feature.article.ui.ArticleListScreen
 import com.github.woodsmarshes.chat.feature.article.ui.ArticleSpaceScreen
@@ -61,7 +62,7 @@ fun EntryProviderScope<NavKey>.articleDetailEntry(
 @Serializable
 data class ArticleSpaceNavKey(
     val id: Uuid? = null,
-    val mode: String = "list",
+    val mode: SpaceMode = SpaceMode.LIST,
     val entry: Uuid? = null,
     val release: Uuid? = null,
 ) : NavKey

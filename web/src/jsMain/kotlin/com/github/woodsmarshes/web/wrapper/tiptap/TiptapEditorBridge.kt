@@ -44,3 +44,5 @@ external interface AnnotatedArticleProps : Props {
 
 @JsName("AnnotatedArticle")
 external val AnnotatedArticle: FC<AnnotatedArticleProps>
+
+external fun articleText(key: String): String

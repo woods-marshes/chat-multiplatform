@@ -12,6 +12,7 @@ import com.github.woodsmarshes.chat.core.network.api.rest.isOidcCompletionCode
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.koinInject
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CancellationException
@@ -72,10 +73,10 @@ private suspend fun decodeAuthError(e: Throwable): String? {
     val response = (e as? ResponseException)?.response ?: return null
     val error = runCatching { response.body<AuthError>() }.getOrNull() ?: return null
     return when (error) {
-        AuthError.InvalidCredentials -> "Invalid email or password"
-        AuthError.UserAlreadyExists -> "This email is already registered"
-        AuthError.WeakPassword -> "Password is too weak"
-        AuthError.AccountBanned -> "This account has been banned"
+        AuthError.InvalidCredentials -> articleText("Invalid email or password")
+        AuthError.UserAlreadyExists -> articleText("This email is already registered")
+        AuthError.WeakPassword -> articleText("Password is too weak")
+        AuthError.AccountBanned -> articleText("This account has been banned")
         is AuthError.Unknown -> error.message
         else -> null
     }
@@ -173,7 +174,7 @@ val AuthPage =
                         throw e
                     } catch (e: Exception) {
                         // The raw exception can contain credentials from the request or response.
-                        errorMsg = decodeAuthError(e) ?: "Authentication failed"
+                        errorMsg = decodeAuthError(e) ?: articleText("Authentication failed")
                     }
                 }
             }
@@ -187,7 +188,7 @@ val AuthPage =
 
                 h1 {
                     className = ClassName("auth-title")
-                    +if (isLogin) "Login" else "Register"
+                    +if (isLogin) articleText("Login") else articleText("Register")
                 }
 
                 if (!isLogin) {
@@ -195,7 +196,7 @@ val AuthPage =
                         className = ClassName("auth-field")
                         input {
                             className = ClassName("auth-input")
-                            placeholder = "Username"
+                            placeholder = articleText("Username")
                             value = username
                             onChange = { event -> username = event.target.value.unsafeCast<String>() }
                         }
@@ -207,7 +208,7 @@ val AuthPage =
                     input {
                         className = ClassName("auth-input")
                         type = InputType.email
-                        placeholder = "Email"
+                        placeholder = articleText("Email")
                         value = email
                         onChange = { event -> email = event.target.value.unsafeCast<String>() }
                     }
@@ -218,7 +219,7 @@ val AuthPage =
                     input {
                         className = ClassName("auth-input")
                         type = InputType.password
-                        placeholder = "Password"
+                        placeholder = articleText("Password")
                         value = password
                         onChange = { event -> password = event.target.value.unsafeCast<String>() }
                     }
@@ -234,16 +235,16 @@ val AuthPage =
                 if (isLogin) {
                     val active = handoff
                     if (active != null) {
-                        p { +"Open your identity provider, then paste the code shown by this chat server." }
+                        p { +articleText("Open your identity provider, then paste the code shown by this chat server.") }
                         a {
                             href = active.browserUrl
                             target = "_blank".unsafeCast<web.window.WindowTarget>()
                             rel = "noopener noreferrer"
-                            +"Open identity provider"
+                            +articleText("Open identity provider")
                         }
                         input {
                             className = ClassName("auth-input")
-                            placeholder = "Sign-in completion code"
+                            placeholder = articleText("Sign-in completion code")
                             value = completion
                             onChange = {
                                 completion =
@@ -267,20 +268,21 @@ val AuthPage =
                                         if (e.expired) {
                                             handoff = null
                                             completion = ""
-                                            errorMsg = "This sign-in attempt has expired. Start again."
+                                            errorMsg = articleText("This sign-in attempt has expired. Start again.")
                                         } else {
-                                            errorMsg = "The code was not accepted. Check it came from this attempt, or start again."
+                                            errorMsg =
+                                                articleText("The code was not accepted. Check it came from this attempt, or start again.")
                                         }
                                     } catch (_: Exception) {
-                                        errorMsg = "Unable to complete single sign-on. Check your connection and retry."
+                                        errorMsg = articleText("Unable to complete single sign-on. Check your connection and retry.")
                                     }
                                 }
                             }
-                            +"Finish single sign-on"
+                            +articleText("Finish single sign-on")
                         }
                         button {
                             onClick = { cancelHandoff() }
-                            +"Cancel single sign-on"
+                            +articleText("Cancel single sign-on")
                         }
                     } else {
                         providers.forEach { provider ->
@@ -293,11 +295,11 @@ val AuthPage =
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (_: Exception) {
-                                            errorMsg = "Unable to start single sign-on"
+                                            errorMsg = articleText("Unable to start single sign-on")
                                         }
                                     }
                                 }
-                                +"Continue with ${provider.label}"
+                                +"${articleText("Continue with")} ${provider.label}"
                             }
                         }
                     }
@@ -310,15 +312,15 @@ val AuthPage =
                     +if (submitting) {
                         "..."
                     } else if (isLogin) {
-                        "Login"
+                        articleText("Login")
                     } else {
-                        "Register"
+                        articleText("Register")
                     }
                 }
 
                 p {
                     className = ClassName("auth-toggle")
-                    +if (isLogin) "Don't have an account? " else "Already have an account? "
+                    +if (isLogin) articleText("Don't have an account? ") else articleText("Already have an account? ")
                     a {
                         href = "#"
                         onClick = { event ->
@@ -327,7 +329,7 @@ val AuthPage =
                             isLogin = !isLogin
                             errorMsg = null
                         }
-                        +if (isLogin) "Register" else "Login"
+                        +if (isLogin) articleText("Register") else articleText("Login")
                     }
                 }
             }

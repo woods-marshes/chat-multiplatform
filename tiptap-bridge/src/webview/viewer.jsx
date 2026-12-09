@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from 'react';
-import { AnnotationFooter, AnnotationPanel } from '../annotation-panel.jsx';
+import { observeReadingBar } from '../reading-bar.js';
 import { bindArticleAnnotations } from '../article-annotations.js';
 import { prepareViewerContent } from './viewer-protocol.js';
 import { createRoot } from 'react-dom/client';
@@ -20,26 +20,24 @@ function ViewerApp() {
   const [render, setRender] = useState({ content: null, requestId: null, status: null });
 
   const ref = useRef(null);
+  const [header,setHeader] = useState(null);
+  const [glass, setGlass] = useState(null);
   const [marks, setMarks] = useState(null);
-  const [selection, setSelection] = useState(null);
-  const [active, setActive] = useState(null);
-  const [tabRequest, setTabRequest] = useState(null);
-  const pending = useRef(new Map());
-  useEffect(() => { setActive(null); setSelection(null); }, [render]);
+  const send = command => window.kmpJsBridge?.callNative('onArticleAnnotation', {
+    id: crypto.getRandomValues(new Uint32Array(2)).join('-'), command,
+  });
   useEffect(() => {
     if (!marks || !ref.current) return;
-    return bindArticleAnnotations(ref.current, { ...marks, focus: { id: active } }, event => {
-      if (event.threadId) setActive(event.threadId);
-      if (event.selection) setSelection(event.selection);
-    });
-  }, [marks, render, active]);
-  const onCommand = command => new Promise(resolve => {
-    const id = globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-');
-    const timer = setTimeout(() => { pending.current.delete(id); resolve(false); }, 15000);
-    pending.current.set(id, ok => { clearTimeout(timer); resolve(ok); });
-    window.kmpJsBridge?.callNative('onArticleAnnotation', { id, command });
-  });
+    return bindArticleAnnotations(ref.current, marks, event => {
 
+      if ('tool' in event) send('tool:' + JSON.stringify(event.tool && { ...event.tool, group:event.tool.group?.selection ?? null, quoteLength:event.tool.selection.quote.length }));
+      if (event.openGroup) send('range:' + JSON.stringify(event.openGroup.selection));
+    });
+  }, [marks, render]);
+  useEffect(() => {
+    if (!ref.current || !render.status) return;
+    return observeReadingBar(ref.current, visible => send(visible ? 'bar:show' : 'bar:hide'), true);
+  }, [render]);
   // This acknowledges React commit, not native compositor presentation.
   useEffect(() => {
     if (render.requestId && window.kmpJsBridge) {
@@ -54,7 +52,7 @@ function ViewerApp() {
     useEffect(() => {
       const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
       const updateTheme = () => {
-        document.documentElement.classList.toggle('dark', mediaQuery.matches);
+        if (!document.documentElement.dataset.hostTheme) document.documentElement.classList.toggle('dark', mediaQuery.matches);
       };
 
       // Apply the initial theme.
@@ -68,40 +66,15 @@ function ViewerApp() {
   useEffect(() => {
     // Expose the shell protocol to Kotlin.
     window.__viewerShell = {
+      setPassageGlass: setGlass,
+      setHeader: value => setHeader(JSON.parse(value)),
       setAnnotations: value => setMarks(value ? JSON.parse(value) : null),
-      annotationResult: (id, ok) => { const resolve = pending.current.get(id); pending.current.delete(id); resolve?.(ok); },
+      annotationResult: () => {},
       // The optional request ID preserves older Android and Wasm callers.
       renderContent: (jsonStr, requestId = null) => {
-        setRender(prepareViewerContent(jsonStr, requestId, renderArticleContent));
+        setRender(prepareViewerContent(jsonStr, requestId, value => renderArticleContent(value, true)));
       }
     };
-    // Scroll direction tracking for FAB visibility
-    let lastScrollY = window.scrollY;
-    let lastDirection = 'up';
-
-    const handleScroll = () => {
-      const currentScrollY = window.scrollY;
-      let direction = lastDirection;
-
-      if (currentScrollY <= 10) {
-        direction = 'up';
-      } else if (currentScrollY > lastScrollY + 8) {
-        direction = 'down';
-      } else if (currentScrollY < lastScrollY - 8) {
-        direction = 'up';
-      }
-
-      if (direction !== lastDirection) {
-        lastDirection = direction;
-        if (window.kmpJsBridge) {
-          window.kmpJsBridge.callNative("onScrollDirectionChanged", { direction });
-        }
-      }
-      lastScrollY = currentScrollY;
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-
     let readyTimer;
     let disposed = false;
     const notifyReady = () => {
@@ -118,20 +91,18 @@ function ViewerApp() {
       disposed = true;
       clearTimeout(readyTimer);
       delete window.__viewerShell;
-      window.removeEventListener('scroll', handleScroll);
     };
   }, []);
 
   return (
-    <div className="article-view" style={{ padding: '16px', maxWidth: '100%', margin: '0 auto' }}>
+    <div className="article-view" style={{ padding: 'clamp(16px, 3vw, 40px)', maxWidth: '72rem', margin: '0 auto', boxSizing: 'border-box' }}>
+      {glass && <div aria-hidden="true" className="native-passage-backdrop" style={{left:glass[0]*100+'vw',top:glass[1]*100+'vh',width:glass[2]*100+'vw',height:glass[3]*100+'vh'}} />}
       <div className="annotated-article">
         <div className="annotation-reading-column">
+          {header && <header className="reader-byline"><h1>{header.title}</h1><small>{header.author}{header.date && ' · '+new Date(header.date).toLocaleDateString(document.documentElement.lang)}</small></header>}
           <div ref={ref} className="article-content tiptap ProseMirror">{render.content}</div>
-          {marks && <AnnotationFooter onOpen={tab => setTabRequest({ tab })} />}
         </div>
-        {marks && <AnnotationPanel tabRequest={tabRequest} model={marks} selection={selection} activeId={active} onFocus={setActive} onCommand={onCommand} onShare={async mode => {
-          if (!await onCommand(mode === 'share' ? 'system-share' : 'copy-link')) throw new Error('Share unavailable');
-        }} onSaved={() => setSelection(null)} />}
+
       </div>
     </div>
   );

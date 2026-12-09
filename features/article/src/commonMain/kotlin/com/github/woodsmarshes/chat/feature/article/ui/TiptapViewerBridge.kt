@@ -11,10 +11,10 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 @Composable
 expect fun TiptapViewerWebView(
     jsonContentStr: String,
-    onScrollUp: () -> Unit,
-    onScrollDown: () -> Unit,
+    header: String,
     modifier: Modifier = Modifier,
     annotationJson: String? = null,
+    glassBounds: List<Float>? = null,
     onAnnotation: (String, (Boolean) -> Unit) -> Unit = { _, reply -> reply(false) },
 )
 
@@ -52,9 +52,20 @@ internal fun handleViewerAnnotation(
     handle: (String, (Boolean) -> Unit) -> Unit,
     reply: (String, Boolean) -> Unit,
 ) {
-    if (payload.length > 64_000) return
+    if (payload.length > 8_000_000) return
     val obj = runCatching { Json.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return
     val id = obj["id"]?.jsonPrimitive?.content?.takeIf { it.matches(Regex("[0-9-]{7,43}")) } ?: return
     val command = obj["command"]?.jsonPrimitive?.content
-    if (command == null) reply(id, false) else handle(command) { reply(id, it) }
+    if (command == null ||
+        (command.length > 60_000 && !command.startsWith("tool:"))
+    ) {
+        reply(id, false)
+    } else {
+        handle(command) { reply(id, it) }
+    }
+}
+
+internal fun viewerHeaderScript(header: String): String {
+    val encoded = Base64.encode(header.encodeToByteArray())
+    return "window.__viewerShell.setHeader(decodeURIComponent(escape(window.atob('$encoded'))));"
 }

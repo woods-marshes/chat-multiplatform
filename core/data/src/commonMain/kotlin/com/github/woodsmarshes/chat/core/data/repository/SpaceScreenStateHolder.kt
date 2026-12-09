@@ -15,7 +15,24 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
+
+enum class SpaceRequestError {
+    LoadSpaces,
+    CreateSpace,
+    OpenWorkspace,
+    SaveDirectory,
+    SubmitDirectory,
+    ReviewChanged,
+    PublishSpace,
+    UpdateMember,
+    Unavailable,
+    LoadFeed,
+    LoadTags,
+    SaveTags,
+}
 
 data class SpaceScreenState(
     val publicSpaces: List<SpaceSummary> = emptyList(),
@@ -29,7 +46,7 @@ data class SpaceScreenState(
     val cursor: ArticleFeedCursor? = null,
     val filter: String? = null,
     val busy: Boolean = false,
-    val error: String? = null,
+    val error: SpaceRequestError? = null,
 )
 
 class SpaceScreenStateHolder(
@@ -38,38 +55,48 @@ class SpaceScreenStateHolder(
     private val mutable = MutableStateFlow(SpaceScreenState())
     val state = mutable.asStateFlow()
 
+    // Requests queue instead of being dropped: navigating while a request is in flight used to
+    // leave the screen on stale data with no error at all.
+    private val gate = Mutex()
+
     suspend fun list(signedIn: Boolean) =
-        request("Could not load spaces.") {
+        request(SpaceRequestError.LoadSpaces) {
             val public = repository.list(false)
             val mine = if (signedIn) repository.list(true) else emptyList()
             mutable.update { it.copy(publicSpaces = public, mySpaces = mine) }
         }
 
-    suspend fun create(title: String): Uuid? = request("Could not create the space. Enter a title.") { repository.create(title).id }
+    suspend fun create(title: String): Uuid? = request(SpaceRequestError.CreateSpace) { repository.create(title).id }
 
-    suspend fun manage(id: Uuid) = request("Could not open this workspace.") { reload(id) }
+    suspend fun manage(id: Uuid) = request(SpaceRequestError.OpenWorkspace) { reload(id) }
 
-    private suspend fun reload(id: Uuid) {
+    private suspend fun reload(
+        id: Uuid,
+        keepDraft: Boolean = false,
+    ) {
         val workspace = repository.workspace(id)
         val choices = if (workspace.draft != null) repository.choices(id) else emptyList()
-        mutable.update { it.copy(workspace = workspace, draft = workspace.draft, choices = choices) }
+        // Edits made while a save was in flight must survive the reload.
+        val local = state.value.draft
+        val draft = if (keepDraft && local != null && workspace.draft != null) local else workspace.draft
+        mutable.update { it.copy(workspace = workspace, draft = draft, choices = choices) }
     }
 
     fun change(draft: SpaceManifest) {
-        mutable.update { if (it.busy) it else it.copy(draft = draft) }
+        mutable.update { it.copy(draft = draft) }
     }
 
     suspend fun save(id: Uuid) =
-        request("Could not save the directory. Check names, membership and versions, or reload a changed draft.") {
+        request(SpaceRequestError.SaveDirectory) {
             saveCurrent(id)
-            reload(id)
+            reload(id, keepDraft = true)
         }
 
     suspend fun submit(id: Uuid) =
-        request("Could not submit this directory. Check the selected chapters and versions.") {
+        request(SpaceRequestError.SubmitDirectory) {
             val token = saveCurrent(id) ?: return@request
             repository.submit(id, token)
-            reload(id)
+            reload(id, keepDraft = true)
         }
 
     private suspend fun saveCurrent(id: Uuid): Uuid? {
@@ -85,17 +112,22 @@ class SpaceScreenStateHolder(
     suspend fun decide(
         id: Uuid,
         approved: Boolean,
-    ) = request("This review is no longer current, or you are not its reviewer.") {
+    ) = request(SpaceRequestError.ReviewChanged) {
         val release = state.value.workspace?.review ?: return@request
         repository.decide(id, release.id, approved)
-        reload(id)
+        // A review decision never touches the directory, so local edits must survive the reload.
+        reload(id, keepDraft = true)
     }
 
     suspend fun publish(id: Uuid) =
-        request("Could not publish. Approve the current directory and make sure its chapters still exist.") {
+        request(SpaceRequestError.PublishSpace) {
             val workspace = state.value.workspace ?: return@request
             val release = workspace.review ?: return@request
-            check(state.value.draft == workspace.draft)
+            // Publishing pins the approved directory; unsaved local edits must be saved first.
+            if (state.value.draft != workspace.draft) {
+                mutable.update { it.copy(error = SpaceRequestError.PublishSpace) }
+                return@request
+            }
             repository.publish(id, release.id)
             reload(id)
         }
@@ -104,9 +136,11 @@ class SpaceScreenStateHolder(
         id: Uuid,
         username: String,
         role: SpaceRole?,
-    ) = request("Could not update the member. Check the username.") {
+    ) = request(SpaceRequestError.UpdateMember) {
         repository.member(id, SpaceMember(username, role))
-        reload(id)
+        // Changing a member never touches the directory: dropping unsaved local edits here
+        // silently destroyed work whenever an owner edited the directory and then managed members.
+        reload(id, keepDraft = true)
     }
 
     suspend fun read(
@@ -114,7 +148,7 @@ class SpaceScreenStateHolder(
         entry: Uuid?,
         release: Uuid?,
         restricted: Boolean,
-    ) = request("This space or chapter is not available.") {
+    ) = request(SpaceRequestError.Unavailable) {
         if (entry == null) {
             val snapshot = repository.read(id, restricted, release)
             mutable.update { it.copy(release = snapshot, chapter = null) }
@@ -127,7 +161,7 @@ class SpaceScreenStateHolder(
     suspend fun feed(
         tag: String?,
         more: Boolean = false,
-    ) = request("Could not load the article feed.") {
+    ) = request(SpaceRequestError.LoadFeed) {
         val current = state.value
         if (more && current.cursor == null) return@request
         val result = repository.feed(current.cursor.takeIf { more }, tag)
@@ -135,28 +169,28 @@ class SpaceScreenStateHolder(
         mutable.update { it.copy(feed = items, cursor = result.next, filter = tag) }
     }
 
-    suspend fun getTags(id: Uuid) = request("Could not load tags.") { repository.tags(id) }
+    suspend fun getTags(id: Uuid) = request(SpaceRequestError.LoadTags) { repository.tags(id) }
 
     suspend fun setTags(
         id: Uuid,
         tags: List<String>,
-    ) = request("Could not save tags for this published article.") { repository.tags(id, tags) }
+    ) = request(SpaceRequestError.SaveTags) { repository.tags(id, tags) }
 
     private suspend fun <T> request(
-        error: String,
+        error: SpaceRequestError,
         work: suspend () -> T,
-    ): T? {
-        val prior = mutable.value
-        if (prior.busy || !mutable.compareAndSet(prior, prior.copy(busy = true, error = null))) return null
-        return try {
-            work()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            mutable.update { it.copy(error = error) }
-            null
-        } finally {
-            mutable.update { it.copy(busy = false) }
+    ): T? =
+        gate.withLock {
+            mutable.update { it.copy(busy = true, error = null) }
+            try {
+                work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                mutable.update { it.copy(error = error) }
+                null
+            } finally {
+                mutable.update { it.copy(busy = false) }
+            }
         }
-    }
 }

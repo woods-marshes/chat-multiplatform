@@ -22,8 +22,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.core.ui.theme.webViewThemeScript
 import com.github.woodsmarshes.chat.features.articleeditor.resources.Res
 import dev.nucleusframework.webview.jsbridge.IJsMessageHandler
 import dev.nucleusframework.webview.jsbridge.JsMessage
@@ -113,6 +115,7 @@ actual fun TiptapEditorWebView(
         val navigator = rememberWebViewNavigator()
         val jsBridge = rememberWebViewJsBridge(navigator)
 
+        var writable by remember { mutableStateOf(false) }
         var isJsReady by remember { mutableStateOf(false) }
         var readyTimedOut by remember { mutableStateOf(false) }
 
@@ -156,7 +159,7 @@ actual fun TiptapEditorWebView(
                         callback: (String) -> Unit,
                     ) {
                         val params = runCatching { json.parseToJsonElement(message.params).jsonObject }.getOrNull()
-                        currentOnSaveReady(params?.get("ready")?.jsonPrimitive?.content == "true")
+                        currentOnSaveReady((params?.get("ready")?.jsonPrimitive?.content == "true").also { writable = it })
                         callback("ok")
                     }
                 }
@@ -249,6 +252,10 @@ actual fun TiptapEditorWebView(
         }
 
         // Only inject once when JS is ready — NEVER re-inject while user is typing
+        val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        LaunchedEffect(isJsReady, darkSurface) {
+            if (isJsReady) navigator.evaluateJavaScript(webViewThemeScript(darkSurface))
+        }
         LaunchedEffect(isJsReady) {
             if (isJsReady) {
                 val jsCall =
@@ -300,8 +307,11 @@ actual fun TiptapEditorWebView(
             Column(modifier = modifier) {
                 if (isJsReady) {
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        editorToolbarActions.forEach { (label, action) ->
-                            TextButton(onClick = { navigator.evaluateJavaScript("window.__editorShell.command('$action');") }) {
+                        val actions = editorToolbarActions(LocalStrings.current)
+                        actions.filter { writable || it.second == "history" }.forEach { (label, action) ->
+                            TextButton(onClick = {
+                                navigator.evaluateJavaScript("window.__editorShell.command('$action');")
+                            }) {
                                 Text(label)
                             }
                         }
@@ -318,12 +328,12 @@ actual fun TiptapEditorWebView(
     }
 }
 
-private val editorToolbarActions =
+private fun editorToolbarActions(strings: com.github.woodsmarshes.chat.lyricist.Strings) =
     listOf(
-        "Title" to "title",
-        "Bold" to "bold",
-        "Italic" to "italic",
-        "List" to "list",
-        "Image" to "image",
-        "History" to "history",
+        strings.articleToolTitle to "title",
+        strings.articleToolBold to "bold",
+        strings.articleToolItalic to "italic",
+        strings.articleToolList to "list",
+        strings.articleToolImage to "image",
+        strings.articleHistory to "history",
     )

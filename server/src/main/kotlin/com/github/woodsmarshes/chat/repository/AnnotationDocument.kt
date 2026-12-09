@@ -14,12 +14,34 @@ internal class AnnotationDocument(
     private data class Block(
         val id: String?,
         val text: String,
+        val paragraphs: List<IntRange>,
     )
 
     private val blocks =
         content.children().map { node ->
-            Block(((node as? JsonObject)?.get("attrs") as? JsonObject)?.string("blockId"), node.flatten())
+            val text = node.flatten()
+            val paragraphs = mutableListOf<IntRange>()
+
+            fun visit(
+                child: JsonElement,
+                offset: Int,
+            ): Int {
+                val kind = (child as? JsonObject)?.string("type")
+                if (kind in setOf("paragraph", "heading", "codeBlock")) {
+                    val end = offset + child.flatten().length
+                    paragraphs += offset until end
+                    return end
+                }
+                if (child.children().isEmpty()) return offset + child.flatten().length
+                return child.children().fold(offset) { next, item -> visit(item, next) }
+            }
+            visit(node, 0)
+            Block(((node as? JsonObject)?.get("attrs") as? JsonObject)?.string("blockId"), text, paragraphs)
         }
+
+    fun withinParagraph(selection: TextSelection): Boolean =
+        (selection.endBlock ?: selection.block) == selection.block && selection.end > selection.start &&
+            blocks.getOrNull(selection.block)?.paragraphs?.any { selection.start in it && selection.end - 1 in it } == true
 
     fun anchor(
         revision: Uuid,

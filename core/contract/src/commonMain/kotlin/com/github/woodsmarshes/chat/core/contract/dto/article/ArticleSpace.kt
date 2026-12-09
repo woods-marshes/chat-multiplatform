@@ -1,7 +1,12 @@
 package com.github.woodsmarshes.chat.core.contract.dto.article
 
 import com.github.woodsmarshes.chat.core.model.Article
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.protobuf.ProtoNumber
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -9,6 +14,60 @@ import kotlin.uuid.Uuid
 @Serializable enum class SpaceRole { OWNER, EDITOR, REVIEWER, READER }
 
 @Serializable enum class SpaceReviewState { PENDING, APPROVED, CHANGES_REQUESTED, PUBLISHED }
+
+/**
+ * Encodes [SpaceMode] as its lowercase wire name.
+ *
+ * `ArticleSpaceNavKey.mode` used to be a plain `String`, and navigation keys are persisted in
+ * saved state. Keeping the exact same string form means a back stack saved by an older build
+ * still restores, and unknown values fall back to [SpaceMode.LIST] instead of throwing.
+ */
+object SpaceModeSerializer : KSerializer<SpaceMode> {
+    override val descriptor = PrimitiveSerialDescriptor("SpaceMode", PrimitiveKind.STRING)
+
+    override fun serialize(
+        encoder: Encoder,
+        value: SpaceMode,
+    ) = encoder.encodeString(value.name.lowercase())
+
+    override fun deserialize(decoder: Decoder): SpaceMode = SpaceMode.fromWire(decoder.decodeString())
+}
+
+/**
+ * Which face of a space the client is showing. Replaces the free-form mode strings that
+ * used to be compared by hand in every branch.
+ */
+@Serializable(with = SpaceModeSerializer::class)
+enum class SpaceMode {
+    /** Space list: my spaces, public spaces, bookmarks. */
+    LIST,
+
+    /** Discoverable articles across spaces. */
+    FEED,
+
+    /** Directory workspace for owners and editors. */
+    MANAGE,
+
+    /** Published release, readable by anyone when it is public. */
+    PUBLIC,
+
+    /** Published release, readable only by members. */
+    RESTRICTED,
+
+    /** The release currently awaiting review. */
+    REVIEW,
+    ;
+
+    /** True when the mode reads a release instead of editing a draft. */
+    val reads: Boolean get() = this == PUBLIC || this == RESTRICTED || this == REVIEW
+
+    /** True when the request must go through the member-only endpoints. */
+    val restricted: Boolean get() = this == RESTRICTED || this == REVIEW
+
+    companion object {
+        fun fromWire(value: String): SpaceMode = entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: LIST
+    }
+}
 
 @Serializable
 data class SpaceEntry(
@@ -74,10 +133,15 @@ data class SpaceWorkspace(
     @ProtoNumber(1) val approved: Boolean,
 )
 
-@Serializable data class SpaceArticleChoice(
+@Serializable
+data class SpaceArticleChoice(
     @ProtoNumber(1) val articleId: Uuid,
     @ProtoNumber(2) val title: String,
     @ProtoNumber(3) val revisionId: Uuid,
+    /** When this version was saved, so the picker can label versions without showing raw ids. */
+    @ProtoNumber(4) val createdAt: Instant? = null,
+    /** True when this version is the article's currently published one. */
+    @ProtoNumber(5) val published: Boolean = false,
 )
 
 @Serializable data class SpaceChapter(

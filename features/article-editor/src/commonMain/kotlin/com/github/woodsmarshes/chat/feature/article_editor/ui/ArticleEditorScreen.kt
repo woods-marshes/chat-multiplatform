@@ -39,6 +39,7 @@ import kotlin.uuid.Uuid
 @Composable
 fun ArticleEditorScreen(
     onBack: () -> Unit,
+    onPublished: (Uuid, Uuid) -> Unit,
     modifier: Modifier = Modifier,
     articleId: Uuid? = null,
     invitedRoom: String? = null,
@@ -46,7 +47,7 @@ fun ArticleEditorScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
-    val currentOnBack by rememberUpdatedState(onBack)
+    val currentOnPublished by rememberUpdatedState(onPublished)
 
     val canSave = uiState.canSave && !uiState.isSaving
 
@@ -58,7 +59,7 @@ fun ArticleEditorScreen(
                     if (invitedRoom !=
                         null
                     ) {
-                        "Article review"
+                        strings.spaceReview
                     } else if (uiState.isNew) {
                         strings.articleNewTitle
                     } else {
@@ -71,8 +72,8 @@ fun ArticleEditorScreen(
                         TextButton(
                             onClick = { viewModel.saveArticle(ArticleStatus.DRAFT) },
                             enabled = canSave,
-                        ) { Text(strings.articleSaveDraft) }
-                        TextButton(
+                        ) { Text(strings.articleSaveVersion) }
+                        androidx.compose.material3.Button(
                             onClick = { viewModel.saveArticle(ArticleStatus.PUBLISHED) },
                             enabled = canSave,
                         ) { Text(strings.articlePublish) }
@@ -131,25 +132,8 @@ fun ArticleEditorScreen(
         }
     }
 
-    LaunchedEffect(uiState.isSaved) {
-        if (uiState.isSaved) currentOnBack()
-    }
-
-    // Saving overlay — blocks interaction and shows spinner
-    if (uiState.isSaving) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.3f))
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                        onClick = { /* consume clicks */ },
-                    ),
-            contentAlignment = Alignment.Center,
-        ) {
-            AppProgressIndicator(color = Color.White)
-        }
+    LaunchedEffect(uiState.publishedArticleId) {
+        val id = uiState.publishedArticleId ?: return@LaunchedEffect
+        uiState.accountId?.let(Uuid::parseOrNull)?.let { currentOnPublished(id, it) }
     }
 }

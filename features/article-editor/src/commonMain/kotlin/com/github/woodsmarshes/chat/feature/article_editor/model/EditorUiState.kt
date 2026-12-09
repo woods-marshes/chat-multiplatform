@@ -1,5 +1,7 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.model
 
+import kotlin.uuid.Uuid
+
 data class EditorUiState(
     val isLoading: Boolean = true,
     val isLoaded: Boolean = false,
@@ -8,7 +10,7 @@ data class EditorUiState(
     val publishRequested: Boolean = false,
     val isSaving: Boolean = false,
     val error: String? = null,
-    val isSaved: Boolean = false,
+    val publishedArticleId: Uuid? = null,
     val isNew: Boolean = true,
     val collabUrl: String? = null,
     val roomId: String? = null,

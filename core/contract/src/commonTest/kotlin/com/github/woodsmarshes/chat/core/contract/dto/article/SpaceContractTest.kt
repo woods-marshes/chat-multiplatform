@@ -1,0 +1,251 @@
+package com.github.woodsmarshes.chat.core.contract.dto.article
+
+import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
+import com.github.woodsmarshes.chat.core.contract.serialization.ProjectProtobuf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+/**
+ * Guards the space wire contract: [SpaceMode] replaces hand-compared mode strings,
+ * [changes] returns structured [SpaceChange] values instead of English sentences, and
+ * [SpaceArticleChoice] carries readable version labels in protobuf fields 4 and 5.
+ */
+class SpaceContractTest {
+    private val t0 = Instant.fromEpochSeconds(1_700_000_000)
+
+    private fun entry(
+        id: Int,
+        label: String,
+        parentId: Uuid? = null,
+        revisionId: Uuid? = null,
+        tags: List<String> = emptyList(),
+    ) = SpaceEntry(
+        id = Uuid.parse("00000000-0000-0000-0000-00000000000$id"),
+        label = label,
+        parentId = parentId,
+        articleId = Uuid.parse("00000000-0000-0000-0000-0000000000a$id"),
+        revisionId = revisionId,
+        tags = tags,
+    )
+
+    private fun release(
+        manifest: SpaceManifest,
+        state: SpaceReviewState = SpaceReviewState.PENDING,
+    ) = SpaceRelease(Uuid.parse("00000000-0000-0000-0000-0000000000f0"), manifest, state)
+
+    // ── SpaceMode ───────────────────────────────────────────────────────
+
+    @Test
+    fun `mode parses legacy lowercase wire values`() {
+        assertEquals(SpaceMode.LIST, SpaceMode.fromWire("list"))
+        assertEquals(SpaceMode.FEED, SpaceMode.fromWire("feed"))
+        assertEquals(SpaceMode.MANAGE, SpaceMode.fromWire("MANAGE"))
+        assertEquals(SpaceMode.RESTRICTED, SpaceMode.fromWire("restricted"))
+    }
+
+    @Test
+    fun `unknown mode falls back to the space list`() {
+        assertEquals(SpaceMode.LIST, SpaceMode.fromWire(""))
+        assertEquals(SpaceMode.LIST, SpaceMode.fromWire("nonsense"))
+    }
+
+    @Test
+    fun `mode serializes as the lowercase wire name`() {
+        // Navigation keys are persisted in saved state, and `mode` used to be a plain String.
+        assertEquals("\"list\"", ProjectJson.encodeToString(SpaceMode.serializer(), SpaceMode.LIST))
+        assertEquals("\"review\"", ProjectJson.encodeToString(SpaceMode.serializer(), SpaceMode.REVIEW))
+    }
+
+    @Test
+    fun `mode decodes a legacy lowercase string and an unknown one`() {
+        assertEquals(SpaceMode.MANAGE, ProjectJson.decodeFromString(SpaceMode.serializer(), "\"manage\""))
+        assertEquals(SpaceMode.LIST, ProjectJson.decodeFromString(SpaceMode.serializer(), "\"nonsense\""))
+    }
+
+    @Test
+    fun `mode round-trips through protobuf as a string`() {
+        for (mode in SpaceMode.entries) {
+            val bytes = ProjectProtobuf.encodeToByteArray(SpaceMode.serializer(), mode)
+            assertEquals(mode, ProjectProtobuf.decodeFromByteArray(SpaceMode.serializer(), bytes))
+        }
+    }
+
+    @Test
+    fun `only release faces read a release`() {
+        assertTrue(SpaceMode.PUBLIC.reads)
+        assertTrue(SpaceMode.RESTRICTED.reads)
+        assertTrue(SpaceMode.REVIEW.reads)
+        assertFalse(SpaceMode.LIST.reads)
+        assertFalse(SpaceMode.FEED.reads)
+        assertFalse(SpaceMode.MANAGE.reads)
+    }
+
+    @Test
+    fun `only member-only faces are restricted`() {
+        assertTrue(SpaceMode.RESTRICTED.restricted)
+        assertTrue(SpaceMode.REVIEW.restricted)
+        assertFalse(SpaceMode.PUBLIC.restricted)
+        assertFalse(SpaceMode.MANAGE.restricted)
+    }
+
+    // ── changes() ───────────────────────────────────────────────────────
+
+    @Test
+    fun `first release reports the space fields and every entry as added`() {
+        val chapter = entry(1, "Chapter one")
+        val current = release(SpaceManifest(title = "Book", entries = listOf(chapter)))
+
+        val changes = current.changes(null)
+
+        // No baseline: space-level fields report a null `before` so clients can render "— → value".
+        assertEquals(
+            listOf(
+                SpaceChange(SpaceChangeKind.TITLE, "Book", null, "Book"),
+                SpaceChange(SpaceChangeKind.VISIBILITY, "Book", null, "false"),
+                SpaceChange(SpaceChangeKind.DISCOVERABLE, "Book", null, "false"),
+                SpaceChange(SpaceChangeKind.ADDED, "Chapter one"),
+            ),
+            changes,
+        )
+    }
+
+    @Test
+    fun `title and visibility changes carry before and after values`() {
+        val previous = release(SpaceManifest(title = "Old", isPublic = false))
+        val current = release(SpaceManifest(title = "New", isPublic = true))
+
+        val changes = current.changes(previous)
+
+        assertEquals(
+            listOf(
+                SpaceChange(SpaceChangeKind.TITLE, "New", "Old", "New"),
+                SpaceChange(SpaceChangeKind.VISIBILITY, "New", "false", "true"),
+            ),
+            changes,
+        )
+    }
+
+    @Test
+    fun `renamed moved and version changes are reported per entry`() {
+        val first = entry(1, "One")
+        val second = entry(2, "Two", revisionId = Uuid.parse("00000000-0000-0000-0000-0000000000a1"))
+        val previous = release(SpaceManifest(title = "Book", entries = listOf(first, second)))
+        val current =
+            release(
+                SpaceManifest(
+                    title = "Book",
+                    entries =
+                        listOf(
+                            second.copy(revisionId = Uuid.parse("00000000-0000-0000-0000-0000000000a2")),
+                            first.copy(label = "First"),
+                        ),
+                ),
+            )
+
+        val changes = current.changes(previous)
+
+        assertEquals(
+            listOf(
+                SpaceChange(SpaceChangeKind.MOVED, "Two"),
+                SpaceChange(SpaceChangeKind.VERSION, "Two"),
+                SpaceChange(SpaceChangeKind.RENAMED, "First", "One", "First"),
+                SpaceChange(SpaceChangeKind.MOVED, "First"),
+            ),
+            changes,
+        )
+    }
+
+    @Test
+    fun `version changes never leak a raw revision id`() {
+        val before = entry(1, "One", revisionId = Uuid.parse("00000000-0000-0000-0000-0000000000a1"))
+        val after = before.copy(revisionId = Uuid.parse("00000000-0000-0000-0000-0000000000a2"))
+        val previous = release(SpaceManifest(title = "Book", entries = listOf(before)))
+        val current = release(SpaceManifest(title = "Book", entries = listOf(after)))
+
+        val change = current.changes(previous).single()
+
+        assertEquals(SpaceChangeKind.VERSION, change.kind)
+        assertEquals("One", change.label)
+        assertNull(change.before)
+        assertNull(change.after)
+    }
+
+    @Test
+    fun `removed entries are reported and tag edits keep both lists`() {
+        val kept = entry(1, "Kept")
+        val dropped = entry(2, "Dropped")
+        val previous = release(SpaceManifest(title = "Book", entries = listOf(kept, dropped)))
+        val current = release(SpaceManifest(title = "Book", entries = listOf(kept.copy(tags = listOf("draft")))))
+
+        val changes = current.changes(previous)
+
+        assertEquals(
+            listOf(
+                SpaceChange(SpaceChangeKind.REMOVED, "Dropped"),
+                SpaceChange(SpaceChangeKind.TAGS, "Kept", "", "draft"),
+            ),
+            changes,
+        )
+    }
+
+    @Test
+    fun `added entries are labelled with their full breadcrumb`() {
+        val group = entry(1, "Part one")
+        val chapter = entry(2, "Chapter one", parentId = group.id)
+        val previous = release(SpaceManifest(title = "Book", entries = listOf(group)))
+        val current = release(SpaceManifest(title = "Book", entries = listOf(group, chapter)))
+
+        val added = current.changes(previous).single()
+
+        assertEquals(SpaceChangeKind.ADDED, added.kind)
+        assertEquals("Part one / Chapter one", added.label)
+    }
+
+    // ── SpaceArticleChoice wire compatibility ────────────────────────────
+
+    @Test
+    fun `version choice round-trips through both wire formats`() {
+        val choice =
+            SpaceArticleChoice(
+                articleId = Uuid.parse("00000000-0000-0000-0000-0000000000b1"),
+                title = "Chapter one",
+                revisionId = Uuid.parse("00000000-0000-0000-0000-0000000000b2"),
+                createdAt = t0,
+                published = true,
+            )
+
+        assertEquals(
+            choice,
+            ProjectJson.decodeFromString(SpaceArticleChoice.serializer(), ProjectJson.encodeToString(SpaceArticleChoice.serializer(), choice)),
+        )
+        assertEquals(
+            choice,
+            ProjectProtobuf.decodeFromByteArray(
+                SpaceArticleChoice.serializer(),
+                ProjectProtobuf.encodeToByteArray(SpaceArticleChoice.serializer(), choice),
+            ),
+        )
+    }
+
+    @Test
+    fun `version choice decodes a payload without the new fields`() {
+        val legacy =
+            SpaceArticleChoice(
+                articleId = Uuid.parse("00000000-0000-0000-0000-0000000000b1"),
+                title = "Chapter one",
+                revisionId = Uuid.parse("00000000-0000-0000-0000-0000000000b2"),
+            )
+        val bytes = ProjectProtobuf.encodeToByteArray(SpaceArticleChoice.serializer(), legacy)
+
+        val decoded = ProjectProtobuf.decodeFromByteArray(SpaceArticleChoice.serializer(), bytes)
+
+        assertNull(decoded.createdAt)
+        assertFalse(decoded.published)
+        assertEquals(legacy, decoded)
+    }
+}

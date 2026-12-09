@@ -12,9 +12,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -23,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
@@ -42,7 +48,7 @@ import com.github.woodsmarshes.chat.core.ui.components.AppModalBottomSheet
 import com.github.woodsmarshes.chat.core.ui.components.AppProgressIndicator
 import com.github.woodsmarshes.chat.core.ui.components.AppPullToRefreshBox
 import com.github.woodsmarshes.chat.core.ui.components.AppTabRow
-import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
+import com.github.woodsmarshes.chat.core.ui.components.LocalAccountAffordance
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
 import com.github.woodsmarshes.chat.core.ui.components.item.articleItems
 import com.github.woodsmarshes.chat.core.ui.components.state.EmptyContent
@@ -69,6 +75,7 @@ fun ArticleListScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var reviewCode by remember { mutableStateOf<String?>(null) }
+    var more by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(pageCount = { 2 })
     val inMultiPane = isInListDetailScene()
     val strings = LocalStrings.current
@@ -85,15 +92,28 @@ fun ArticleListScreen(
     }
 
     reviewCode?.let { code ->
-        val input = code.trim()
+        val raw = code.trim()
+        val input =
+            when {
+                raw.substringAfter("#/articles/proposal/", "").isNotEmpty() -> "draft:" + raw.substringAfter("#/articles/proposal/")
+                raw.substringAfter("#/articles/review/", "").isNotEmpty() -> raw.substringAfter("#/articles/review/")
+                else -> raw
+            }
         val id =
             Uuid.parseOrNull(input.substringAfter(':')).let { uuid ->
                 uuid?.takeIf { ':' !in input || input.startsWith("draft:") }
             }
         AlertDialog(
             onDismissRequest = { reviewCode = null },
-            title = { Text("Open article review") },
-            text = { OutlinedTextField(code, { reviewCode = it }, singleLine = true, label = { Text("Review or editor code") }) },
+            title = { Text(strings.spaceOpenArticleReview) },
+            text = {
+                Column {
+                    Text(strings.articleInviteHint, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(code, { reviewCode = it }, singleLine = true, label = { Text(strings.spaceReviewOrEditorCode) })
+                }
+            },
+            dismissButton = { TextButton(onClick = { reviewCode = null }) { Text(strings.cancel) } },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -101,7 +121,7 @@ fun ArticleListScreen(
                         reviewCode = null
                     },
                     enabled = id != null,
-                ) { Text("Open") }
+                ) { Text(strings.spaceOpen) }
             },
         )
     }
@@ -109,14 +129,24 @@ fun ArticleListScreen(
     Scaffold(
         modifier = modifier,
         topBar = {
-            ChatTopAppBar(
-                title = strings.articleTitle,
-                showAccountAffordance = true,
+            TopAppBar(
+                title = { Text(strings.articleTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
-                    TextButton(onClick = { reviewCode = "" }) { Text("Review") }
-                    IconButton(onClick = viewModel::showSortSheet) {
-                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = strings.articleSortCd)
+                    IconButton(onClick = onSpacesClick) { Icon(Icons.Outlined.CollectionsBookmark, strings.spaceSpaces) }
+                    Box {
+                        IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, strings.spaceMoreActions) }
+                        DropdownMenu(more, { more = false }) {
+                            DropdownMenuItem(
+                                text = { Text(strings.spaceOpenArticleReview) },
+                                leadingIcon = { Icon(Icons.Outlined.Link, null) },
+                                onClick = {
+                                    more = false
+                                    reviewCode = ""
+                                },
+                            )
+                        }
                     }
+                    LocalAccountAffordance.current?.invoke()
                 },
             )
         },
@@ -134,8 +164,6 @@ fun ArticleListScreen(
                     .fillMaxSize()
                     .padding(innerPadding),
         ) {
-            TextButton(onClick = onSpacesClick, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Spaces") }
-
             // Tabs: 全部 | 我的
             AppTabRow(
                 tabs = listOf(strings.articleAllTab, strings.articleMyTab),
@@ -165,20 +193,6 @@ fun ArticleListScreen(
                 )
             }
         }
-    }
-
-    // ---- Sort bottom sheet ----
-    AppModalBottomSheet(
-        show = uiState.showSortSheet,
-        onDismissRequest = viewModel::dismissSortSheet,
-        title = strings.articleSortTitle,
-    ) {
-        Text(
-            text = strings.articleSortComingSoon,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(modifier = Modifier.height(24.dp))
     }
 }
 

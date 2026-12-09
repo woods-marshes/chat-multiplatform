@@ -1,8 +1,11 @@
+import { groupsFor } from './highlight-groups.js';
+import { articleText } from './article-strings.js';
 const blockSelector = ':scope > *';
 
 function segments(block) {
   const nodes = [];
   const visit = node => {
+    if (node.nodeType === 1 && node.hasAttribute("data-annotation-marker")) return;
     if (node.nodeType === 3) nodes.push({ node, text: node.data });
     else if (node.nodeName === 'BR' && !node.classList.contains('ProseMirror-trailingBreak')) nodes.push({ node, text: '\n' });
     else for (const child of node.childNodes) visit(child);
@@ -12,6 +15,7 @@ function segments(block) {
 }
 
 function size(node) {
+  if (node.nodeType === 1 && node.hasAttribute("data-annotation-marker")) return 0;
   if (node.nodeType === 3) return node.data.length;
   if (node.nodeName === 'BR' && !node.classList.contains('ProseMirror-trailingBreak')) return 1;
   return Array.from(node.childNodes).reduce((sum, child) => sum + size(child), 0);
@@ -74,101 +78,53 @@ function annotationRange(root, position) {
 export function bindArticleAnnotations(root, model, emit) {
   const document = root.ownerDocument;
   const window = document.defaultView;
-  const ranges = new Map();
-  const ordered = [...(model.annotations ?? [])].sort((a, b) => Number(Boolean(b.discussion)) - Number(Boolean(a.discussion)));
-  for (const item of ordered) {
-    const range = item.position && annotationRange(root, item.position);
-    if (range) ranges.set(item.id, range);
+  const groups = groupsFor(model.annotations ?? []);
+  const placements = groups.map(g=>({g, range:annotationRange(root,g.selection)})).filter(e=>e.range);
+  const markers = [], splits = [];
+  const showGroup = (g, rect, x) => emit({tool:payload(g.selection,g,rect,x,true)});
+  function payload(selection,group,rect,x,existing) {
+    const clamp = n => Math.max(0,Math.min(1,n));
+    return {selection,group,existing,valid:(selection.endBlock ?? selection.block) === selection.block && selection.quote.length<=1000,
+      x:clamp(x/window.innerWidth),top:clamp(rect.top/window.innerHeight),bottom:clamp(rect.bottom/window.innerHeight)};
   }
-  const bubbles = document.createElement('div');
-  bubbles.className = 'annotation-overlay annotation-bubbles';
-  document.body.append(bubbles);
-  const refreshBubbles = () => {
-    const groups = new Map();
-    for (const item of ordered) {
-      if (!item.discussion || item.hidden || !item.messageCount) continue;
-      const rect = Array.from(ranges.get(item.id)?.getClientRects() ?? []).at(-1);
-      if (!rect || rect.bottom < 0 || rect.top >= window.innerHeight) continue;
-      const key = Math.round(rect.top / 12);
-      const group = groups.get(key) ?? { rect, item, count: 0 };
-      group.rect = group.rect.right > rect.right ? group.rect : rect;
-      group.count += item.messageCount;
-      groups.set(key, group);
-    }
-    bubbles.replaceChildren(...Array.from(groups.values(), ({ rect, item, count }) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'annotation-bubble';
-      button.textContent = `💬 ${count}`;
-      button.setAttribute('aria-label', `Open ${count} comments`);
-      button.style.top = `${rect.top}px`;
-      button.style.left = `${Math.min(rect.right + 5, window.innerWidth - 49)}px`;
-      button.onclick = () => emit({ threadId: item.id });
-      return button;
-    }));
-  };
-  let frame = 0;
-  const scheduleBubbles = () => {
-    if (!frame) frame = window.requestAnimationFrame(() => { frame = 0; refreshBubbles(); });
-  };
-  refreshBubbles();
-  window.addEventListener('resize', scheduleBubbles);
-  window.addEventListener('scroll', scheduleBubbles, true);
-  const layout = window.ResizeObserver && new window.ResizeObserver(scheduleBubbles);
-  layout?.observe(root);
-  root.addEventListener('load', scheduleBubbles, true);
-  const highlightName = 'article-shared-annotation';
-  const highlight = window.Highlight && new window.Highlight(...ranges.values());
-  if (highlight) window.CSS.highlights.set(highlightName, highlight);
-  const overlay = !highlight && document.createElement('div');
-  let refreshOverlay;
-  if (overlay) {
-    overlay.className = 'annotation-overlay';
-    overlay.setAttribute('aria-hidden', 'true');
-    document.body.append(overlay);
-    refreshOverlay = () => {
-      overlay.replaceChildren(...[...ranges.values()].flatMap(range => [...range.getClientRects()]).map(rect => {
-        const mark = document.createElement('span');
-        Object.assign(mark.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` });
-        return mark;
-      }));
-    };
-    refreshOverlay();
-    window.addEventListener('resize', refreshOverlay);
-    window.addEventListener('scroll', refreshOverlay, true);
+  // Insert empty, text-free controls in reverse order. Only undo our own text splits on disposal.
+  for (const {g,range} of [...placements].sort((a,b)=>b.range.compareBoundaryPoints(window.Range.END_TO_END,a.range))) {
+    if (!g.comments) continue;
+    const button=document.createElement('button'); button.type='button';button.className='annotation-inline-marker';button.dataset.annotationMarker='';
+    button.setAttribute('aria-label',articleText('Open comments')+' ('+g.comments+')');
+    const end=range.cloneRange();end.collapse(false);const node=end.startContainer;
+    if(node.nodeType===3){const tail=node.splitText(end.startOffset);tail.before(button);splits.push([node,tail]);} else end.insertNode(button);
+    button.onclick=e=>{e.stopPropagation();emit({tool:null,openGroup:g});}; markers.push(button);
   }
-  const onSelection = () => {
-    const selection = window.getSelection();
-    if (selection?.anchorNode && !root.contains(selection.anchorNode)) return;
-    emit({ selection: readArticleSelection(root, selection) });
-  };
-  const onClick = event => {
-    if (!window.getSelection()?.isCollapsed || event.target.closest?.('a')) return;
-    for (const [id, range] of ranges) {
-      if (Array.from(range.getClientRects()).some(r => event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom)) {
-        emit({ threadId: id });
-        break;
-      }
-    }
-  };
-  const focused = model.focus?.id && ranges.get(model.focus.id);
-  if (focused) focused.startContainer.parentElement?.scrollIntoView({ block: 'center' });
-  root.addEventListener('click', onClick);
-  document.addEventListener('selectionchange', onSelection);
-  return () => {
-    root.removeEventListener('click', onClick);
-    root.removeEventListener('load', scheduleBubbles, true);
-    window.removeEventListener('resize', scheduleBubbles);
-    window.removeEventListener('scroll', scheduleBubbles, true);
-    layout?.disconnect();
-    if (frame) window.cancelAnimationFrame(frame);
-    bubbles.remove();
-    if (overlay) {
-      overlay.remove();
-      window.removeEventListener('resize', refreshOverlay);
-      window.removeEventListener('scroll', refreshOverlay, true);
-    }
-    document.removeEventListener('selectionchange', onSelection);
-    if (highlight && window.CSS.highlights.get(highlightName) === highlight) window.CSS.highlights.delete(highlightName);
-  };
+  const ranges=placements.map(({g})=>({g,range:annotationRange(root,g.selection)})).filter(e=>e.range);
+  const name='article-shared-annotation';const highlight=window.Highlight && new window.Highlight(...ranges.map(e=>e.range));
+  const overlay=highlight ? null : document.createElement('div');
+  const paint=()=>{if(!overlay)return;overlay.replaceChildren(...ranges.flatMap(({range})=>Array.from(range.getClientRects()).map(r=>{const el=document.createElement('span');Object.assign(el.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});return el})));};
+  if(highlight)window.CSS.highlights.set(name,highlight);else{overlay.className='annotation-overlay';overlay.setAttribute('aria-hidden','true');document.body.append(overlay);paint();}
+  let dragging=false, moved=false, startX=0,startY=0,frame=0;
+  const outside=e=>{if(!root.contains(e.target)&&!e.target.closest?.('.passage-menu'))emit({tool:null});};
+  document.addEventListener('pointerdown',outside);
+  const onDown=e=>{if(e.button!==0)return;dragging=true;moved=false;startX=e.clientX;startY=e.clientY;};
+  const onMove=e=>{if(dragging && Math.hypot(e.clientX-startX,e.clientY-startY)>3)moved=true;};
+  function showSelection(){
+    const sel=window.getSelection();if(!sel?.rangeCount||sel.isCollapsed)return false;const r=sel.getRangeAt(0);
+    if(!root.contains(r.startContainer)||!root.contains(r.endContainer))return false;
+    const rects=Array.from(r.getClientRects()).filter(r=>r.width&&r.height);const rect=sel.focusNode===r.startContainer && sel.focusOffset===r.startOffset?rects[0]:rects.at(-1);if(!rect)return false;
+    const paragraph=n=>(n.nodeType===3?n.parentElement:n)?.closest?.('p,h1,h2,h3,h4,h5,h6,pre');
+    const exact=readArticleSelection(root,sel);const selection=exact ?? {block:-1,start:0,end:0,quote:sel.toString()};
+    if(!selection.quote.trim())return false;const tool=payload(selection,null,rect,(rect.left+rect.right)/2,false);
+    tool.valid=!!exact && tool.valid && !!paragraph(r.startContainer) && paragraph(r.startContainer)===paragraph(r.endContainer);
+    // A drag never shows counts, but toggling still uses exact ownership.
+    tool.mine=(model.annotations??[]).find(i=>!i.hidden && i.canDelete && i.position?.block===selection.block && i.position.start===selection.start && i.position.end===selection.end)?.id ?? null;
+    emit({tool});return true;
+  }
+  const onUp=()=>{if(dragging){dragging=false;if(moved)showSelection();}};
+  const onKey=()=>showSelection();
+  const onClick=e=>{if(moved){moved=false;return;}if(!window.getSelection()?.isCollapsed||e.target.closest?.('a,button'))return;
+    for(const {g,range} of ranges){const rect=Array.from(range.getClientRects()).find(r=>e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom);if(rect){showGroup(g,rect,e.clientX);return;}}emit({tool:null});};
+  const invalidate=()=>{if(!frame)frame=window.requestAnimationFrame(()=>{frame=0;paint();emit({tool:null});});};
+  const selectionChange=()=>{if(!dragging && window.getSelection()?.type==='Range')showSelection();};
+  root.addEventListener('pointerdown',onDown);document.addEventListener('pointermove',onMove);document.addEventListener('pointerup',onUp);root.addEventListener('keyup',onKey);document.addEventListener('selectionchange',selectionChange);root.addEventListener('click',onClick);
+  window.addEventListener('resize',invalidate);window.addEventListener('scroll',invalidate,true);
+  return ()=>{document.removeEventListener('pointerdown',outside);root.removeEventListener('pointerdown',onDown);document.removeEventListener('pointermove',onMove);document.removeEventListener('pointerup',onUp);root.removeEventListener('keyup',onKey);document.removeEventListener('selectionchange',selectionChange);root.removeEventListener('click',onClick);window.removeEventListener('resize',invalidate);window.removeEventListener('scroll',invalidate,true);if(frame)window.cancelAnimationFrame(frame);markers.forEach(b=>b.remove());for(const [head,tail] of splits.reverse())if(head.nextSibling===tail){head.appendData(tail.data);tail.remove();}overlay?.remove();if(highlight && window.CSS.highlights.get(name)===highlight)window.CSS.highlights.delete(name);};
 }

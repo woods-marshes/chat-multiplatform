@@ -19,3 +19,8 @@ val LocalThemeConfig = compositionLocalOf { ThemeConfig() }
 @Composable
 @ReadOnlyComposable
 fun isMiuixTheme(): Boolean = LocalThemeConfig.current.isMiuix
+
+fun webViewThemeScript(dark: Boolean): String {
+    val mode = if (dark) "dark" else "light"
+    return "document.documentElement.dataset.hostTheme='$mode';document.documentElement.classList.toggle('dark',$dark);"
+}

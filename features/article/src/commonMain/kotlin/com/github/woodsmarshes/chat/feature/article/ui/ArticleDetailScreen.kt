@@ -3,10 +3,13 @@ package com.github.woodsmarshes.chat.feature.article.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -46,17 +49,16 @@ fun ArticleDetailScreen(
         topBar = {
             ChatTopAppBar(
                 title =
-                    if (viewModel.authorPreview) {
-                        LocalStrings.current.articleAuthorPreview
-                    } else {
-                        article?.title
-                            ?: LocalStrings.current.articleTitle
+                    when {
+                        viewModel.authorPreview -> LocalStrings.current.articleAuthorPreview
+                        article != null -> article.title
+                        else -> LocalStrings.current.articleTitle
                     },
                 showBackButton = !inMultiPane,
                 onBackClick = onBack,
                 actions = {
                     if (canEdit) {
-                        TextButton(onClick = { onEditClick(articleId) }) { Text(LocalStrings.current.articleEditFab) }
+                        IconButton(onClick = { onEditClick(articleId) }) { Icon(Icons.Outlined.Edit, LocalStrings.current.articleEditFab) }
                     }
                 },
             )
@@ -88,6 +90,9 @@ fun ArticleDetailScreen(
                         }
                     ArticleReader(
                         content = jsonStr,
+                        title = article.title,
+                        author = article.author.displayName ?: article.author.username,
+                        date = article.publishedAt?.toString(),
                         target =
                             article.publishedRevisionId?.takeUnless { viewModel.authorPreview }?.let {
                                 AnnotationTarget(

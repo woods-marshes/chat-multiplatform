@@ -12,6 +12,7 @@ import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.state.useCurrentContext
 import com.github.woodsmarshes.web.storage.ArticleRepository
 import com.github.woodsmarshes.web.wrapper.tiptap.TiptapEditorBridge
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import io.ktor.client.plugins.ResponseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -22,8 +23,10 @@ import react.Key
 import react.Props
 import react.dom.html.ReactHTML.a
 import react.dom.html.ReactHTML.button
+import react.dom.html.ReactHTML.details
 import react.dom.html.ReactHTML.div
 import react.dom.html.ReactHTML.p
+import react.dom.html.ReactHTML.summary
 import react.useEffect
 import react.useMemo
 import react.useRef
@@ -74,7 +77,7 @@ val ArticleEditorPage =
                     setLoading(false)
                 } else if (invitation != null) {
                     setLoading(false)
-                    setError("Invalid review code.")
+                    setError(articleText("Invalid review code."))
                 } else if (rawId == null) {
                     val blank = ArticleRepository.createBlank()
                     Router.navigate("/articles/${blank.id}/edit")
@@ -110,7 +113,7 @@ val ArticleEditorPage =
                         }
                         setArticle(own)
                     } else if (recovered == null) {
-                        setError("Article not available")
+                        setError(articleText("Article not available"))
                     }
                     setLoading(false)
                 }
@@ -118,7 +121,7 @@ val ArticleEditorPage =
                 throw e
             } catch (_: Throwable) {
                 setLoading(false)
-                setError("Could not open the editor.")
+                setError(articleText("Could not open the editor."))
             }
             awaitCancellation()
         }
@@ -138,11 +141,11 @@ val ArticleEditorPage =
                 try {
                     setArticle(api.getMyArticle(own.id))
                     setNeedsRefresh(false)
-                    setError("The published version changed. Review the latest version before publishing again.")
+                    setError(articleText("The published version changed. Review the latest version before publishing again."))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    setError("The published version changed. Retry to refresh its status.")
+                    setError(articleText("The published version changed. Retry to refresh its status."))
                 }
             }
 
@@ -154,18 +157,20 @@ val ArticleEditorPage =
                             refreshPublication()
                             return@launch
                         }
-                        if (request != null) api.publish(own.id, request)
-                        Router.navigate("/articles/${own.id}" + if (request == null) "/preview" else "")
+                        if (request != null) {
+                            api.publish(own.id, request)
+                            Router.navigate("/articles/${own.id}")
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (error: ResponseException) {
                         if (error.response.status.value == 409) {
                             refreshPublication()
                         } else {
-                            setError("Could not publish the saved version. Try again.")
+                            setError(articleText("Could not publish the saved version. Try again."))
                         }
                     } catch (_: Exception) {
-                        setError("Could not publish the saved version. Try again.")
+                        setError(articleText("Could not publish the saved version. Try again."))
                     } finally {
                         inFlight.current = false
                         setBusy(false)
@@ -181,7 +186,7 @@ val ArticleEditorPage =
                     if (scope.current === page) {
                         val revision = result?.let(Uuid::parseOrNull)
                         if (result == null || (publish && revision == null)) {
-                            setError("Could not save the article. Try again.")
+                            setError(articleText("Could not save the article. Try again."))
                             inFlight.current = false
                             setBusy(false)
                         } else {
@@ -199,7 +204,7 @@ val ArticleEditorPage =
                 className = ClassName("auth-page")
                 a {
                     href = "#/login"
-                    +"Log in to edit articles"
+                    +articleText("Log in to edit articles")
                 }
             }
         } else if (loading) {
@@ -209,7 +214,7 @@ val ArticleEditorPage =
                 className = ClassName("editor-page")
                 error?.let { message -> p { +message } }
                 val token = session.jwtToken
-                if (token == null && article != null) p { +"Waiting for an authenticated connection…" }
+                if (token == null && article != null) p { +articleText("Waiting for an authenticated connection…") }
                 if (review != null && token != null) {
                     TiptapEditorBridge {
                         key = Key("${session.generation}:${network.baseUrl}:$invitation:$review")
@@ -221,7 +226,7 @@ val ArticleEditorPage =
                     }
                 }
                 val own = article?.takeIf { rawId == it.id.toString() && it.author.id == session.user?.id }
-                if (offlineRoom != null) p { +"Local recovery. Reopen online to publish." }
+                if (offlineRoom != null) p { +articleText("Local recovery. Reopen online to publish.") }
                 if ((own != null || offlineRoom != null) && token != null) {
                     TiptapEditorBridge {
                         key = Key("${session.generation}:${network.baseUrl}:$rawId")
@@ -237,7 +242,7 @@ val ArticleEditorPage =
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (_: Exception) {
-                                            setError("Could not update the offline recovery room.")
+                                            setError(articleText("Could not update the offline recovery room."))
                                         }
                                     }
                                 }
@@ -249,7 +254,7 @@ val ArticleEditorPage =
                         recoveryActor = session.user?.id?.toString()
                         recoveryInstance = network.baseUrl
                         val info = js("{}")
-                        info.name = session.user?.displayName ?: session.user?.username ?: "Anonymous"
+                        info.name = session.user?.displayName ?: session.user?.username ?: articleText("Anonymous")
                         info.color = getHashColor(session.user?.id.toString())
                         userInfo = info
                     }
@@ -260,38 +265,44 @@ val ArticleEditorPage =
                         className = ClassName("btn")
                         disabled = busy
                         onClick = { Router.back() }
-                        +"Back"
+                        +articleText("Back")
                     }
                     if (article != null) {
-                        button {
-                            className = ClassName("btn btn-danger")
-                            disabled = busy
-                            onClick = {
-                                scope.current?.launch {
-                                    try {
-                                        ArticleRepository.delete(article.id)
-                                        Router.navigate("/")
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (_: Exception) {
-                                        setError("Could not delete the article.")
+                        details {
+                            className = ClassName("editor-overflow")
+                            summary { +articleText("More actions") }
+                            button {
+                                className = ClassName("btn btn-danger")
+                                disabled = busy
+                                onClick = {
+                                    if (kotlinx.browser.window.confirm(articleText("Delete this article?") + " «${article.title}»")) {
+                                        scope.current?.launch {
+                                            try {
+                                                ArticleRepository.delete(article.id)
+                                                Router.navigate("/")
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (_: Exception) {
+                                                setError(articleText("Could not delete the article."))
+                                            }
+                                        }
                                     }
                                 }
+                                +articleText("Delete")
                             }
-                            +"Delete"
                         }
                     }
                     button {
                         className = ClassName("btn")
                         disabled = save == null || busy
                         onClick = { submit(false) }
-                        +"Save Draft"
+                        +articleText("Save version")
                     }
                     button {
                         className = ClassName("btn btn-primary")
                         disabled = save == null || busy
                         onClick = { submit(true) }
-                        +"Publish"
+                        +articleText("Publish")
                     }
                 }
             }

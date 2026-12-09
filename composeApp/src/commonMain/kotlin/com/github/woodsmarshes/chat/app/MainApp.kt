@@ -375,6 +375,10 @@ private fun MainContent(
                 metadata = detailPaneMeta,
             )
             editorEntry(
+                onPublished = { id, author ->
+                    navigator.goBack()
+                    navigator.navigate(ArticleDetailNavKey(id, author))
+                },
                 onBack = { navigator.goBack() },
                 // detail-pane metadata: keeps the editor inside a ListDetail scene.
                 // A plain (metadata-less) entry on top of the stack makes the next

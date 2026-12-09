@@ -215,7 +215,7 @@ class ArticleEditorViewModel(
                 accountId = session.user?.id?.toString(),
                 serverInstance = session.serverBaseUrl,
                 sessionGeneration = session.generation,
-                error = "Offline recovery. Reopen online to publish.",
+                error = strings.articleOfflineRecovery,
             )
         }
     }
@@ -270,9 +270,17 @@ class ArticleEditorViewModel(
             it.copy(saveRequestId = id, publishRequested = publish, isSaving = true, error = null)
         }
         viewModelScope.launch {
-            delay(12_000)
-            if (_uiState.value.saveRequestId == id) onSaveResult(id, null)
+            delay(SAVE_CONFIRM_TIMEOUT_MS)
+            if (_uiState.value.saveRequestId == id) saveUnconfirmed()
         }
+    }
+
+    /**
+     * The bridge has not answered in time. This is not a failure: the request id stays armed so a
+     * late receipt still resolves the save instead of being dropped as a mismatch.
+     */
+    private fun saveUnconfirmed() {
+        _uiState.update { it.copy(isSaving = false, error = strings.articleSaveUnconfirmed) }
     }
 
     fun onSaveResult(
@@ -281,7 +289,7 @@ class ArticleEditorViewModel(
     ) {
         val state = _uiState.value
         if (state.saveRequestId != requestId) return
-        _uiState.update { it.copy(saveRequestId = null) }
+        _uiState.update { it.copy(saveRequestId = null, error = null) }
         if (revision == null) {
             saveFailed()
         } else if (state.publishRequested) {
@@ -296,7 +304,7 @@ class ArticleEditorViewModel(
         } else {
             viewModelScope.launch {
                 activeArticleId?.let { articleRepository.refreshAuthorArticle(it) }
-                _uiState.update { it.copy(isSaving = false, isSaved = true, isNew = false) }
+                _uiState.update { it.copy(isSaving = false, isNew = false) }
             }
         }
     }
@@ -311,7 +319,7 @@ class ArticleEditorViewModel(
                         pendingPublication = null
                         publishedRevisionId = request.revisionId
                         articleRepository.refreshAuthorArticle(id)
-                        _uiState.update { it.copy(isSaving = false, isSaved = true, isNew = false) }
+                        _uiState.update { it.copy(isSaving = false, publishedArticleId = id, isNew = false) }
                     }.onErr {
                         log.warn { "[editor] publish article $id failed: $it" }
                         if (it == ArticleError.RevisionConflict) {
@@ -374,5 +382,10 @@ class ArticleEditorViewModel(
         val hash = seed.hashCode()
         val index = kotlin.math.abs(hash) % colors.size
         return colors[index]
+    }
+
+    private companion object {
+        /** How long to wait for the bridge receipt before showing "not confirmed yet". */
+        const val SAVE_CONFIRM_TIMEOUT_MS = 12_000L
     }
 }

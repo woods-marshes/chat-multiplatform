@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { bindArticleAnnotations } from './article-annotations.js';
-import { AnnotationFooter, AnnotationPanel } from './annotation-panel.jsx';
+import { AnnotationPanel } from './annotation-panel.jsx';
 import './index.css';
 import { SimpleEditor } from '@/components/tiptap-templates/simple/simple-editor';
 
@@ -86,13 +86,14 @@ function buildArticleExtensions() {
  * @param {object} json - Tiptap JSON 文档（来自 editor.getJSON()）
  * @returns {React.ReactElement}
  */
-export function renderArticleContent(json) {
+export function renderArticleContent(json, strict = false) {
   try {
     return renderToReactElement({
       extensions: buildArticleExtensions(),
       content: json || { type: 'doc', content: [] },
     });
   } catch (e) {
+    if (strict) throw e;
     // 单个脏节点不应让整页崩溃：降级为空文档
     console.error('renderArticleContent failed:', e);
     return renderToReactElement({
@@ -104,25 +105,28 @@ export function renderArticleContent(json) {
 export function AnnotatedArticle({ contentJson, annotationJson, onCommand }) {
   const ref = useRef(null);
   const sink = useRef(null);
-  const [selection, setSelection] = useState(null);
+  const [tool,setTool]=useState(null);
+  const [groupRequest,setGroupRequest]=useState(null);
   const [active, setActive] = useState(null);
-  const [tabRequest, setTabRequest] = useState(null);
+
   const content = useMemo(() => renderArticleContent(JSON.parse(contentJson)), [contentJson]);
   const model = useMemo(() => annotationJson ? JSON.parse(annotationJson) : null, [annotationJson]);
   sink.current = event => {
     if (event.threadId) setActive(event.threadId);
-    if (event.selection) setSelection(event.selection);
+    if ('tool' in event) setTool(event.tool);
+    if(event.openGroup)setGroupRequest({group:event.openGroup});
   };
-  useEffect(() => { setSelection(null); setActive(null); }, [contentJson]);
+  useEffect(() => { setTool(null);setGroupRequest(null); setActive(null); }, [contentJson]);
   useEffect(() => {
     if (!model || !ref.current) return;
-    return bindArticleAnnotations(ref.current, { ...model, focus: { id: active } }, event => sink.current?.(event));
-  }, [content, model, active]);
+    return bindArticleAnnotations(ref.current, model, event => sink.current?.(event));
+  }, [content, model]);
   return <div className="annotated-article">
     <div className="annotation-reading-column">
       <div ref={ref} className="article-content tiptap ProseMirror">{content}</div>
-      {model && <AnnotationFooter onOpen={tab => setTabRequest({ tab })} />}
     </div>
-    {model && <AnnotationPanel tabRequest={tabRequest} model={model} selection={selection} activeId={active} onFocus={setActive} onCommand={onCommand} onSaved={() => setSelection(null)} />}
+    {model && <AnnotationPanel rootRef={ref} model={model} tool={tool} setTool={setTool} groupRequest={groupRequest} activeId={active} onFocus={setActive} onCommand={onCommand} onSaved={() => setTool(null)} />}
   </div>;
 }
+
+export { articleText } from './article-strings.js';

@@ -20,9 +20,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import com.github.woodsmarshes.chat.core.common.webview.DesktopWebViewResources
 import com.github.woodsmarshes.chat.core.common.webview.prepareDesktopWebViewResources
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.core.ui.theme.webViewThemeScript
 import com.github.woodsmarshes.chat.features.articleeditor.resources.Res
 import dev.nucleusframework.webview.jsbridge.IJsMessageHandler
 import dev.nucleusframework.webview.jsbridge.JsMessage
@@ -260,6 +262,14 @@ actual fun TiptapEditorWebView(
         }
 
         // Only inject once when JS is ready — NEVER re-inject while user is typing
+        val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        LaunchedEffect(isJsReady, darkSurface) {
+            if (isJsReady) {
+                navigator.evaluateJavaScript(
+                    webViewThemeScript(darkSurface),
+                )
+            }
+        }
         LaunchedEffect(isJsReady) {
             if (isJsReady) {
                 val jsCall =

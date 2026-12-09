@@ -63,8 +63,8 @@ class TiptapEditorScriptTest {
         assertEquals("room-123", parsedCollab.roomId)
         assertEquals("jwt.token.value", parsedCollab.token)
         assertNotNull(parsedCollab.userInfo)
-        assertEquals(userName, parsedCollab.userInfo?.name)
-        assertEquals("#34d399", parsedCollab.userInfo?.color)
+        assertEquals(userName, parsedCollab.userInfo.name)
+        assertEquals("#34d399", parsedCollab.userInfo.color)
     }
 
     @Test

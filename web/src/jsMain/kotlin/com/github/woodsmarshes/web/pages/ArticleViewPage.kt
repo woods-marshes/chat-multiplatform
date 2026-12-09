@@ -8,6 +8,7 @@ import com.github.woodsmarshes.web.components.ArticleContentRenderer
 import com.github.woodsmarshes.web.components.Sidebar
 import com.github.woodsmarshes.web.state.useCurrentContext
 import com.github.woodsmarshes.web.storage.ArticleRepository
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import kotlinx.coroutines.ensureActive
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
@@ -77,10 +78,10 @@ val ArticleViewPage =
                 } else if (visibleArticle == null) {
                     div {
                         className = ClassName("error-message")
-                        h1 { +"Article Not Found" }
+                        h1 { +articleText("Article Not Found") }
                         p {
                             className = ClassName("auth-text")
-                            +"The article you're looking for doesn't exist or has been deleted."
+                            +articleText("The article you're looking for doesn't exist or has been deleted.")
                         }
                         a {
                             href = "#/"
@@ -89,13 +90,13 @@ val ArticleViewPage =
                                 event.preventDefault()
                                 Router.navigate("/")
                             }
-                            +"Back to Articles"
+                            +articleText("Back to Articles")
                         }
                     }
                 } else {
                     val a = visibleArticle
 
-                    if (authorPreview) p { +"作者预览" }
+                    if (authorPreview) p { +articleText("Author preview") }
                     h1 { +a.title }
 
                     div {
@@ -106,7 +107,7 @@ val ArticleViewPage =
                                     ArticleStatus.DRAFT -> ClassName("badge badge-draft")
                                     ArticleStatus.PUBLISHED -> ClassName("badge badge-published")
                                 }
-                            +(if (a.status == ArticleStatus.DRAFT) "Draft" else "Published")
+                            +(if (a.status == ArticleStatus.DRAFT) articleText("Draft") else articleText("Published"))
                         }
                         span { +(a.author.displayName ?: a.author.username) }
                         span { +formatTimestamp(a.updatedAt) }
@@ -118,7 +119,7 @@ val ArticleViewPage =
                                     event.preventDefault()
                                     Router.navigate("/articles/${a.id}/edit")
                                 }
-                                +"Edit"
+                                +articleText("Edit")
                             }
                         }
                     }

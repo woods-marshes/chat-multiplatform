@@ -18,7 +18,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.core.ui.theme.webViewThemeScript
 import com.github.woodsmarshes.chat.features.article.resources.Res
 import dev.nucleusframework.webview.jsbridge.IJsMessageHandler
 import dev.nucleusframework.webview.jsbridge.JsMessage
@@ -41,10 +43,10 @@ private const val VIEWER_READY_TIMEOUT_MS = 10_000L
 @Composable
 actual fun TiptapViewerWebView(
     jsonContentStr: String,
-    onScrollUp: () -> Unit,
-    onScrollDown: () -> Unit,
+    header: String,
     modifier: Modifier,
     annotationJson: String?,
+    glassBounds: List<Float>?,
     onAnnotation: (String, (Boolean) -> Unit) -> Unit,
 ) {
     var attempt by remember { mutableStateOf(0) }
@@ -88,11 +90,11 @@ actual fun TiptapViewerWebView(
         TiptapViewerWebViewContent(
             content = content,
             jsonContentStr = jsonContentStr,
-            onScrollUp = onScrollUp,
-            onScrollDown = onScrollDown,
+            header = header,
             onRetry = { attempt++ },
             modifier = modifier,
             annotationJson = annotationJson,
+            glassBounds = glassBounds,
             onAnnotation = onAnnotation,
         )
     }
@@ -102,15 +104,13 @@ actual fun TiptapViewerWebView(
 private fun TiptapViewerWebViewContent(
     content: String,
     jsonContentStr: String,
-    onScrollUp: () -> Unit,
-    onScrollDown: () -> Unit,
+    header: String,
     onRetry: () -> Unit,
     modifier: Modifier,
     annotationJson: String?,
+    glassBounds: List<Float>?,
     onAnnotation: (String, (Boolean) -> Unit) -> Unit,
 ) {
-    val currentOnScrollUp by rememberUpdatedState(onScrollUp)
-    val currentOnScrollDown by rememberUpdatedState(onScrollDown)
     val currentAnnotation by rememberUpdatedState(onAnnotation)
 
     val state = rememberWebViewStateWithHTMLData(data = content)
@@ -118,6 +118,15 @@ private fun TiptapViewerWebViewContent(
     val jsBridge = rememberWebViewJsBridge(navigator)
 
     var isJsReady by remember { mutableStateOf(false) }
+    val requestId =
+        remember(jsonContentStr) {
+            kotlin.uuid.Uuid
+                .random()
+                .toString()
+        }
+    val currentRequestId by rememberUpdatedState(requestId)
+    var completedRequestId by remember { mutableStateOf<String?>(null) }
+    var failedRequestId by remember { mutableStateOf<String?>(null) }
     var readyTimedOut by remember { mutableStateOf(false) }
 
     // The JS handshake retries forever on the JS side; give up visibly after
@@ -128,29 +137,34 @@ private fun TiptapViewerWebViewContent(
     }
 
     DisposableEffect(jsBridge, state) {
-        val scrollHandler =
+        var active = true
+        val contentResultHandler =
             object : IJsMessageHandler {
-                override fun methodName(): String = "onScrollDirectionChanged"
+                override fun methodName(): String = "onViewerContentResult"
 
                 override fun handle(
                     message: JsMessage,
                     navigator: WebViewNavigator?,
                     callback: (String) -> Unit,
                 ) {
-                    val direction =
+                    val result =
                         runCatching {
-                            json
-                                .parseToJsonElement(message.params)
-                                .jsonObject["direction"]
-                                ?.jsonPrimitive
-                                ?.content
-                        }.getOrNull() ?: "up"
-
-                    if (direction == "up") currentOnScrollUp() else currentOnScrollDown()
+                            val payload = json.parseToJsonElement(message.params).jsonObject
+                            payload["requestId"]?.jsonPrimitive?.content to
+                                payload["status"]?.jsonPrimitive?.content
+                        }.getOrNull()
+                    val id = result?.first
+                    val status = result?.second
+                    if (active && id == currentRequestId) {
+                        when (status) {
+                            "committed" -> completedRequestId = id
+                            "failed" -> failedRequestId = id
+                        }
+                    }
                     callback("ok")
                 }
             }
-
+        jsBridge.register(contentResultHandler)
         val readyHandler =
             object : IJsMessageHandler {
                 override fun methodName(): String = "onViewerReady"
@@ -181,17 +195,30 @@ private fun TiptapViewerWebViewContent(
                 }
             }
         jsBridge.register(annotationHandler)
-        jsBridge.register(scrollHandler)
         jsBridge.register(readyHandler)
 
         onDispose {
+            active = false
+            jsBridge.unregister(contentResultHandler)
             jsBridge.unregister(annotationHandler)
-            jsBridge.unregister(scrollHandler)
             jsBridge.unregister(readyHandler)
             isJsReady = false
         }
     }
 
+    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    LaunchedEffect(isJsReady, darkSurface) {
+        if (isJsReady) navigator.evaluateJavaScript(webViewThemeScript(darkSurface))
+    }
+    LaunchedEffect(isJsReady, header) {
+        if (isJsReady) navigator.evaluateJavaScript(viewerHeaderScript(header))
+    }
+    LaunchedEffect(isJsReady, glassBounds) {
+        if (isJsReady) {
+            val values = glassBounds?.joinToString(prefix = "[", postfix = "]") ?: "null"
+            navigator.evaluateJavaScript("window.__viewerShell.setPassageGlass($values)")
+        }
+    }
     LaunchedEffect(isJsReady, annotationJson, jsonContentStr) {
         if (isJsReady) navigator.evaluateJavaScript(viewerAnnotationScript(annotationJson))
     }
@@ -199,12 +226,18 @@ private fun TiptapViewerWebViewContent(
     LaunchedEffect(jsonContentStr, isJsReady) {
         if (isJsReady) {
             navigator.evaluateJavaScript(
-                buildViewerRenderScript(jsonContentStr),
+                buildViewerRenderScript(jsonContentStr, requestId),
             )
         }
     }
 
-    if (readyTimedOut && !isJsReady) {
+    LaunchedEffect(isJsReady, requestId, completedRequestId) {
+        if (isJsReady && completedRequestId != requestId) {
+            delay(VIEWER_READY_TIMEOUT_MS)
+            failedRequestId = requestId
+        }
+    }
+    if ((readyTimedOut && !isJsReady) || failedRequestId == requestId) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -225,4 +258,9 @@ private fun TiptapViewerWebViewContent(
         webViewJsBridge = jsBridge,
         modifier = modifier,
     )
+}
+
+@Composable
+internal actual fun ReaderLayers(content: @Composable () -> Unit) {
+    content()
 }

@@ -8,6 +8,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleBookmark
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleFeedPage
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleShareConversation
 import com.github.woodsmarshes.chat.core.contract.dto.article.SaveSpaceDraft
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceArticleChoice
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceChapter
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceDraftToken
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
@@ -55,6 +56,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
@@ -307,6 +309,85 @@ class ArticleSpaceRoutesTest {
             assertEquals(b.id, client.get("/v1/articles/my/${b.id}") { bearerAuth(owner) }.body<Article>().id)
         }
 
+    @Test
+    fun versionChoicesCarryReadableLabelsAndThePublishedFlag() =
+        testApplication {
+            environment { config = ApplicationConfig("application-test.conf") }
+            val client = createClient { install(ContentNegotiation) { json(ProjectJson) } }
+            val suffix = Uuid.random().toString().take(8)
+            val owner =
+                client
+                    .post("/v1/auth/register") {
+                        contentType(ContentType.Application.Json)
+                        setBody(RegisterRequest("choices-owner-$suffix", "choices-$suffix@test.local", "password-123"))
+                    }.body<AuthResponse>()
+                    .accessToken
+
+            val article = client.post("/v1/articles/create-blank") { bearerAuth(owner) }.body<Article>()
+
+            suspend fun commit(
+                title: String,
+                standalone: Boolean,
+            ): Uuid =
+                dbQuery {
+                    val now = Clock.System.now()
+                    val parent =
+                        ArticleBranches
+                            .selectAll()
+                            .where { ArticleBranches.id eq article.id }
+                            .single()[ArticleBranches.headRevisionId]
+                            ?.value
+                    val revision =
+                        ArticleRevisions
+                            .insert {
+                                it[articleId] = article.id
+                                it[createdBy] = article.author.id
+                                it[createdAt] = now
+                                it[parentId] = parent
+                                it[snapshot] =
+                                    PublishedArticle(
+                                        title,
+                                        Json.parseToJsonElement(
+                                            """{"type":"doc","content":[{"type":"paragraph","attrs":{"blockId":"intro"},
+                                          "content":[{"type":"text","text":"$title"}]}]}""",
+                                        ),
+                                        null,
+                                        null,
+                                    )
+                                it[draftRoomId] = article.id
+                            }[ArticleRevisions.id]
+                            .value
+                    ArticleBranches.update({ ArticleBranches.id eq article.id }) { it[headRevisionId] = revision }
+                    if (standalone) {
+                        Articles.update({ Articles.id eq article.id }) {
+                            it[publishedRevisionId] = revision
+                            it[publishedAt] = now
+                        }
+                    }
+                    revision
+                }
+
+            val older = commit("Choices v1", standalone = false)
+            val published = commit("Choices standalone v2", standalone = true)
+            val space =
+                client
+                    .post("/v1/spaces") {
+                        bearerAuth(owner)
+                        contentType(ContentType.Application.Json)
+                        setBody(SpaceTitle("Choices $suffix"))
+                    }.body<SpaceSummary>()
+
+            val choices = client.get("/v1/spaces/${space.id}/choices") { bearerAuth(owner) }.body<List<SpaceArticleChoice>>()
+
+            // Both versions of the chain are offered, newest first, and every version is readable
+            // without exposing a raw revision id.
+            assertEquals(listOf(published, older), choices.map { it.revisionId })
+            assertEquals(listOf("Choices standalone v2", "Choices v1"), choices.map { it.title })
+            assertTrue(choices.all { it.createdAt != null }, "every version must carry its save time")
+            assertEquals(listOf(true, false), choices.map { it.published })
+            assertTrue(choices.all { it.articleId == article.id })
+        }
+
     private suspend fun verifyPrivateOrigins(
         client: HttpClient,
         base: String,
@@ -441,6 +522,7 @@ class ArticleSpaceRoutesTest {
                 .annotations
                 .single { it.id == mark.id }
         assertEquals(42, preview.messageCount)
+        assertEquals(1, preview.commenters.size)
         assertEquals(latest.messages, preview.messages)
         assertEquals(latest.next, preview.olderMessage)
         val older = client.get("$source&beforeMessage=${assertNotNull(latest.next)}").body<AnnotationReplies>()
@@ -494,6 +576,7 @@ class ArticleSpaceRoutesTest {
         val discussion = AnnotationCommand(Uuid.random(), AnnotationAction.DISCUSS, selection = selected, text = "Question")
         assertEquals(HttpStatusCode.OK, annotate(client, independent, owner, highlight).status)
         assertEquals(HttpStatusCode.OK, annotate(client, independent, owner, highlight).status)
+        assertEquals(HttpStatusCode.OK, annotate(client, independent, owner, highlight.copy(requestId = Uuid.random())).status)
         val shared = client.get(independent).body<AnnotationView>()
         assertFalse(shared.canWrite)
         assertEquals(1, shared.annotations.size)

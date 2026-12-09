@@ -103,13 +103,29 @@ class ArticleAnnotationRepository(
                 return@dbQuery view(access, target.revisionId, actor)
             }
 
-            fun anchor(): TextAnchor = command.selection?.let { access.document.anchor(target.revisionId, it) } ?: invalid()
+            fun anchor(): TextAnchor =
+                command.selection?.takeIf(access.document::withinParagraph)?.let {
+                    access.document.anchor(target.revisionId, it)
+                } ?: invalid()
 
             fun message(): String = command.text?.trim()?.takeIf { it.isNotEmpty() } ?: invalid()
             if (command.action in setOf(AnnotationAction.HIGHLIGHT, AnnotationAction.DISCUSS, AnnotationAction.COMMENT)) {
                 val full = command.action == AnnotationAction.COMMENT
                 val selection = if (full) TextAnchor(target.revisionId, selection = TextSelection(0, 0, 0, "")) else anchor()
                 val discussion = command.action != AnnotationAction.HIGHLIGHT
+                if (!discussion) {
+                    val exists =
+                        Threads
+                            .selectAll()
+                            .where {
+                                (Threads.scope eq access.scope) and (Threads.author eq actor) and (Threads.removed eq false) and
+                                    (Threads.hidden eq false) and (Threads.discussion eq false)
+                            }.any { row ->
+                                val current = displayAnchor(access, row, target.revisionId)
+                                visible(access, row) && access.document.locate(current, target.revisionId) == selection.selection
+                            }
+                    if (exists) return@dbQuery view(access, target.revisionId, actor)
+                }
                 val id =
                     Threads
                         .insert {
@@ -302,6 +318,23 @@ class ArticleAnnotationRepository(
         return Access(scope, AnnotationDocument(snapshot.content), manager, visibility, releases, sharePath)
     }
 
+    private fun displayAnchor(
+        access: Access,
+        row: ResultRow,
+        revision: Uuid,
+    ): TextAnchor {
+        val original = row[Threads.original]
+        val anchors =
+            row[Threads.anchors].filter {
+                access.visible(it.revisionId) &&
+                    (access.allowedReleases == null || (it.originRelease ?: row[Threads.originRelease]) in access.allowedReleases)
+            }
+        return anchors.find { it.revisionId == revision }
+            ?: original.takeIf { it.revisionId == revision }
+            ?: anchors.lastOrNull()
+            ?: original
+    }
+
     private fun visible(
         access: Access,
         row: ResultRow,
@@ -453,6 +486,13 @@ class ArticleAnnotationRepository(
                         41L
                 }.orderBy(ranked[Messages.id], SortOrder.DESC)
                 .groupBy { it[ranked[Messages.thread]].value }
+        val commenters =
+            Messages
+                .select(Messages.thread, Messages.author)
+                .withDistinct()
+                .where { (Messages.thread inList ids) and Messages.body.isNotNull() }
+                .apply { access.allowedReleases?.let { allowed -> andWhere { Messages.originRelease inList allowed } } }
+                .groupBy({ it[Messages.thread].value }, { it[Messages.author].value })
         val reportCount = Reports.actor.count()
         val reports =
             if (moderator && ids.isNotEmpty()) {
@@ -467,16 +507,7 @@ class ArticleAnnotationRepository(
         val marks =
             threads.map { row ->
                 val original = row[Threads.original]
-                val anchors =
-                    row[Threads.anchors].filter {
-                        access.visible(it.revisionId) &&
-                            (access.allowedReleases == null || (it.originRelease ?: row[Threads.originRelease]) in access.allowedReleases)
-                    }
-                val anchor =
-                    anchors.find { it.revisionId == revision }
-                        ?: original.takeIf { it.revisionId == revision }
-                        ?: anchors.lastOrNull()
-                        ?: original
+                val anchor = displayAnchor(access, row, revision)
                 val owner = actor == row[Threads.author].value
                 val id = row[Threads.id].value
                 val page = messages[id].orEmpty()
@@ -502,6 +533,8 @@ class ArticleAnnotationRepository(
                     fullArticle = row[Threads.fullArticle],
                     hidden = row[Threads.hidden],
                     reportCount = reports[id] ?: 0,
+                    isMine = owner,
+                    commenters = commenters[id].orEmpty(),
                     messageCount = page.firstOrNull()?.get(ranked[count])?.toInt() ?: 0,
                     olderMessage = replies.firstOrNull()?.id?.takeIf { page.size > 40 },
                 )
