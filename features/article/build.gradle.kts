@@ -35,6 +35,16 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.test)
             }
         }
+        // Offscreen Compose rendering only exists on the JVM target, so the UI tests that
+        // would otherwise never render the rebuilt space screens live here.
+        jvmTest {
+            dependencies {
+                implementation(libs.kotlin.test)
+                implementation(libs.kotlinx.coroutines.test)
+                implementation(libs.compose.ui.test)
+                implementation(libs.compose.ui.test.junit4)
+            }
+        }
         jvmMain.dependencies { implementation(libs.nucleus.webview) }
         matching { it.name == "androidMain" }.configureEach { dependencies { implementation(libs.nucleus.webview) } }
         wasmJsMain.dependencies { implementation(libs.nucleus.webview) }
