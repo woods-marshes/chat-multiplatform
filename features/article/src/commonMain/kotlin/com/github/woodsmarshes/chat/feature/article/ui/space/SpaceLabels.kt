@@ -67,6 +67,7 @@ internal fun Strings.versionLabel(choice: SpaceArticleChoice): String {
 
 private fun formatSpaceInstant(instant: Instant): String {
     val local = instant.toLocalDateTime(TimeZone.currentSystemDefault())
+
     fun Int.two() = toString().padStart(2, '0')
     return "${local.year}-${local.month.number.two()}-${local.day.two()} ${local.hour.two()}:${local.minute.two()}"
 }

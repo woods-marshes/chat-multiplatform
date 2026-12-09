@@ -143,7 +143,11 @@ internal fun SpaceWorkspace(
                             label = if (draft.isPublic) strings.spacePublic else strings.spacePrivate,
                             hint = strings.spaceVisibilityHint,
                             checked = draft.isPublic,
-                            onCheckedChange = { controller.change(draft.copy(isPublic = it, discoverable = if (it) draft.discoverable else false)) },
+                            onCheckedChange = {
+                                controller.change(
+                                    draft.copy(isPublic = it, discoverable = if (it) draft.discoverable else false),
+                                )
+                            },
                         )
                         SpaceSwitchRow(
                             label = if (draft.discoverable) strings.spaceInFeed else strings.spaceNotInFeed,

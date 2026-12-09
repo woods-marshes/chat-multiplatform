@@ -243,7 +243,9 @@ internal fun AboutSettingsContent(
                 AboutInfoRow(
                     icon = Icons.Default.Tag,
                     title = strings.aboutBuildVersionLabel,
-                    value = strings.buildVersionFmt(AppBuildInfo.versionCode.toString()) + " " + strings.buildRevisionFmt(AppBuildInfo.gitRevision),
+                    value =
+                        strings.buildVersionFmt(AppBuildInfo.versionCode.toString()) + " " +
+                            strings.buildRevisionFmt(AppBuildInfo.gitRevision),
                     onClick = {
                         clipboard.setText(AnnotatedString("${AppBuildInfo.versionCode} (${AppBuildInfo.gitRevision})"))
                         scope.launch { snackbarHostState.showSnackbar(strings.copied) }

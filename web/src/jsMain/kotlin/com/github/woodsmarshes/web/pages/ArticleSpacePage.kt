@@ -137,7 +137,12 @@ val ArticleSpacePage =
                 )
             }
             if (state.busy) p { +articleText("Loading…") }
-            state.error?.let { message -> p { className = ClassName("space-error"); +articleText(message.name) } }
+            state.error?.let { message ->
+                p {
+                    className = ClassName("space-error")
+                    +articleText(message.name)
+                }
+            }
 
             when {
                 mode == SpaceMode.FEED -> {
@@ -380,7 +385,10 @@ val ArticleSpacePage =
                                         checked = draft.isPublic
                                         onChange = {
                                             controller.change(
-                                                draft.copy(isPublic = it.target.checked, discoverable = if (it.target.checked) draft.discoverable else false),
+                                                draft.copy(
+                                                    isPublic = it.target.checked,
+                                                    discoverable = if (it.target.checked) draft.discoverable else false,
+                                                ),
                                             )
                                         }
                                     }
@@ -453,7 +461,8 @@ val ArticleSpacePage =
                                         +"${articleText("Parent")} "
                                         select {
                                             value = item.parentId?.toString() ?: ""
-                                            onChange = { editor = current.copy(entry = item.copy(parentId = Uuid.parseOrNull(it.target.value))) }
+                                            onChange =
+                                                { editor = current.copy(entry = item.copy(parentId = Uuid.parseOrNull(it.target.value))) }
                                             option {
                                                 value = ""
                                                 +articleText("Root")
@@ -476,7 +485,12 @@ val ArticleSpacePage =
                                                 .groupBy { it.articleId }
                                                 .map { (articleId, versions) -> articleId to versions.first() }
                                                 .filter { (articleId, _) ->
-                                                    if (fresh) draft.entries.none { it.articleId == articleId } else articleId == item.articleId
+                                                    if (fresh) {
+                                                        draft.entries.none { it.articleId == articleId }
+                                                    } else {
+                                                        articleId ==
+                                                            item.articleId
+                                                    }
                                                 }
                                         if (articles.isEmpty()) {
                                             p { +articleText("No articles available.") }
@@ -486,7 +500,10 @@ val ArticleSpacePage =
                                                 select {
                                                     value = item.articleId?.toString() ?: ""
                                                     onChange = { event ->
-                                                        val picked = articles.firstOrNull { it.first.toString() == event.target.value }?.second
+                                                        val picked =
+                                                            articles
+                                                                .firstOrNull { it.first.toString() == event.target.value }
+                                                                ?.second
                                                         if (picked != null) {
                                                             editor =
                                                                 current.copy(
@@ -806,21 +823,50 @@ private val SpaceWorkspace.stageHint: String
 private fun roleLabel(role: SpaceRole?): String = role?.let { articleText(it.name) } ?: "—"
 
 private fun versionLabel(choice: SpaceArticleChoice): String {
-    val time = choice.createdAt?.toString()?.take(16)?.replace('T', ' ')
+    val time =
+        choice.createdAt
+            ?.toString()
+            ?.take(16)
+            ?.replace('T', ' ')
     val base = if (time != null) "${articleText("Saved at")} $time" else articleText("Version time unknown")
     return if (choice.published) "$base · ${articleText("Published version")}" else base
 }
 
 private fun changeLabel(change: SpaceChange): String =
     when (change.kind) {
-        SpaceChangeKind.TITLE -> "${articleText("Title changed")}：${change.before ?: "—"} → ${change.after ?: change.label}"
-        SpaceChangeKind.VISIBILITY -> articleText(if (change.after == "true") "Now public" else "Now private")
-        SpaceChangeKind.DISCOVERABLE ->
+        SpaceChangeKind.TITLE -> {
+            "${articleText("Title changed")}：${change.before ?: "—"} → ${change.after ?: change.label}"
+        }
+
+        SpaceChangeKind.VISIBILITY -> {
+            articleText(if (change.after == "true") "Now public" else "Now private")
+        }
+
+        SpaceChangeKind.DISCOVERABLE -> {
             articleText(if (change.after == "true") "Added to the article feed" else "Removed from the article feed")
-        SpaceChangeKind.ADDED -> "${articleText("Added")}《${change.label}》"
-        SpaceChangeKind.REMOVED -> "${articleText("Removed entry")}《${change.label}》"
-        SpaceChangeKind.RENAMED -> "${articleText("Renamed")}：${change.before ?: "—"} → ${change.after ?: change.label}"
-        SpaceChangeKind.MOVED -> "${articleText("Moved entry")}《${change.label}》"
-        SpaceChangeKind.VERSION -> "${articleText("Version changed")}《${change.label}》"
-        SpaceChangeKind.TAGS -> "${articleText("Tags changed")}：${change.after?.ifEmpty { "—" } ?: "—"}"
+        }
+
+        SpaceChangeKind.ADDED -> {
+            "${articleText("Added")}《${change.label}》"
+        }
+
+        SpaceChangeKind.REMOVED -> {
+            "${articleText("Removed entry")}《${change.label}》"
+        }
+
+        SpaceChangeKind.RENAMED -> {
+            "${articleText("Renamed")}：${change.before ?: "—"} → ${change.after ?: change.label}"
+        }
+
+        SpaceChangeKind.MOVED -> {
+            "${articleText("Moved entry")}《${change.label}》"
+        }
+
+        SpaceChangeKind.VERSION -> {
+            "${articleText("Version changed")}《${change.label}》"
+        }
+
+        SpaceChangeKind.TAGS -> {
+            "${articleText("Tags changed")}：${change.after?.ifEmpty { "—" } ?: "—"}"
+        }
     }

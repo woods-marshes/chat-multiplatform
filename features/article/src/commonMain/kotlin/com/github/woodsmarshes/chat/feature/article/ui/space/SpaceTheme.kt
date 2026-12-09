@@ -27,13 +27,15 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * cards and text wrong in one of the two themes. Every colour now follows the active theme.
  */
 @Composable
-internal fun spaceSurface(): Color = if (isMiuixTheme()) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainer
+internal fun spaceSurface(): Color =
+    if (isMiuixTheme()) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainer
 
 @Composable
 internal fun spaceOnSurface(): Color = if (isMiuixTheme()) MiuixTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
 
 @Composable
-internal fun spaceMuted(): Color = if (isMiuixTheme()) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
+internal fun spaceMuted(): Color =
+    if (isMiuixTheme()) MiuixTheme.colorScheme.onSurfaceVariantSummary else MaterialTheme.colorScheme.onSurfaceVariant
 
 @Composable
 internal fun spaceAccent(): Color = if (isMiuixTheme()) MiuixTheme.colorScheme.primary else MaterialTheme.colorScheme.primary

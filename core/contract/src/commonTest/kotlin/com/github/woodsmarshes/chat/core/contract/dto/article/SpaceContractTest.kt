@@ -221,7 +221,10 @@ class SpaceContractTest {
 
         assertEquals(
             choice,
-            ProjectJson.decodeFromString(SpaceArticleChoice.serializer(), ProjectJson.encodeToString(SpaceArticleChoice.serializer(), choice)),
+            ProjectJson.decodeFromString(
+                SpaceArticleChoice.serializer(),
+                ProjectJson.encodeToString(SpaceArticleChoice.serializer(), choice),
+            ),
         )
         assertEquals(
             choice,

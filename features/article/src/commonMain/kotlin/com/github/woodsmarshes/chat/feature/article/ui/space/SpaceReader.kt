@@ -77,7 +77,11 @@ internal fun SpaceReader(
         return
     }
 
-    val chapters = release.manifest.outline().map { it.second }.filter { it.articleId != null }
+    val chapters =
+        release.manifest
+            .outline()
+            .map { it.second }
+            .filter { it.articleId != null }
 
     if (chapter == null || entryId == null) {
         LazyColumn(
@@ -103,7 +107,11 @@ internal fun SpaceReader(
                             emphasized = release.state != SpaceReviewState.PUBLISHED,
                         )
                         if (chapters.isNotEmpty()) {
-                            Text(strings.spaceChapterCount(chapters.size.toString()), style = MaterialTheme.typography.bodySmall, color = spaceMuted())
+                            Text(
+                                strings.spaceChapterCount(chapters.size.toString()),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = spaceMuted(),
+                            )
                         }
                     }
                     if (chapters.isEmpty()) {

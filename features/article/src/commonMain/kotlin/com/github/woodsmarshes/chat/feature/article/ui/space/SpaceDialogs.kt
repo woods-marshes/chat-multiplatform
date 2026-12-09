@@ -87,8 +87,10 @@ internal fun SpaceEntryDialog(
                     if (articles.isEmpty()) {
                         SpaceNotice(text = strings.spaceNoAvailableArticles)
                     } else {
+                        val articleLabel = articles.firstOrNull { it.first == entry.articleId }?.second?.title ?: "—"
+                        val versionLabel = versions.firstOrNull { it.revisionId == entry.revisionId }?.let(strings::versionLabel) ?: "—"
                         SpaceDropdown(
-                            label = "${strings.spacePickArticle} · ${articles.firstOrNull { it.first == entry.articleId }?.second?.title ?: "—"}",
+                            label = "${strings.spacePickArticle} · $articleLabel",
                             options = articles.map { (articleId, choice) -> articleId to choice.title },
                             onSelect = { articleId ->
                                 val newest = choices.firstOrNull { it.articleId == articleId }
@@ -107,7 +109,7 @@ internal fun SpaceEntryDialog(
                             },
                         )
                         SpaceDropdown(
-                            label = "${strings.spaceArticleVersion} · ${versions.firstOrNull { it.revisionId == entry.revisionId }?.let(strings::versionLabel) ?: "—"}",
+                            label = "${strings.spaceArticleVersion} · $versionLabel",
                             options = versions.map { it.revisionId to strings.versionLabel(it) },
                             onSelect = { revisionId ->
                                 onChange(editor.copy(entry = entry.copy(revisionId = revisionId)))
