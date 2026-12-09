@@ -64,7 +64,7 @@ tiptap-bridge (React/Vite)
 - **web 模块**：使用 `@file:JsModule` 声明调用 UMD，列表 + 详情 + 编辑均已实现分页
 - **Compose 客户端**：features/article（列表 + 详情 WebView）+ features/article-editor（Tiptap 编辑器 WebView）
 - **server**：UUIDv7 游标分页（`beforeId`），完整 REST CRUD
-- **Nucleus WebView**：`dev.nucleusframework:nucleus.webview:3.0.0`，支持 android/jvm/wasmJs，不支持 js；桌面通过 `NativeView` 嵌入各平台原生引擎，由 Nucleus `window-runtime` 承载窗口，不显式引入旧 Tao 构件。
+- **Nucleus WebView**：`dev.nucleusframework:nucleus.webview:3.0.2`，支持 android/jvm/wasmJs，不支持 js；桌面通过 `NativeView` 嵌入各平台原生引擎，由 Nucleus `window-runtime` 承载窗口，不显式引入旧 Tao 构件。
 - **JS Bridge 通信**：Base64 编码传 JSON，`rememberUpdatedState` 防闭包过期，"一次性初始化"防白屏重载
 
 ## 常用命令

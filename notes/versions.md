@@ -9,8 +9,8 @@
 | Kotlin | 2.3.21 |
 | Compose Multiplatform | 1.13.0 |
 | Compose Material3 | 1.13.0 |
-| Nucleus（桌面插件、运行时及原生 WebView） | 3.0.0 |
-| Material3 Adaptive | 1.3.0-beta01 |
+| Nucleus（桌面插件、运行时及原生 WebView） | 3.0.2 |
+| Material3 Adaptive | 1.4.0-alpha01 |
 | Compose Hot Reload | 1.1.1 |
 | Compose Material Icons | 1.7.3 |
 
