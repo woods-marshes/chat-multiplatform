@@ -233,4 +233,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         # Draft first: a human reviews the assets and notes, then publishes.
         # Drop --draft to go back to fully automatic releases.
-        run: gh release create "$GITHUB_REF_NAME" release-assets/* --generate-notes --verify-tag --draft
+        run: gh release create "$GITHUB_REF_NAME" release-assets/* --generate-notes --draft
