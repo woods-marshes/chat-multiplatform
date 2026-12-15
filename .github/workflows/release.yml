@@ -137,7 +137,8 @@ jobs:
   desktop-macos:
     name: Desktop macOS DMG
     needs: preflight
-    runs-on: macos-latest
+    # macos-latest (arm64) jobs were canceled after 15 minutes of capacity waiting.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
