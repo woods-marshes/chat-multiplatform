@@ -49,6 +49,7 @@ nucleus.application {
         appName = "Chat"
         packageName = "Chat"
         packageVersion = libs.versions.appVersion.get()
+        homepage = "https://github.com/woods-marshes/chat-multiplatform"
 
         macOS {
             bundleID = "com.github.woodsmarshes.chat"
