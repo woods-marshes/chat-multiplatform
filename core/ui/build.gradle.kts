@@ -122,6 +122,10 @@ afterEvaluate {
                 content = content.replace("public val Strings: Map<LanguageTag, Strings>", "public val stringResources: Map<LanguageTag, Strings>")
                 content = content.replace("rememberStrings(Strings,", "rememberStrings(stringResources,")
                 content = content.replace("return Strings[", "return stringResources[")
+                // Lyricist 1.9 still emits the deprecated Locale.current default in this file.
+                if (!content.startsWith("@file:Suppress")) {
+                    content = "@file:Suppress(\"DEPRECATION\")\n" + content
+                }
                 stringsFile.writeText(content)
             }
             if (zhStringsFile.exists()) {
@@ -143,4 +147,3 @@ afterEvaluate {
         }
     }
 }
-

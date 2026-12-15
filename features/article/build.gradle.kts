@@ -45,7 +45,10 @@ kotlin {
                 implementation(libs.compose.ui.test.junit4)
             }
         }
-        jvmMain.dependencies { implementation(libs.nucleus.webview) }
+        jvmMain.dependencies {
+            implementation(libs.nucleus.webview)
+            implementation(libs.nucleus.application)
+        }
         matching { it.name == "androidMain" }.configureEach { dependencies { implementation(libs.nucleus.webview) } }
         wasmJsMain.dependencies { implementation(libs.nucleus.webview) }
     }

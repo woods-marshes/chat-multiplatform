@@ -125,3 +125,9 @@ features/*/src/commonMain/composeResources/files/*.html
 # Local compose environment (template: .env.example)
 /.env
 /secrets/
+
+# Local agent / tooling state (never commit)
+.workbuddy/
+.dsh-acl-reports/
+# Local maven mirror init script, passed with --init-script
+aliyun.init.gradle

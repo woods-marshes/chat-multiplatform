@@ -73,5 +73,13 @@ class TiptapWebviewPlugin : Plugin<Project> {
         }.configureEach {
             dependsOn(copy)
         }
+
+        // Spotless targets src/**/*.kt, which walks the directory this task writes into. Without
+        // an ordering constraint Gradle fails the build when both run in one invocation. This is
+        // mustRunAfter rather than dependsOn on purpose: running spotless alone must not drag in
+        // the npm build.
+        tasks.matching { task -> task.name.startsWith("spotlessKotlin") }.configureEach {
+            mustRunAfter(copy)
+        }
     }
 }
