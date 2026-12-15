@@ -12,6 +12,8 @@ import com.github.woodsmarshes.chat.core.model.System
 import com.github.woodsmarshes.chat.core.model.TextContent
 import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.components.AdminShell
+import com.github.woodsmarshes.web.components.adminConversationTitle
+import com.github.woodsmarshes.web.components.conversationRoleLabel
 import com.github.woodsmarshes.web.components.formatAdminTime
 import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.storage.AdminRepository
@@ -57,6 +59,8 @@ val AdminConversationDetailPage =
     FC<Props> {
         AdminShell {
             val conversationId = parseAdminConversationId()
+            // A boxed Uuid is a fresh object each render; key the effect by its string value.
+            val conversationIdKey = conversationId?.toString()
             var detail by useState<AdminConversationDetailResponse?>(null)
             var messages by useState<List<Message>>(emptyList())
             var hasMore by useState(false)
@@ -70,7 +74,7 @@ val AdminConversationDetailPage =
             val loadDetail: suspend (clearActionState: Boolean) -> Unit = { clearActionState ->
                 if (conversationId == null) {
                     loading = false
-                    error = "无效的会话 ID"
+                    error = "无效的聊天会话 ID"
                 } else {
                     loading = true
                     error = null
@@ -95,7 +99,7 @@ val AdminConversationDetailPage =
                 }
             }
 
-            useEffect(conversationId) { loadDetail(true) }
+            useEffect(conversationIdKey) { loadDetail(true) }
 
             fun runAction(
                 confirmText: String,
@@ -138,7 +142,7 @@ val AdminConversationDetailPage =
 
             div {
                 className = ClassName("toolbar")
-                h2 { +"会话详情" }
+                h2 { +"聊天会话详情" }
                 div { className = ClassName("toolbar-spacer") }
                 a {
                     href = "#/admin/conversations"
@@ -155,7 +159,7 @@ val AdminConversationDetailPage =
                 conversationId == null -> {
                     div {
                         className = ClassName("error-message")
-                        p { +"无效的会话 ID" }
+                        p { +"无效的聊天会话 ID" }
                     }
                 }
 
@@ -176,9 +180,7 @@ val AdminConversationDetailPage =
                 detail != null -> {
                     val d = detail!!
                     val c = d.conversation
-                    val title =
-                        d.groupName?.takeIf { it.isNotBlank() }
-                            ?: if (c.type == ConversationType.GROUP) "群聊 ${c.id}" else "私聊 ${c.id}"
+                    val title = adminConversationTitle(d.groupName, c.type)
 
                     div {
                         className = ClassName("admin-detail-grid")
@@ -207,7 +209,7 @@ val AdminConversationDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"ID"
+                                    +"聊天会话 ID"
                                 }
                                 span { +c.id.toString() }
                             }
@@ -286,12 +288,12 @@ val AdminConversationDetailPage =
                                 className = ClassName("btn btn-sm btn-danger")
                                 disabled = busy
                                 onClick = {
-                                    runAction("确认归档该会话？成员仍可查看历史，但不能继续发消息。") {
+                                    runAction("确认归档该聊天会话？成员仍可查看历史，但不能继续发消息。") {
                                         AdminRepository.deleteConversation(conversationId)
-                                        "已归档会话"
+                                        "已归档聊天会话"
                                     }
                                 }
-                                +"归档会话"
+                                +"归档聊天会话"
                             }
                         }
                     }
@@ -312,7 +314,7 @@ val AdminConversationDetailPage =
                                     thead {
                                         tr {
                                             th { +"用户" }
-                                            th { +"角色" }
+                                            th { +"会话角色" }
                                             th { +"加入时间" }
                                         }
                                     }
@@ -330,7 +332,7 @@ val AdminConversationDetailPage =
                                                         +"@${p.user.username}"
                                                     }
                                                 }
-                                                td { +p.role.name }
+                                                td { +conversationRoleLabel(p.role) }
                                                 td { +formatAdminTime(p.joinedAt) }
                                             }
                                         }
@@ -342,7 +344,7 @@ val AdminConversationDetailPage =
 
                     div {
                         className = ClassName("admin-card")
-                        h3 { +"消息（最新在前）" }
+                        h3 { +"消息记录（最新在前）" }
                         if (hasMore) {
                             button {
                                 className = ClassName("btn btn-sm")
@@ -387,7 +389,7 @@ val AdminConversationDetailPage =
                                                         "已撤回消息"
                                                     }
                                                 }
-                                                +"撤回"
+                                                +"撤回消息"
                                             }
                                         }
                                     }

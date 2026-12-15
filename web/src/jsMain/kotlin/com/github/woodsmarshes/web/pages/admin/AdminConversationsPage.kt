@@ -5,6 +5,7 @@ import com.github.woodsmarshes.chat.core.model.ConversationType
 import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.components.AdminPagination
 import com.github.woodsmarshes.web.components.AdminShell
+import com.github.woodsmarshes.web.components.adminConversationTitle
 import com.github.woodsmarshes.web.components.formatAdminTime
 import com.github.woodsmarshes.web.storage.AdminRepository
 import com.github.woodsmarshes.web.storage.describeAdminError
@@ -41,10 +42,6 @@ private fun String.toConversationTypeOrNull(): ConversationType? =
         else -> null
     }
 
-private fun conversationTitle(item: com.github.woodsmarshes.chat.core.contract.dto.admin.AdminConversationListItem): String =
-    item.groupName?.takeIf { it.isNotBlank() }
-        ?: if (item.conversation.type == ConversationType.GROUP) "群聊 ${item.conversation.id}" else "私聊 ${item.conversation.id}"
-
 val AdminConversationsPage =
     FC<Props> {
         AdminShell {
@@ -69,7 +66,7 @@ val AdminConversationsPage =
 
             div {
                 className = ClassName("toolbar")
-                h2 { +"会话管理" }
+                h2 { +"聊天会话" }
                 div { className = ClassName("toolbar-spacer") }
                 select {
                     className = ClassName("admin-filter-select")
@@ -115,7 +112,7 @@ val AdminConversationsPage =
                     if (items.isEmpty()) {
                         div {
                             className = ClassName("empty-state")
-                            p { +"没有会话" }
+                            p { +"没有匹配的聊天会话" }
                         }
                     } else {
                         div {
@@ -124,7 +121,7 @@ val AdminConversationsPage =
                                 className = ClassName("admin-table")
                                 thead {
                                     tr {
-                                        th { +"会话" }
+                                        th { +"聊天会话" }
                                         th { +"类型" }
                                         th { +"参与者" }
                                         th { +"消息数" }
@@ -140,7 +137,7 @@ val AdminConversationsPage =
                                             td {
                                                 div {
                                                     className = ClassName("admin-cell-primary")
-                                                    +conversationTitle(item)
+                                                    +adminConversationTitle(item.groupName, c.type)
                                                 }
                                                 div {
                                                     className = ClassName("admin-cell-secondary")

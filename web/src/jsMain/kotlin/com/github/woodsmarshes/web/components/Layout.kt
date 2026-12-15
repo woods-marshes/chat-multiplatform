@@ -14,14 +14,17 @@ val Layout =
     FC<PropsWithChildren> { props ->
         val path = Router.currentPath()
         val isHome = path == "/" || path.isEmpty()
+        val isAdmin = path.startsWith("/admin")
         // The nav title is a link home, so it names the area rather than the page:
         // "Reading room" alone read as a page title on the spaces screens.
         val title =
             when {
+                isAdmin -> "管理后台"
                 path.startsWith("/feed") -> articleText("Article feed")
                 path.startsWith("/spaces") -> articleText("Spaces")
                 else -> articleText("Reading room")
             }
+        val titleTarget = if (isAdmin) "/admin" else "/"
 
         nav {
             className = ClassName("app-nav")
@@ -40,11 +43,11 @@ val Layout =
                     }
                 }
                 a {
-                    href = "#/"
+                    href = "#$titleTarget"
                     className = ClassName("app-nav-title")
                     onClick = { event ->
                         event.preventDefault()
-                        Router.navigate("/")
+                        Router.navigate(titleTarget)
                     }
                     +title
                 }

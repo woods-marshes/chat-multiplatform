@@ -3,6 +3,7 @@ package com.github.woodsmarshes.web.pages.admin
 import com.github.woodsmarshes.chat.core.contract.dto.admin.AdminLogListResponse
 import com.github.woodsmarshes.web.components.AdminShell
 import com.github.woodsmarshes.web.components.formatAdminTime
+import com.github.woodsmarshes.web.components.userRoleLabelOrRaw
 import com.github.woodsmarshes.web.storage.AdminRepository
 import com.github.woodsmarshes.web.storage.describeAdminError
 import react.FC
@@ -32,6 +33,53 @@ private fun logLevelClass(level: String): String =
         else -> "admin-badge admin-badge-normal"
     }
 
+private fun logLevelLabel(level: String): String =
+    when (level.uppercase()) {
+        "ERROR" -> "错误"
+        "WARN" -> "警告"
+        "INFO" -> "信息"
+        else -> level
+    }
+
+private data class AuditFields(
+    val action: String,
+    val adminId: String?,
+    val targetId: String?,
+)
+
+private fun parseAuditMessage(message: String): AuditFields {
+    val parts = message.split(' ').filter { it.isNotBlank() }
+    return AuditFields(
+        action = parts.firstOrNull().orEmpty(),
+        adminId = parts.firstOrNull { it.startsWith("admin=") }?.substringAfter("admin="),
+        targetId = parts.firstOrNull { it.startsWith("target=") }?.substringAfter("target="),
+    )
+}
+
+private fun auditActionLabel(action: String): String =
+    when (action) {
+        "ban" -> "封禁用户"
+        "unban" -> "解除封禁"
+        "change-role" -> "修改用户角色"
+        "revoke-all-sessions" -> "撤销全部登录会话"
+        "reset-password" -> "重置用户密码"
+        "archive-conversation" -> "归档聊天会话"
+        "revoke-message" -> "撤回消息"
+        "bootstrap-admin" -> "创建初始管理员"
+        "operator-promote" -> "运维提升管理员"
+        else -> action.ifBlank { "未知操作" }
+    }
+
+private fun auditDetailLabel(detail: String?): String {
+    val raw = detail?.takeIf { it.isNotBlank() } ?: return "—"
+    return when {
+        raw.startsWith("role=") -> "新角色：${userRoleLabelOrRaw(raw.removePrefix("role="))}"
+        raw.startsWith("revoked=") -> "撤销 ${raw.removePrefix("revoked=")} 个登录会话"
+        raw == "actor=deployment" -> "执行方：部署引导"
+        else -> raw
+    }
+}
+
 val AdminLogsPage =
     FC<Props> {
         AdminShell {
@@ -56,7 +104,7 @@ val AdminLogsPage =
 
             div {
                 className = ClassName("toolbar")
-                h2 { +"日志监控" }
+                h2 { +"系统日志" }
                 div { className = ClassName("toolbar-spacer") }
                 select {
                     className = ClassName("admin-filter-select")
@@ -68,11 +116,11 @@ val AdminLogsPage =
                     }
                     option {
                         value = "WARN"
-                        +"WARN"
+                        +"警告 (WARN)"
                     }
                     option {
                         value = "ERROR"
-                        +"ERROR"
+                        +"错误 (ERROR)"
                     }
                 }
                 button {
@@ -81,7 +129,11 @@ val AdminLogsPage =
                     +"刷新"
                 }
             }
-            AdminLogContent.invoke {
+            p {
+                className = ClassName("admin-hint")
+                +"仅显示当前服务进程最近的警告和错误日志，最多 100 条；服务重启后会清空。完整日志请查看服务端容器日志。"
+            }
+            AdminSystemLogContent.invoke {
                 logResult = result
                 isLoading = loading
                 errorMessage = error
@@ -120,7 +172,11 @@ val AdminAuditLogsPage =
                     +"刷新"
                 }
             }
-            AdminLogContent.invoke {
+            p {
+                className = ClassName("admin-hint")
+                +"记录管理员在后台执行的操作，按时间从新到旧显示。"
+            }
+            AdminAuditLogContent.invoke {
                 logResult = result
                 isLoading = loading
                 errorMessage = error
@@ -128,14 +184,14 @@ val AdminAuditLogsPage =
         }
     }
 
-private external interface AdminLogContentProps : Props {
+private external interface AdminSystemLogContentProps : Props {
     var logResult: AdminLogListResponse?
     var isLoading: Boolean
     var errorMessage: String?
 }
 
-private val AdminLogContent =
-    FC<AdminLogContentProps> { props ->
+private val AdminSystemLogContent =
+    FC<AdminSystemLogContentProps> { props ->
         when {
             props.isLoading -> {
                 div {
@@ -156,7 +212,7 @@ private val AdminLogContent =
                 if (items.isEmpty()) {
                     div {
                         className = ClassName("empty-state")
-                        p { +"没有日志" }
+                        p { +"暂无系统日志" }
                     }
                 } else {
                     div {
@@ -167,9 +223,9 @@ private val AdminLogContent =
                                 tr {
                                     th { +"时间" }
                                     th { +"级别" }
-                                    th { +"Logger" }
+                                    th { +"来源" }
                                     th { +"消息" }
-                                    th { +"详情" }
+                                    th { +"错误详情" }
                                 }
                             }
                             tbody {
@@ -180,7 +236,7 @@ private val AdminLogContent =
                                         td {
                                             span {
                                                 className = ClassName(logLevelClass(item.level))
-                                                +item.level
+                                                +logLevelLabel(item.level)
                                             }
                                         }
                                         td { +item.logger }
@@ -188,6 +244,79 @@ private val AdminLogContent =
                                         td {
                                             className = ClassName("admin-cell-secondary")
                                             +(item.detail ?: "—")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+private external interface AdminAuditLogContentProps : Props {
+    var logResult: AdminLogListResponse?
+    var isLoading: Boolean
+    var errorMessage: String?
+}
+
+private val AdminAuditLogContent =
+    FC<AdminAuditLogContentProps> { props ->
+        when {
+            props.isLoading -> {
+                div {
+                    className = ClassName("loading-container")
+                    div { className = ClassName("loading-spinner") }
+                }
+            }
+
+            props.errorMessage != null -> {
+                div {
+                    className = ClassName("error-message")
+                    p { +(props.errorMessage ?: "") }
+                }
+            }
+
+            props.logResult != null -> {
+                val items = props.logResult!!.items
+                if (items.isEmpty()) {
+                    div {
+                        className = ClassName("empty-state")
+                        p { +"暂无审计记录" }
+                    }
+                } else {
+                    div {
+                        className = ClassName("admin-table-wrap")
+                        table {
+                            className = ClassName("admin-table")
+                            thead {
+                                tr {
+                                    th { +"时间" }
+                                    th { +"操作" }
+                                    th { +"管理员 ID" }
+                                    th { +"目标 ID" }
+                                    th { +"详情" }
+                                }
+                            }
+                            tbody {
+                                items.forEachIndexed { index, item ->
+                                    val fields = parseAuditMessage(item.message)
+                                    tr {
+                                        key = Key(index.toString())
+                                        td { +formatAdminTime(item.timestamp) }
+                                        td { +auditActionLabel(fields.action) }
+                                        td {
+                                            className = ClassName("admin-cell-secondary")
+                                            +(fields.adminId ?: "—")
+                                        }
+                                        td {
+                                            className = ClassName("admin-cell-secondary")
+                                            +(fields.targetId ?: "—")
+                                        }
+                                        td {
+                                            className = ClassName("admin-cell-secondary")
+                                            +auditDetailLabel(item.detail)
                                         }
                                     }
                                 }

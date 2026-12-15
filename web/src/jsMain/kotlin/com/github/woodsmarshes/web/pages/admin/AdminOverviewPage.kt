@@ -60,15 +60,15 @@ val AdminOverviewPage =
                             value = s.userCount.toString()
                         }
                         AdminStatCard.invoke {
-                            label = "管理员"
+                            label = "管理员账号"
                             value = s.adminCount.toString()
                         }
                         AdminStatCard.invoke {
-                            label = "已封禁"
+                            label = "封禁用户"
                             value = s.bannedUserCount.toString()
                         }
                         AdminStatCard.invoke {
-                            label = "会话总数"
+                            label = "聊天会话"
                             value = s.conversationCount.toString()
                         }
                         AdminStatCard.invoke {
@@ -80,7 +80,7 @@ val AdminOverviewPage =
                             value = s.messageCount.toString()
                         }
                         AdminStatCard.invoke {
-                            label = "活跃会话"
+                            label = "活跃登录会话"
                             value = s.activeSessionCount.toString()
                         }
                     }

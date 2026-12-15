@@ -1,5 +1,8 @@
 package com.github.woodsmarshes.web.components
 
+import com.github.woodsmarshes.chat.core.model.ConversationRole
+import com.github.woodsmarshes.chat.core.model.ConversationType
+import com.github.woodsmarshes.chat.core.model.UserRole
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
@@ -19,6 +22,35 @@ internal fun formatAdminTime(instant: Instant): String =
     } catch (e: Exception) {
         "—"
     }
+
+internal fun userRoleLabel(role: UserRole): String =
+    when (role) {
+        UserRole.ADMIN -> "管理员"
+        UserRole.MEMBER -> "成员"
+        UserRole.GUEST -> "访客"
+        UserRole.BOT -> "机器人"
+    }
+
+internal fun userRoleLabelOrRaw(value: String?): String =
+    value
+        ?.let { raw -> UserRole.entries.firstOrNull { it.name == raw }?.let(::userRoleLabel) ?: raw }
+        ?: "—"
+
+internal fun conversationRoleLabel(role: ConversationRole): String =
+    when (role) {
+        ConversationRole.OWNER -> "所有者"
+        ConversationRole.ADMIN -> "会话管理员"
+        ConversationRole.MEMBER -> "成员"
+        ConversationRole.PARTICIPANT -> "参与者"
+        ConversationRole.UNKNOWN -> "未知"
+    }
+
+internal fun adminConversationTitle(
+    groupName: String?,
+    type: ConversationType,
+): String =
+    groupName?.takeIf { it.isNotBlank() }
+        ?: if (type == ConversationType.GROUP) "未命名群聊" else "未命名私聊"
 
 internal external interface AdminPaginationProps : Props {
     var page: Int

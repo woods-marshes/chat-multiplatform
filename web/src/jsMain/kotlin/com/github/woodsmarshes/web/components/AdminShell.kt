@@ -30,7 +30,7 @@ val AdminShell =
             div {
                 className = ClassName("empty-state")
                 h2 { +"请先登录" }
-                p { +"管理员需要登录后访问。" }
+                p { +"此页面仅管理员可用，请先使用管理员账号登录。" }
                 button {
                     className = ClassName("btn btn-primary")
                     onClick = { Router.navigate("/login") }
@@ -82,24 +82,33 @@ private val AdminSidebar =
                     }
                     AdminNavLink.invoke {
                         linkPath = "/admin/users"
-                        label = "用户"
+                        label = "用户管理"
                         active = props.currentPath.startsWith("/admin/users")
                     }
                     AdminNavLink.invoke {
                         linkPath = "/admin/conversations"
-                        label = "会话"
+                        label = "聊天会话"
                         active =
                             props.currentPath.startsWith("/admin/conversations")
                     }
                     AdminNavLink.invoke {
                         linkPath = "/admin/logs"
-                        label = "日志"
+                        label = "系统日志"
                         active = props.currentPath == "/admin/logs"
                     }
                     AdminNavLink.invoke {
                         linkPath = "/admin/audit-logs"
                         label = "审计日志"
                         active = props.currentPath == "/admin/audit-logs"
+                    }
+                    a {
+                        href = "#/"
+                        className = ClassName("admin-nav-link admin-nav-back")
+                        onClick = { event ->
+                            event.preventDefault()
+                            Router.navigate("/")
+                        }
+                        +"← 返回应用"
                     }
                 }
             }
@@ -135,7 +144,7 @@ val AdminArea =
             div {
                 className = ClassName("empty-state")
                 h2 { +"请先登录" }
-                p { +"管理员需要登录后访问。" }
+                p { +"此页面仅管理员可用，请先使用管理员账号登录。" }
                 button {
                     className = ClassName("btn btn-primary")
                     onClick = { Router.navigate("/login") }

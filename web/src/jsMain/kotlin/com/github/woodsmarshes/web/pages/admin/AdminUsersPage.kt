@@ -6,6 +6,7 @@ import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.components.AdminPagination
 import com.github.woodsmarshes.web.components.AdminShell
 import com.github.woodsmarshes.web.components.formatAdminTime
+import com.github.woodsmarshes.web.components.userRoleLabel
 import com.github.woodsmarshes.web.storage.AdminRepository
 import com.github.woodsmarshes.web.storage.describeAdminError
 import react.FC
@@ -114,19 +115,19 @@ val AdminUsersPage =
                     }
                     option {
                         value = "ADMIN"
-                        +"管理员"
+                        +userRoleLabel(UserRole.ADMIN)
                     }
                     option {
                         value = "MEMBER"
-                        +"成员"
+                        +userRoleLabel(UserRole.MEMBER)
                     }
                     option {
                         value = "GUEST"
-                        +"访客"
+                        +userRoleLabel(UserRole.GUEST)
                     }
                     option {
                         value = "BOT"
-                        +"机器人"
+                        +userRoleLabel(UserRole.BOT)
                     }
                 }
                 select {
@@ -193,7 +194,7 @@ val AdminUsersPage =
                                         th { +"用户" }
                                         th { +"角色" }
                                         th { +"状态" }
-                                        th { +"活跃会话" }
+                                        th { +"活跃登录会话" }
                                         th { +"注册时间" }
                                         th { +"操作" }
                                     }
@@ -222,7 +223,7 @@ val AdminUsersPage =
                                             td {
                                                 span {
                                                     className = ClassName(roleBadgeClass(u.role))
-                                                    +u.role.name
+                                                    +userRoleLabel(u.role)
                                                 }
                                             }
                                             td {
