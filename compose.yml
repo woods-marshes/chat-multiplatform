@@ -56,6 +56,12 @@ services:
     volumes:
       - uploads_data:/app/uploads
       - private_uploads_data:/app/private-uploads
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:9051/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
     restart: unless-stopped
     networks:
       - chat-net
