@@ -142,10 +142,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # JDK 25 jpackage rejects 0.x app versions on macOS (JDK-8380634); JDK 27 contains the fix.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: '27'
 
       - uses: actions/setup-node@v7
         with:

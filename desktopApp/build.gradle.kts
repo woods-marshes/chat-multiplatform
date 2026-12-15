@@ -1,4 +1,5 @@
 import dev.nucleusframework.desktop.application.dsl.TargetFormat
+import org.gradle.api.tasks.compile.JavaCompile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -14,6 +15,10 @@ kotlin {
             jvmTarget.set(JvmTarget.JVM_25)
         }
     }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(25)
 }
 
 dependencies {
@@ -60,6 +65,7 @@ nucleus.application {
         }
         linux {
             iconFile.set(project.file("icons/icon.png"))
+            debMaintainer = "woods-marshes <woods-marshes@users.noreply.github.com>"
         }
     }
 }
