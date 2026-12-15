@@ -134,9 +134,12 @@ internal fun AppNavigationChrome(
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalStrings.current
+    val useCompactNavigation =
+        !isMediumOrLarger ||
+            (isMiuix && navigationSuiteLayout != NavigationSuiteType.NavigationRail)
     Box(modifier = modifier) {
         CompositionLocalProvider(LocalAccountAffordance provides accountAffordance) {
-            if (!isMediumOrLarger) {
+            if (useCompactNavigation) {
                 CompactNavigationLayout(
                     showNavigation = showNavigationSuite,
                     navigation = {

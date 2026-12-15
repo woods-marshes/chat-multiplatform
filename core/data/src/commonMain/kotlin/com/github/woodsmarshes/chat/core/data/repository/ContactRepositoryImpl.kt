@@ -198,7 +198,6 @@ class ContactRepositoryImpl(
                                 }
 
                                 else -> {
-                                    Unit
                                 }
                             }
                         }

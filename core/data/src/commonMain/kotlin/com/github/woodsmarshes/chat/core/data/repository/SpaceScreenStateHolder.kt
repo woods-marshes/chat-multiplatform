@@ -22,6 +22,7 @@ import kotlin.uuid.Uuid
 enum class SpaceRequestError {
     LoadSpaces,
     CreateSpace,
+    DeleteSpace,
     OpenWorkspace,
     SaveDirectory,
     SubmitDirectory,
@@ -67,6 +68,17 @@ class SpaceScreenStateHolder(
         }
 
     suspend fun create(title: String): Uuid? = request(SpaceRequestError.CreateSpace) { repository.create(title).id }
+
+    suspend fun delete(id: Uuid): Boolean =
+        request(SpaceRequestError.DeleteSpace) {
+            repository.delete(id)
+            mutable.update { current ->
+                current.copy(
+                    mySpaces = current.mySpaces.filterNot { it.id == id },
+                    publicSpaces = current.publicSpaces.filterNot { it.id == id },
+                )
+            }
+        } != null
 
     suspend fun manage(id: Uuid) = request(SpaceRequestError.OpenWorkspace) { reload(id) }
 

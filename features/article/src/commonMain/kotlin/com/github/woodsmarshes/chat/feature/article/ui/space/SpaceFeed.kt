@@ -209,7 +209,7 @@ private fun FeedStory(
                     ChatAppButton(
                         onClick = onEditTags,
                         label = strings.spaceTags,
-                        style = ButtonStyle.TEXT,
+                        style = ButtonStyle.SECONDARY,
                         size = ButtonSize.SM,
                     )
                 }

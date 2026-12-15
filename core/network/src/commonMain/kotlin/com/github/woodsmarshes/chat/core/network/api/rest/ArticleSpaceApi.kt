@@ -16,6 +16,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceTitle
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceWorkspace
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.resources.delete
 import io.ktor.client.plugins.resources.get
 import io.ktor.client.plugins.resources.post
 import io.ktor.client.request.setBody
@@ -27,6 +28,10 @@ class ArticleSpaceApi(
     suspend fun list(mine: Boolean): List<SpaceSummary> = if (mine) client.get(V1.Spaces.Mine()).body() else client.get(V1.Spaces()).body()
 
     suspend fun create(title: String): SpaceSummary = client.post(V1.Spaces()) { setBody(SpaceTitle(title)) }.body()
+
+    suspend fun delete(id: Uuid) {
+        client.delete(V1.Spaces.Id(id = id))
+    }
 
     suspend fun workspace(id: Uuid): SpaceWorkspace = client.get(V1.Spaces.Id.Workspace(V1.Spaces.Id(id = id))).body()
 

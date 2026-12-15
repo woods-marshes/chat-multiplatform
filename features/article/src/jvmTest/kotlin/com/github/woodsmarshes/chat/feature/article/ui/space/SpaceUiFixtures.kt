@@ -85,6 +85,8 @@ internal class StubSpaceRepository(
 
     override suspend fun create(title: String): SpaceSummary = SpaceSummary(SpaceFixtures.spaceId, title, SpaceRole.OWNER)
 
+    override suspend fun delete(id: Uuid) = Unit
+
     override suspend fun workspace(id: Uuid): SpaceWorkspace = workspace
 
     override suspend fun read(

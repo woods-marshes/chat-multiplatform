@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.web.pages
 
+import com.github.woodsmarshes.chat.core.model.UserRole
 import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.components.Avatar
 import com.github.woodsmarshes.web.state.useCurrentContext
@@ -98,7 +99,7 @@ val ProfilePage =
                         }
                         div {
                             className = ClassName("profile-field-value")
-                            +user.role.name
+                            +profileRoleLabel(user.role)
                         }
                     }
                 }
@@ -112,4 +113,12 @@ private fun formatProfileTimestamp(instant: kotlin.time.Instant): String =
         "${dt.year}-${dt.month.number.toString().padStart(2, '0')}-${dt.day.toString().padStart(2, '0')}"
     } catch (e: Exception) {
         "—"
+    }
+
+private fun profileRoleLabel(role: UserRole): String =
+    when (role) {
+        UserRole.ADMIN -> "管理员"
+        UserRole.MEMBER -> "成员"
+        UserRole.GUEST -> "访客"
+        UserRole.BOT -> "机器人"
     }

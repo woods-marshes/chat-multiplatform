@@ -80,7 +80,7 @@ val ArticleEditorPage =
                     setError(articleText("Invalid review code."))
                 } else if (rawId == null) {
                     val blank = ArticleRepository.createBlank()
-                    Router.navigate("/articles/${blank.id}/edit")
+                    Router.replace("/articles/${blank.id}/edit")
                 } else {
                     val started =
                         kotlin.time.TimeSource.Monotonic
@@ -157,9 +157,15 @@ val ArticleEditorPage =
                             refreshPublication()
                             return@launch
                         }
-                        if (request != null) {
-                            api.publish(own.id, request)
-                            Router.navigate("/articles/${own.id}")
+                        if (publish) {
+                            if (request != null) {
+                                api.publish(own.id, request)
+                                Router.replace("/articles/${own.id}")
+                            }
+                        } else {
+                            // A version was saved without publishing: refresh so the
+                            // version list and the article status follow the new revision.
+                            setArticle(api.getMyArticle(own.id))
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -182,16 +188,19 @@ val ArticleEditorPage =
                 finish(pending)
             } else {
                 val requestId = Uuid.random()
-                editor(requestId.toString(), publish) { result ->
+                // The bridge flag means "commit a version", not "publish": a draft-only
+                // checkpoint answers with revisionId null, which is what the old
+                // "Save version" button silently produced.
+                editor(requestId.toString(), true) { result ->
                     if (scope.current === page) {
                         val revision = result?.let(Uuid::parseOrNull)
-                        if (result == null || (publish && revision == null)) {
+                        if (revision == null) {
                             setError(articleText("Could not save the article. Try again."))
                             inFlight.current = false
                             setBusy(false)
                         } else {
-                            val request = revision?.let { PublishArticleRevisionRequest(it, requestId, own.publishedRevisionId) }
-                            setPending(request)
+                            val request = PublishArticleRevisionRequest(revision, requestId, own.publishedRevisionId)
+                            if (publish) setPending(request)
                             finish(request)
                         }
                     }
@@ -279,7 +288,7 @@ val ArticleEditorPage =
                                         scope.current?.launch {
                                             try {
                                                 ArticleRepository.delete(article.id)
-                                                Router.navigate("/")
+                                                Router.replace("/")
                                             } catch (e: CancellationException) {
                                                 throw e
                                             } catch (_: Exception) {

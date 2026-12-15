@@ -59,10 +59,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -95,6 +94,7 @@ import com.github.woodsmarshes.chat.core.ui.components.state.EmptyContent
 import com.github.woodsmarshes.chat.core.ui.components.state.ErrorContent
 import com.github.woodsmarshes.chat.core.ui.components.state.LoadingContent
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
 import com.github.woodsmarshes.chat.feature.chat.file.rememberDownloadedFileSaver
 import com.github.woodsmarshes.chat.feature.chat.ui.bubble.MessageFormatter
 import com.github.woodsmarshes.chat.feature.chat.ui.bubble.messageItems
@@ -163,7 +163,7 @@ private fun ChatScreenContent(
             )
         }
     val coroutineScope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     val snackbarHostState = remember { SnackbarHostState() }
     val forwardTargets by viewModel.forwardTargets.collectAsStateWithLifecycle(initialValue = emptyList<ConversationUiModel>())
     val navigationEventState = rememberNavigationEventState(NavigationEventInfo.None)
@@ -294,8 +294,8 @@ private fun ChatScreenContent(
                     onReply = { viewModel.setReplyTo(message) },
                     onCopy = {
                         (message.content as? TextContent)?.let { content ->
-                            clipboard.setText(AnnotatedString(content.text))
                             coroutineScope.launch {
+                                runCatching { clipboard.setPlainText(content.text) }
                                 snackbarHostState.showSnackbar(strings.copied)
                             }
                         }
@@ -500,9 +500,9 @@ private fun ChatScreenContent(
                             uiState.selectedMessages
                                 .mapNotNull { (it.content as? TextContent)?.text }
                                 .joinToString("\n")
-                        clipboard.setText(AnnotatedString(text))
                         viewModel.clearSelection()
                         coroutineScope.launch {
+                            runCatching { clipboard.setPlainText(text) }
                             snackbarHostState.showSnackbar(strings.copied)
                         }
                     },

@@ -24,6 +24,7 @@ import com.github.woodsmarshes.web.components.ArticleContentRenderer
 import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.state.useCurrentContext
 import com.github.woodsmarshes.web.wrapper.tiptap.articleText
+import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -110,6 +111,38 @@ val ArticleSpacePage =
         val bookmarksRepository = koinInject<ArticleAnnotationRepository>()
         var bookmarks by useState<Pair<Long, List<ArticleBookmark>>?>(null)
         var bookmarksError by useState(false)
+        var bookmarksLoading by useState(false)
+        var bookmarksReload by useState(0)
+
+        useEffect(mode, id, session.initialized, session.isLoggedIn, session.generation, bookmarksReload) {
+            if (!session.initialized || !session.isLoggedIn || mode != SpaceMode.LIST || id != null) {
+                bookmarks = null
+                bookmarksError = false
+                bookmarksLoading = false
+                return@useEffect
+            }
+            bookmarks = null
+            bookmarksError = false
+            bookmarksLoading = true
+            launch {
+                try {
+                    bookmarks = session.generation to bookmarksRepository.bookmarks()
+                    bookmarksError = false
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    bookmarksError = true
+                } finally {
+                    bookmarksLoading = false
+                }
+            }
+        }
+        useEffect(editor?.entry?.id) {
+            if (editor != null) {
+                (kotlinx.browser.document.querySelector(".space-entry-editor") as? org.w3c.dom.HTMLElement)
+                    ?.scrollIntoView()
+            }
+        }
         val workspace = state.workspace
         val draft = state.draft
         val release = state.release
@@ -129,10 +162,18 @@ val ArticleSpacePage =
                         +articleText("Spaces")
                     }
                 }
+                if (chapter != null && release != null && id != null) {
+                    a {
+                        href = "#" + link(id, mode, release = release.id)
+                        +release.manifest.title
+                    }
+                }
             }
             h1 {
                 +(
-                    release?.manifest?.title
+                    chapter?.article?.title
+                        ?: release?.manifest?.title
+                        ?: draft?.title?.takeIf { it.isNotBlank() }
                         ?: if (mode == SpaceMode.FEED) articleText("Article feed") else articleText("Spaces")
                 )
             }
@@ -157,12 +198,14 @@ val ArticleSpacePage =
                             }
                         }
                         button {
+                            className = ClassName("btn")
                             disabled = state.busy
                             onClick = { run { controller.feed(tag.trim().ifEmpty { null }) } }
                             +articleText("Filter")
                         }
                         if (state.filter != null) {
                             button {
+                                className = ClassName("btn")
                                 disabled = state.busy
                                 onClick = {
                                     tag = ""
@@ -198,6 +241,7 @@ val ArticleSpacePage =
                                     }
                                     if (space == null && session.user?.id == item.author.id) {
                                         button {
+                                            className = ClassName("feed-tags-edit")
                                             onClick = {
                                                 run {
                                                     controller.getTags(item.id)?.let {
@@ -262,22 +306,17 @@ val ArticleSpacePage =
                         div {
                             className = ClassName("space-collection")
                             h2 { +articleText("Bookmarks") }
-                            button {
-                                onClick = {
-                                    run {
-                                        try {
-                                            bookmarks = session.generation to bookmarksRepository.bookmarks()
-                                            bookmarksError = false
-                                        } catch (error: CancellationException) {
-                                            throw error
-                                        } catch (_: Exception) {
-                                            bookmarksError = true
-                                        }
-                                    }
-                                }
-                                +articleText("Bookmarks")
+                            if (bookmarksLoading) {
+                                p { +articleText("Loading…") }
                             }
-                            if (bookmarksError) p { +articleText("Could not load bookmarks.") }
+                            if (bookmarksError) {
+                                p { +articleText("Could not load bookmarks.") }
+                                button {
+                                    className = ClassName("btn btn-sm")
+                                    onClick = { bookmarksReload++ }
+                                    +articleText("Retry")
+                                }
+                            }
                             bookmarks?.takeIf { it.first == session.generation }?.second?.let { saved ->
                                 if (saved.isEmpty()) p { +articleText("No bookmarks yet.") }
                                 saved.forEach { bookmark ->
@@ -308,6 +347,7 @@ val ArticleSpacePage =
                                     onChange = { title = it.target.value }
                                 }
                                 button {
+                                    className = ClassName("btn btn-primary")
                                     disabled = state.busy || title.isBlank()
                                     onClick = { run { controller.create(title)?.let { Router.navigate(link(it, SpaceMode.MANAGE)) } } }
                                     +articleText("Create space")
@@ -315,7 +355,8 @@ val ArticleSpacePage =
                             }
                             if (!state.busy && state.mySpaces.isEmpty()) p { +articleText("No spaces yet.") }
                             state.mySpaces.forEach { space ->
-                                p {
+                                div {
+                                    className = ClassName("space-row")
                                     a {
                                         href = "#" + link(space.id, SpaceMode.MANAGE)
                                         +space.title
@@ -323,6 +364,22 @@ val ArticleSpacePage =
                                     span {
                                         className = ClassName("space-badge")
                                         +roleLabel(space.role)
+                                    }
+                                    if (space.role == SpaceRole.OWNER) {
+                                        button {
+                                            className = ClassName("btn btn-sm space-delete")
+                                            disabled = state.busy
+                                            onClick = {
+                                                val prompt =
+                                                    articleText(
+                                                        "Delete this space? Its published version and directory will be removed. Its articles stay.",
+                                                    ) + " «${space.title}»"
+                                                if (window.confirm(prompt)) {
+                                                    run { controller.delete(space.id) }
+                                                }
+                                            }
+                                            +articleText("Delete space")
+                                        }
                                     }
                                 }
                             }
@@ -346,365 +403,410 @@ val ArticleSpacePage =
                 mode == SpaceMode.MANAGE && workspace != null -> {
                     val dirty = draft != null && draft != workspace.draft
                     div {
-                        className = ClassName("space-pipeline")
-                        h2 { +articleText("Publish progress") }
+                        className = ClassName("space-workspace")
                         div {
-                            className = ClassName("space-steps")
-                            listOf("Draft", "In review", "Approved", "Published").forEachIndexed { index, label ->
-                                val reached = index <= workspace.stage.ordinal
-                                span {
-                                    className = ClassName(if (reached) "space-step is-reached" else "space-step")
-                                    +"${index + 1}. ${articleText(label)}"
-                                }
-                            }
-                        }
-                        p { +articleText(workspace.stageHint) }
-                        if (dirty) {
-                            span {
-                                className = ClassName("space-badge is-emphasis")
-                                +articleText("Unsaved changes")
-                            }
-                        }
-                    }
-
-                    if (draft == null) {
-                        p { +articleText("You cannot edit this directory.") }
-                    } else {
-                        div {
-                            className = ClassName("space-collection")
-                            h2 { +articleText("Directory") }
-                            input {
-                                value = draft.title
-                                placeholder = articleText("Space title")
-                                onChange = { controller.change(draft.copy(title = it.target.value)) }
-                            }
-                            if (workspace.role == SpaceRole.OWNER) {
-                                label {
-                                    input {
-                                        type = InputType.checkbox
-                                        checked = draft.isPublic
-                                        onChange = {
-                                            controller.change(
-                                                draft.copy(
-                                                    isPublic = it.target.checked,
-                                                    discoverable = if (it.target.checked) draft.discoverable else false,
-                                                ),
-                                            )
+                            className = ClassName("space-workspace-main")
+                            div {
+                                className = ClassName("space-pipeline")
+                                h2 { +articleText("Publish progress") }
+                                div {
+                                    className = ClassName("space-steps")
+                                    listOf("Draft", "In review", "Approved", "Published").forEachIndexed { index, label ->
+                                        val reached = index <= workspace.stage.ordinal
+                                        span {
+                                            className = ClassName(if (reached) "space-step is-reached" else "space-step")
+                                            +"${index + 1}. ${articleText(label)}"
                                         }
                                     }
-                                    +articleText("Public")
                                 }
-                                label {
-                                    input {
-                                        type = InputType.checkbox
-                                        checked = draft.discoverable
-                                        disabled = !draft.isPublic
-                                        onChange = { controller.change(draft.copy(discoverable = it.target.checked)) }
-                                    }
-                                    +articleText("Include in article feed")
-                                }
-                            }
-                            div {
-                                className = ClassName("space-inline-form")
-                                button {
-                                    disabled = state.busy
-                                    onClick = { editor = EntryEditor(SpaceEntry(Uuid.random(), ""), chapter = false) }
-                                    +articleText("Add group")
-                                }
-                                button {
-                                    disabled = state.busy || workspace.role != SpaceRole.OWNER || state.choices.isEmpty()
-                                    onClick = { editor = EntryEditor(SpaceEntry(Uuid.random(), ""), chapter = true) }
-                                    +articleText("Add chapter")
-                                }
-                            }
-                            if (workspace.role != SpaceRole.OWNER) p { +articleText("Only the owner can add articles.") }
-                            if (draft.entries.isEmpty()) p { +articleText("The directory is empty.") }
-                            draft.outline().forEach { (depth, item) ->
-                                div {
-                                    className = ClassName("space-directory-entry")
+                                p { +articleText(workspace.stageHint) }
+                                if (dirty) {
                                     span {
-                                        className = ClassName("space-badge")
-                                        +articleText(if (item.articleId == null) "Group" else "Chapter")
-                                    }
-                                    span { +("— ".repeat(depth) + item.label) }
-                                    button {
-                                        onClick = { editor = EntryEditor(item, chapter = item.articleId != null) }
-                                        +articleText("Edit")
-                                    }
-                                    button {
-                                        onClick = { controller.change(draft.moveEntry(item.id, -1)) }
-                                        +articleText("Up")
-                                    }
-                                    button {
-                                        onClick = { controller.change(draft.moveEntry(item.id, 1)) }
-                                        +articleText("Down")
-                                    }
-                                    button {
-                                        disabled = draft.entries.any { it.parentId == item.id }
-                                        onClick = { controller.change(draft.copy(entries = draft.entries.filterNot { it.id == item.id })) }
-                                        +articleText("Remove")
+                                        className = ClassName("space-badge is-emphasis")
+                                        +articleText("Unsaved changes")
                                     }
                                 }
                             }
-                            editor?.let { current ->
-                                val item = current.entry
-                                val fresh = draft.entries.none { it.id == item.id }
-                                div {
-                                    className = ClassName("space-entry-editor")
-                                    h2 { +articleText(if (current.chapter) "Chapter" else "Group") }
-                                    input {
-                                        value = item.label
-                                        placeholder = articleText("Name")
-                                        onChange = { editor = current.copy(entry = item.copy(label = it.target.value)) }
-                                    }
-                                    label {
-                                        +"${articleText("Parent")} "
-                                        select {
-                                            value = item.parentId?.toString() ?: ""
-                                            onChange =
-                                                { editor = current.copy(entry = item.copy(parentId = Uuid.parseOrNull(it.target.value))) }
-                                            option {
-                                                value = ""
-                                                +articleText("Root")
-                                            }
-                                            draft
-                                                .outline()
-                                                .filter { (_, group) ->
-                                                    group.articleId == null && draft.breadcrumb(group.id).none { it.id == item.id }
-                                                }.forEach { (depth, group) ->
-                                                    option {
-                                                        value = group.id.toString()
-                                                        +("— ".repeat(depth) + group.label)
-                                                    }
-                                                }
-                                        }
-                                    }
-                                    if (current.chapter) {
-                                        val articles =
-                                            state.choices
-                                                .groupBy { it.articleId }
-                                                .map { (articleId, versions) -> articleId to versions.first() }
-                                                .filter { (articleId, _) ->
-                                                    if (fresh) {
-                                                        draft.entries.none { it.articleId == articleId }
-                                                    } else {
-                                                        articleId ==
-                                                            item.articleId
-                                                    }
-                                                }
-                                        if (articles.isEmpty()) {
-                                            p { +articleText("No articles available.") }
-                                        } else {
-                                            label {
-                                                +"${articleText("Choose an article")} "
-                                                select {
-                                                    value = item.articleId?.toString() ?: ""
-                                                    onChange = { event ->
-                                                        val picked =
-                                                            articles
-                                                                .firstOrNull { it.first.toString() == event.target.value }
-                                                                ?.second
-                                                        if (picked != null) {
-                                                            editor =
-                                                                current.copy(
-                                                                    entry =
-                                                                        item.copy(
-                                                                            articleId = picked.articleId,
-                                                                            revisionId = picked.revisionId,
-                                                                            label = if (fresh) picked.title else item.label,
-                                                                        ),
-                                                                )
-                                                        }
-                                                    }
-                                                    articles.forEach { (articleId, choice) ->
-                                                        option {
-                                                            value = articleId.toString()
-                                                            +choice.title
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            label {
-                                                +"${articleText("Article version")} "
-                                                select {
-                                                    value = item.revisionId?.toString() ?: ""
-                                                    onChange = { event ->
-                                                        val picked =
-                                                            state.choices.firstOrNull {
-                                                                it.revisionId.toString() == event.target.value
-                                                            }
-                                                        if (picked != null) {
-                                                            editor = current.copy(entry = item.copy(revisionId = picked.revisionId))
-                                                        }
-                                                    }
-                                                    state.choices
-                                                        .filter { it.articleId == item.articleId }
-                                                        .forEach { choice ->
-                                                            option {
-                                                                value = choice.revisionId.toString()
-                                                                +versionLabel(choice)
-                                                            }
-                                                        }
-                                                }
-                                            }
-                                        }
-                                        input {
-                                            defaultValue = item.tags.joinToString()
-                                            placeholder = articleText("Tags (comma separated)")
-                                            onChange = {
-                                                editor =
-                                                    current.copy(
-                                                        entry =
-                                                            item.copy(
-                                                                tags =
-                                                                    it.target.value
-                                                                        .split(',')
-                                                                        .map(String::trim)
-                                                                        .filter(String::isNotEmpty),
-                                                            ),
-                                                    )
-                                            }
-                                        }
-                                    }
-                                    button {
-                                        disabled = item.label.isBlank() || (current.chapter && item.articleId == null)
-                                        onClick = {
-                                            controller.change(draft.withEntry(item))
-                                            editor = null
-                                        }
-                                        +articleText("Apply")
-                                    }
-                                    button {
-                                        onClick = { editor = null }
-                                        +articleText("Cancel")
-                                    }
-                                }
-                            }
-                            div {
-                                className = ClassName("space-inline-form")
-                                button {
-                                    disabled = state.busy || !dirty
-                                    onClick = { run { controller.save(id) } }
-                                    +articleText("Save directory")
-                                }
-                                button {
-                                    disabled = state.busy
-                                    onClick = { run { controller.submit(id) } }
-                                    +articleText("Submit directory for review")
-                                }
-                            }
-                        }
-                    }
 
-                    if (workspace.published != null) {
-                        p {
-                            a {
-                                href = "#" + link(id, SpaceMode.RESTRICTED)
-                                +articleText("Read published space")
-                            }
-                        }
-                    }
-
-                    workspace.review?.let { review ->
-                        div {
-                            className = ClassName("space-collection")
-                            h2 { +"${articleText("Review")} · ${articleText(review.state.name)}" }
-                            val differences = review.changes(workspace.published)
-                            if (differences.isEmpty()) {
-                                p { +articleText("No differences from the published version.") }
+                            if (draft == null) {
+                                p { +articleText("You cannot edit this directory.") }
                             } else {
-                                p { +articleText("Changes in this review") }
-                                differences.forEach { change -> p { +changeLabel(change) } }
+                                div {
+                                    className = ClassName("space-collection")
+                                    h2 {
+                                        +articleText("Directory")
+                                        if (dirty) {
+                                            span {
+                                                className = ClassName("space-badge is-emphasis")
+                                                +articleText("Unsaved changes")
+                                            }
+                                        }
+                                    }
+                                    input {
+                                        value = draft.title
+                                        placeholder = articleText("Space title")
+                                        onChange = { controller.change(draft.copy(title = it.target.value)) }
+                                    }
+                                    if (workspace.role == SpaceRole.OWNER) {
+                                        label {
+                                            className = ClassName("space-toggle")
+                                            input {
+                                                type = InputType.checkbox
+                                                checked = draft.isPublic
+                                                onChange = {
+                                                    controller.change(
+                                                        draft.copy(
+                                                            isPublic = it.target.checked,
+                                                            discoverable = if (it.target.checked) draft.discoverable else false,
+                                                        ),
+                                                    )
+                                                }
+                                            }
+                                            +articleText("Public")
+                                        }
+                                        label {
+                                            className = ClassName(if (draft.isPublic) "space-toggle" else "space-toggle is-disabled")
+                                            input {
+                                                type = InputType.checkbox
+                                                checked = draft.discoverable
+                                                disabled = !draft.isPublic
+                                                onChange = { controller.change(draft.copy(discoverable = it.target.checked)) }
+                                            }
+                                            +articleText("Include in article feed")
+                                        }
+                                    }
+                                    div {
+                                        className = ClassName("space-inline-form")
+                                        button {
+                                            className = ClassName("btn")
+                                            disabled = state.busy
+                                            onClick = { editor = EntryEditor(SpaceEntry(Uuid.random(), ""), chapter = false) }
+                                            +articleText("Add group")
+                                        }
+                                        button {
+                                            className = ClassName("btn")
+                                            disabled = state.busy || workspace.role != SpaceRole.OWNER || state.choices.isEmpty()
+                                            onClick = { editor = EntryEditor(SpaceEntry(Uuid.random(), ""), chapter = true) }
+                                            +articleText("Add chapter")
+                                        }
+                                    }
+                                    if (workspace.role != SpaceRole.OWNER) p { +articleText("Only the owner can add articles.") }
+                                    if (draft.entries.isEmpty()) p { +articleText("The directory is empty.") }
+                                    draft.outline().forEach { (depth, item) ->
+                                        div {
+                                            className = ClassName("space-directory-entry")
+                                            span {
+                                                className = ClassName("space-badge")
+                                                +articleText(if (item.articleId == null) "Group" else "Chapter")
+                                            }
+                                            span { +("— ".repeat(depth) + item.label) }
+                                            div {
+                                                className = ClassName("space-entry-actions")
+                                                button {
+                                                    className = ClassName("btn btn-sm")
+                                                    onClick = { editor = EntryEditor(item, chapter = item.articleId != null) }
+                                                    +articleText("Edit")
+                                                }
+                                                button {
+                                                    className = ClassName("btn btn-sm")
+                                                    onClick = { controller.change(draft.moveEntry(item.id, -1)) }
+                                                    +articleText("Up")
+                                                }
+                                                button {
+                                                    className = ClassName("btn btn-sm")
+                                                    onClick = { controller.change(draft.moveEntry(item.id, 1)) }
+                                                    +articleText("Down")
+                                                }
+                                                button {
+                                                    className = ClassName("btn btn-sm btn-danger")
+                                                    disabled = draft.entries.any { it.parentId == item.id }
+                                                    onClick = {
+                                                        val remaining = draft.entries.filterNot { it.id == item.id }
+                                                        controller.change(draft.copy(entries = remaining))
+                                                    }
+                                                    +articleText("Remove")
+                                                }
+                                            }
+                                        }
+                                    }
+                                    editor?.let { current ->
+                                        val item = current.entry
+                                        val fresh = draft.entries.none { it.id == item.id }
+                                        div {
+                                            className = ClassName("space-entry-editor")
+                                            h2 { +articleText(if (current.chapter) "Chapter" else "Group") }
+                                            input {
+                                                value = item.label
+                                                placeholder = articleText("Name")
+                                                onChange = { editor = current.copy(entry = item.copy(label = it.target.value)) }
+                                            }
+                                            label {
+                                                +"${articleText("Parent")} "
+                                                select {
+                                                    value = item.parentId?.toString() ?: ""
+                                                    onChange = { event ->
+                                                        val parent = Uuid.parseOrNull(event.target.value)
+                                                        editor = current.copy(entry = item.copy(parentId = parent))
+                                                    }
+                                                    option {
+                                                        value = ""
+                                                        +articleText("Root")
+                                                    }
+                                                    draft
+                                                        .outline()
+                                                        .filter { (_, group) ->
+                                                            group.articleId == null && draft.breadcrumb(group.id).none { it.id == item.id }
+                                                        }.forEach { (depth, group) ->
+                                                            option {
+                                                                value = group.id.toString()
+                                                                +("— ".repeat(depth) + group.label)
+                                                            }
+                                                        }
+                                                }
+                                            }
+                                            if (current.chapter) {
+                                                val articles =
+                                                    state.choices
+                                                        .groupBy { it.articleId }
+                                                        .map { (articleId, versions) -> articleId to versions.first() }
+                                                        .filter { (articleId, _) ->
+                                                            if (fresh) {
+                                                                draft.entries.none { it.articleId == articleId }
+                                                            } else {
+                                                                articleId ==
+                                                                    item.articleId
+                                                            }
+                                                        }
+                                                if (articles.isEmpty()) {
+                                                    p { +articleText("No articles available.") }
+                                                } else {
+                                                    label {
+                                                        +"${articleText("Choose an article")} "
+                                                        select {
+                                                            value = item.articleId?.toString() ?: ""
+                                                            onChange = { event ->
+                                                                val picked =
+                                                                    articles
+                                                                        .firstOrNull { it.first.toString() == event.target.value }
+                                                                        ?.second
+                                                                if (picked != null) {
+                                                                    editor =
+                                                                        current.copy(
+                                                                            entry =
+                                                                                item.copy(
+                                                                                    articleId = picked.articleId,
+                                                                                    revisionId = picked.revisionId,
+                                                                                    label = if (fresh) picked.title else item.label,
+                                                                                ),
+                                                                        )
+                                                                }
+                                                            }
+                                                            articles.forEach { (articleId, choice) ->
+                                                                option {
+                                                                    value = articleId.toString()
+                                                                    +choice.title
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    label {
+                                                        +"${articleText("Article version")} "
+                                                        select {
+                                                            value = item.revisionId?.toString() ?: ""
+                                                            onChange = { event ->
+                                                                val picked =
+                                                                    state.choices.firstOrNull {
+                                                                        it.revisionId.toString() == event.target.value
+                                                                    }
+                                                                if (picked != null) {
+                                                                    val revision = picked.revisionId
+                                                                    editor = current.copy(entry = item.copy(revisionId = revision))
+                                                                }
+                                                            }
+                                                            state.choices
+                                                                .filter { it.articleId == item.articleId }
+                                                                .forEach { choice ->
+                                                                    option {
+                                                                        value = choice.revisionId.toString()
+                                                                        +versionLabel(choice)
+                                                                    }
+                                                                }
+                                                        }
+                                                    }
+                                                }
+                                                input {
+                                                    defaultValue = item.tags.joinToString()
+                                                    placeholder = articleText("Tags (comma separated)")
+                                                    onChange = {
+                                                        editor =
+                                                            current.copy(
+                                                                entry =
+                                                                    item.copy(
+                                                                        tags =
+                                                                            it.target.value
+                                                                                .split(',')
+                                                                                .map(String::trim)
+                                                                                .filter(String::isNotEmpty),
+                                                                    ),
+                                                            )
+                                                    }
+                                                }
+                                            }
+                                            button {
+                                                className = ClassName("btn btn-primary")
+                                                disabled = item.label.isBlank() || (current.chapter && item.articleId == null)
+                                                onClick = {
+                                                    controller.change(draft.withEntry(item))
+                                                    editor = null
+                                                }
+                                                +articleText("Apply")
+                                            }
+                                            button {
+                                                className = ClassName("btn")
+                                                onClick = { editor = null }
+                                                +articleText("Cancel")
+                                            }
+                                        }
+                                    }
+                                    div {
+                                        className = ClassName("space-inline-form")
+                                        button {
+                                            className = ClassName(if (dirty) "btn btn-primary" else "btn")
+                                            disabled = state.busy || !dirty
+                                            onClick = { run { controller.save(id) } }
+                                            +articleText("Save directory")
+                                        }
+                                        button {
+                                            className = ClassName(if (dirty) "btn" else "btn btn-primary")
+                                            disabled = state.busy
+                                            onClick = { run { controller.submit(id) } }
+                                            +articleText("Submit directory for review")
+                                        }
+                                    }
+                                }
                             }
-                            review.manifest.outline().filter { it.second.articleId != null }.forEach { (depth, item) ->
+                        }
+                        div {
+                            className = ClassName("space-workspace-side")
+                            if (workspace.published != null) {
                                 p {
                                     a {
-                                        href = "#" + link(id, SpaceMode.REVIEW, item.id, review.id)
-                                        +("— ".repeat(depth) + item.label)
+                                        href = "#" + link(id, SpaceMode.RESTRICTED)
+                                        +articleText("Read published space")
                                     }
                                 }
                             }
-                            val canReview =
-                                review.state != SpaceReviewState.PUBLISHED &&
-                                    (
-                                        workspace.role == SpaceRole.REVIEWER ||
-                                            (workspace.role == SpaceRole.OWNER && workspace.members.none { it.role == SpaceRole.REVIEWER })
-                                    )
-                            if (canReview) {
-                                div {
-                                    className = ClassName("space-inline-form")
-                                    button {
-                                        disabled = state.busy
-                                        onClick = { run { controller.decide(id, true) } }
-                                        +articleText("Approve")
-                                    }
-                                    button {
-                                        disabled = state.busy
-                                        onClick = { run { controller.decide(id, false) } }
-                                        +articleText("Request changes")
-                                    }
-                                }
-                            }
-                            if (workspace.role == SpaceRole.OWNER && review.state == SpaceReviewState.APPROVED) {
-                                button {
-                                    disabled = state.busy || dirty
-                                    onClick = { run { controller.publish(id) } }
-                                    +articleText("Publish space")
-                                }
-                                if (dirty) p { +articleText("Save the directory before publishing.") }
-                            }
-                        }
-                    }
 
-                    if (workspace.role == SpaceRole.OWNER) {
-                        div {
-                            className = ClassName("space-collection")
-                            h2 { +articleText("Members") }
-                            if (workspace.members.isEmpty()) p { +articleText("No other members yet.") }
-                            workspace.members.forEach { member ->
+                            workspace.review?.let { review ->
                                 div {
-                                    className = ClassName("space-directory-entry")
-                                    span { +member.username }
-                                    select {
-                                        value = member.role?.name ?: ""
-                                        onChange = { event ->
-                                            val next = SpaceRole.entries.firstOrNull { it.name == event.target.value }
-                                            run { controller.member(id, member.username, next) }
-                                        }
-                                        option {
-                                            value = ""
-                                            +articleText("Remove access")
-                                        }
-                                        listOf(SpaceRole.EDITOR, SpaceRole.REVIEWER, SpaceRole.READER).forEach { role ->
-                                            option {
-                                                value = role.name
-                                                +roleLabel(role)
+                                    className = ClassName("space-collection")
+                                    h2 { +"${articleText("Review")} · ${articleText(review.state.name)}" }
+                                    val differences = review.changes(workspace.published)
+                                    if (differences.isEmpty()) {
+                                        p { +articleText("No differences from the published version.") }
+                                    } else {
+                                        p { +articleText("Changes in this review") }
+                                        differences.forEach { change -> p { +changeLabel(change) } }
+                                    }
+                                    review.manifest.outline().filter { it.second.articleId != null }.forEach { (depth, item) ->
+                                        p {
+                                            a {
+                                                href = "#" + link(id, SpaceMode.REVIEW, item.id, review.id)
+                                                +("— ".repeat(depth) + item.label)
                                             }
                                         }
                                     }
-                                }
-                            }
-                            div {
-                                className = ClassName("space-inline-form")
-                                input {
-                                    value = username
-                                    placeholder = articleText("Username")
-                                    onChange = { username = it.target.value }
-                                }
-                                select {
-                                    value = memberRole?.name ?: ""
-                                    onChange = { event -> memberRole = SpaceRole.entries.firstOrNull { it.name == event.target.value } }
-                                    listOf(SpaceRole.EDITOR, SpaceRole.REVIEWER, SpaceRole.READER).forEach { role ->
-                                        option {
-                                            value = role.name
-                                            +roleLabel(role)
+                                    val noReviewer = workspace.members.none { it.role == SpaceRole.REVIEWER }
+                                    val canReview =
+                                        review.state != SpaceReviewState.PUBLISHED &&
+                                            (
+                                                workspace.role == SpaceRole.REVIEWER ||
+                                                    (workspace.role == SpaceRole.OWNER && noReviewer)
+                                            )
+                                    if (canReview) {
+                                        div {
+                                            className = ClassName("space-inline-form")
+                                            button {
+                                                className = ClassName("btn btn-primary")
+                                                disabled = state.busy
+                                                onClick = { run { controller.decide(id, true) } }
+                                                +articleText("Approve")
+                                            }
+                                            button {
+                                                className = ClassName("btn")
+                                                disabled = state.busy
+                                                onClick = { run { controller.decide(id, false) } }
+                                                +articleText("Request changes")
+                                            }
                                         }
                                     }
+                                    if (workspace.role == SpaceRole.OWNER && review.state == SpaceReviewState.APPROVED) {
+                                        button {
+                                            className = ClassName("btn btn-primary")
+                                            disabled = state.busy || dirty
+                                            onClick = { run { controller.publish(id) } }
+                                            +articleText("Publish space")
+                                        }
+                                        if (dirty) p { +articleText("Save the directory before publishing.") }
+                                    }
                                 }
-                                button {
-                                    disabled = state.busy || username.isBlank()
-                                    onClick = { run { controller.member(id, username.trim(), memberRole) } }
-                                    +articleText("Add member")
+                            }
+
+                            if (workspace.role == SpaceRole.OWNER) {
+                                div {
+                                    className = ClassName("space-collection")
+                                    h2 { +articleText("Members") }
+                                    if (workspace.members.isEmpty()) p { +articleText("No other members yet.") }
+                                    workspace.members.forEach { member ->
+                                        div {
+                                            className = ClassName("space-directory-entry")
+                                            span { +member.username }
+                                            select {
+                                                value = member.role?.name ?: ""
+                                                onChange = { event ->
+                                                    val next = SpaceRole.entries.firstOrNull { it.name == event.target.value }
+                                                    run { controller.member(id, member.username, next) }
+                                                }
+                                                option {
+                                                    value = ""
+                                                    +articleText("Remove access")
+                                                }
+                                                listOf(SpaceRole.EDITOR, SpaceRole.REVIEWER, SpaceRole.READER).forEach { role ->
+                                                    option {
+                                                        value = role.name
+                                                        +roleLabel(role)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    div {
+                                        className = ClassName("space-inline-form")
+                                        input {
+                                            value = username
+                                            placeholder = articleText("Username")
+                                            onChange = { username = it.target.value }
+                                        }
+                                        select {
+                                            value = memberRole?.name ?: ""
+                                            onChange = { event ->
+                                                val picked = SpaceRole.entries.firstOrNull { it.name == event.target.value }
+                                                memberRole = picked
+                                            }
+                                            listOf(SpaceRole.EDITOR, SpaceRole.REVIEWER, SpaceRole.READER).forEach { role ->
+                                                option {
+                                                    value = role.name
+                                                    +roleLabel(role)
+                                                }
+                                            }
+                                        }
+                                        button {
+                                            className = ClassName("btn")
+                                            disabled = state.busy || username.isBlank()
+                                            onClick = { run { controller.member(id, username.trim(), memberRole) } }
+                                            +articleText("Add member")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -757,13 +859,16 @@ val ArticleSpacePage =
                         }
                     } else {
                         div {
-                            className = ClassName("space-collection")
-                            h2 { +release.manifest.title }
-                            p { +"${articleText("Chapter count")} ${chapters.size}" }
+                            className = ClassName("space-collection space-public-directory")
+                            p {
+                                className = ClassName("space-public-count")
+                                +"${articleText("Chapter count")} ${chapters.size} 章"
+                            }
                             if (chapters.isEmpty()) {
                                 p { +articleText("This space has no chapters yet.") }
                             } else {
                                 p {
+                                    className = ClassName("space-public-start")
                                     a {
                                         href = "#" + link(id, mode, chapters.first().id, release.id)
                                         +articleText("Start reading")
@@ -772,6 +877,10 @@ val ArticleSpacePage =
                             }
                             outline.forEach { (depth, item) ->
                                 p {
+                                    className =
+                                        ClassName(
+                                            if (item.articleId == null) "space-public-group" else "space-public-chapter",
+                                        )
                                     val name = "— ".repeat(depth) + item.label
                                     if (item.articleId == null) {
                                         +name

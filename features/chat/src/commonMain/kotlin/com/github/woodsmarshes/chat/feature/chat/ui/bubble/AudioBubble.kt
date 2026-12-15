@@ -23,7 +23,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -159,9 +161,13 @@ fun AudioBubble(
         if (onSeek != null && state.durationMillis > 0) {
             var dragProgress by remember { mutableStateOf<Float?>(null) }
             val displayedProgress = (dragProgress ?: state.progressFraction).coerceIn(0f, 1f)
+            val sliderState = rememberSliderState(value = displayedProgress)
+            LaunchedEffect(displayedProgress) {
+                if (sliderState.value != displayedProgress) sliderState.value = displayedProgress
+            }
             Spacer(Modifier.height(4.dp))
             Slider(
-                value = displayedProgress,
+                state = sliderState,
                 onValueChange = { dragProgress = it.coerceIn(0f, 1f) },
                 onValueChangeFinished = {
                     val committed = (dragProgress ?: state.progressFraction).coerceIn(0f, 1f)

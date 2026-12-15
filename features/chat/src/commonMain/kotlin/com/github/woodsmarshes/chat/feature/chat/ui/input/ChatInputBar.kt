@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
@@ -25,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -105,6 +108,27 @@ fun ChatInputBar(
     // Must survive window resizes: re-creating it would drop an open panel mid-interaction.
     val panelState = remember { InputPanelState() }
     val currentSelector = panelState.selector
+    val inputState = rememberTextFieldState(initialText = value.text, initialSelection = value.selection)
+    val latestInput = rememberUpdatedState(value)
+    val latestOnInputChange = rememberUpdatedState(onValueChange)
+
+    LaunchedEffect(value) {
+        if (inputState.text.toString() != value.text || inputState.selection != value.selection) {
+            inputState.edit {
+                replace(0, length, value.text)
+                selection = value.selection
+            }
+        }
+    }
+    LaunchedEffect(inputState) {
+        snapshotFlow { Triple(inputState.text.toString(), inputState.selection, inputState.composition) }
+            .collect { (text, selection, composition) ->
+                val current = latestInput.value
+                if (text != current.text || selection != current.selection) {
+                    latestOnInputChange.value(TextFieldValue(text, selection, composition))
+                }
+            }
+    }
 
     // Keyboard height depends on orientation/width and density, so only the cache is reset.
     // Height is excluded on purpose: it may change while the keyboard itself animates.
@@ -262,8 +286,7 @@ fun ChatInputBar(
             Spacer(modifier = Modifier.width(4.dp))
 
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                state = inputState,
                 modifier =
                     Modifier
                         .weight(1f)
@@ -282,9 +305,9 @@ fun ChatInputBar(
                     ),
                 cursorBrush = SolidColor(bubbleColors.inputSendIconTint),
                 enabled = enabled,
-                maxLines = 5,
-                decorationBox = { innerTextField ->
-                    if (value.text.isEmpty()) {
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
+                decorator = { innerTextField ->
+                    if (inputState.text.isEmpty()) {
                         Text(
                             text = strings.inputPlaceholder,
                             style =
@@ -300,11 +323,11 @@ fun ChatInputBar(
 
             Spacer(modifier = Modifier.width(4.dp))
 
-            val hasText = value.text.isNotBlank()
+            val hasText = inputState.text.isNotBlank()
             IconButton(
                 onClick = {
                     if (!isSending) {
-                        if (value.text.isNotBlank()) onSend() else onVoiceClick?.invoke()
+                        if (inputState.text.isNotBlank()) onSend() else onVoiceClick?.invoke()
                     }
                 },
                 enabled = enabled && !isSending,
@@ -331,19 +354,18 @@ fun ChatInputBar(
         ) {
             when (currentSelector) {
                 InputSelector.NONE -> {
-                    Unit
                 }
 
                 InputSelector.EMOJI -> {
                     EmojiPanel(
                         onEmojiSelected = { emoji ->
-                            val start = value.selection.min
-                            val end = value.selection.max
+                            val start = inputState.selection.min
+                            val end = inputState.selection.max
+                            val text = inputState.text.toString()
                             onValueChange(
-                                value.copy(
-                                    text = value.text.replaceRange(start, end, emoji),
+                                TextFieldValue(
+                                    text = text.replaceRange(start, end, emoji),
                                     selection = TextRange(start + emoji.length),
-                                    composition = null,
                                 ),
                             )
                         },

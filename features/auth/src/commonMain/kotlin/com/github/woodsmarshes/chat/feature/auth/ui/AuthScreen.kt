@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -63,8 +64,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
@@ -72,6 +71,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.auth.OidcProviderInfo
 import com.github.woodsmarshes.chat.core.network.api.rest.isOidcCompletionCode
 import com.github.woodsmarshes.chat.core.ui.components.AppDropdownMenu
 import com.github.woodsmarshes.chat.core.ui.components.AppDropdownMenuItem
+import com.github.woodsmarshes.chat.core.ui.components.AppPasswordField
 import com.github.woodsmarshes.chat.core.ui.components.AppTabRow
 import com.github.woodsmarshes.chat.core.ui.components.AppTextField
 import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
@@ -518,7 +518,7 @@ private fun AuthFormContent(
                             ),
                     )
 
-                    AppTextField(
+                    AppPasswordField(
                         value = uiState.password,
                         onValueChange = onPasswordChange,
                         label = strings.passwordLabel,
@@ -539,17 +539,16 @@ private fun AuthFormContent(
                                 )
                             }
                         },
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        singleLine = true,
+                        visible = passwordVisible,
                         keyboardOptions =
                             KeyboardOptions(
                                 keyboardType = KeyboardType.Password,
                                 imeAction = ImeAction.Done,
                             ),
-                        keyboardActions =
-                            KeyboardActions(
-                                onDone = { if (uiState.canSubmit) onSubmitWithClearFocus() },
-                            ),
+                        onKeyboardAction =
+                            KeyboardActionHandler {
+                                if (uiState.canSubmit) onSubmitWithClearFocus()
+                            },
                     )
                 } else {
                     AppTextField(
@@ -592,7 +591,7 @@ private fun AuthFormContent(
                             ),
                     )
 
-                    AppTextField(
+                    AppPasswordField(
                         value = uiState.password,
                         onValueChange = onPasswordChange,
                         label = strings.passwordLabel,
@@ -608,20 +607,16 @@ private fun AuthFormContent(
                                 )
                             }
                         },
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        singleLine = true,
+                        visible = passwordVisible,
                         keyboardOptions =
                             KeyboardOptions(
                                 keyboardType = KeyboardType.Password,
                                 imeAction = ImeAction.Next,
                             ),
-                        keyboardActions =
-                            KeyboardActions(
-                                onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                            ),
+                        onKeyboardAction = KeyboardActionHandler { focusManager.moveFocus(FocusDirection.Down) },
                     )
 
-                    AppTextField(
+                    AppPasswordField(
                         value = uiState.confirmPassword,
                         onValueChange = onConfirmPasswordChange,
                         label = strings.confirmPasswordLabel,
@@ -637,17 +632,16 @@ private fun AuthFormContent(
                                 )
                             }
                         },
-                        visualTransformation = if (confirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        singleLine = true,
+                        visible = confirmPasswordVisible,
                         keyboardOptions =
                             KeyboardOptions(
                                 keyboardType = KeyboardType.Password,
                                 imeAction = ImeAction.Done,
                             ),
-                        keyboardActions =
-                            KeyboardActions(onDone = {
+                        onKeyboardAction =
+                            KeyboardActionHandler {
                                 if (uiState.canSubmit) onSubmitWithClearFocus()
-                            }),
+                            },
                     )
                 }
             }

@@ -14,6 +14,14 @@ val Layout =
     FC<PropsWithChildren> { props ->
         val path = Router.currentPath()
         val isHome = path == "/" || path.isEmpty()
+        // The nav title is a link home, so it names the area rather than the page:
+        // "Reading room" alone read as a page title on the spaces screens.
+        val title =
+            when {
+                path.startsWith("/feed") -> articleText("Article feed")
+                path.startsWith("/spaces") -> articleText("Spaces")
+                else -> articleText("Reading room")
+            }
 
         nav {
             className = ClassName("app-nav")
@@ -38,7 +46,7 @@ val Layout =
                         event.preventDefault()
                         Router.navigate("/")
                     }
-                    +articleText("Reading room")
+                    +title
                 }
                 // 右侧：当前用户菜单（头像 + 下拉）
                 // 与左侧 Back 按钮对称，绝对定位在容器右端

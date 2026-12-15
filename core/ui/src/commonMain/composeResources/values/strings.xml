@@ -462,11 +462,14 @@
     <string name="space_article_tags">文章标签</string>
     <string name="space_no_matching_articles">暂时没有符合条件的文章</string>
     <string name="space_clear_filter">清除筛选</string>
+    <string name="space_delete_space">删除空间</string>
+    <string name="space_delete_confirm">删除后，这个空间、审核记录和发布版本会从列表与发现页移除；空间内的文章不会被删除。</string>
     <string name="space_open_article_review">通过邀请加入协作</string>
     <string name="space_review_or_editor_code">邀请链接或邀请码</string>
     <string name="space_open">打开</string>
     <string name="space_error_load_spaces">无法加载空间列表。</string>
     <string name="space_error_create_space">无法创建空间，请填写名称。</string>
+    <string name="space_error_delete_space">无法删除空间，请稍后重试。</string>
     <string name="space_error_open_workspace">无法打开工作区。</string>
     <string name="space_error_save_directory">目录保存失败。请核对名称、成员及章节版本；如有冲突，请先刷新。</string>
     <string name="space_error_submit_directory">提交失败，请核对章节和版本。</string>

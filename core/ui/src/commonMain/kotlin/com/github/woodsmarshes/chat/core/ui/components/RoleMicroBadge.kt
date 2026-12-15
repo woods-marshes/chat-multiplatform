@@ -57,10 +57,6 @@ fun RoleMicroBadge(
                 val primary = MaterialTheme.colorScheme.primary
                 primary.copy(alpha = if (isDark) 0.18f else 0.12f) to primary
             }
-
-            else -> {
-                return
-            }
         }
 
     Text(

@@ -9,7 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.v2.runComposeUiTest
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
@@ -57,6 +57,7 @@ class SpaceUiRenderTest {
                     signedIn = true,
                     onFeed = {},
                     onCreate = {},
+                    onDelete = {},
                     onOpen = { _, _ -> },
                     onArticle = { _, _ -> },
                 )
@@ -66,6 +67,7 @@ class SpaceUiRenderTest {
             onNodeWithText(ZhStrings.spaceMySpaces).assertIsDisplayed()
             onNodeWithText(SpaceFixtures.SPACE_TITLE).assertIsDisplayed()
             onNodeWithText(ZhStrings.spaceCreateSpace).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceNoBookmarksYet).assertIsDisplayed()
         }
 
     @Test

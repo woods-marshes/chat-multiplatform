@@ -458,7 +458,6 @@ internal class MessageSyncEngine(
                     }
 
                     is ConversationEventResponse -> {
-                        Unit
                     }
 
                     // Metadata was refreshed successfully above.

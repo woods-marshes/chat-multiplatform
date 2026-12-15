@@ -73,10 +73,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,6 +104,7 @@ import com.github.woodsmarshes.chat.core.ui.components.item.SettingsItemWithSwit
 import com.github.woodsmarshes.chat.core.ui.components.motion.sharedSettingsProfileBounds
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.theme.isMiuixTheme
+import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
 import com.github.woodsmarshes.chat.feature.settings.AppBuildInfo
 import com.github.woodsmarshes.chat.feature.settings.model.SettingsCategory
 import com.github.woodsmarshes.chat.feature.settings.model.SettingsUiState
@@ -138,7 +138,7 @@ internal fun AboutSettingsContent(
     val serverConfig by serverEndpointProvider.config.collectAsStateWithLifecycle()
     val serverBaseUrl = serverConfig.baseUrl
     val uriHandler = LocalUriHandler.current
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val libraries by produceLibraries {
         Res.readBytes("files/aboutlibraries.json").decodeToString()
@@ -193,8 +193,10 @@ internal fun AboutSettingsContent(
                 Modifier
                     .clip(RoundedCornerShape(50))
                     .clickable {
-                        clipboard.setText(AnnotatedString(fullVersionText))
-                        scope.launch { snackbarHostState.showSnackbar(strings.copied) }
+                        scope.launch {
+                            runCatching { clipboard.setPlainText(fullVersionText) }
+                            snackbarHostState.showSnackbar(strings.copied)
+                        }
                     },
         ) {
             Text(
@@ -232,8 +234,10 @@ internal fun AboutSettingsContent(
                     title = strings.aboutVersionNameLabel,
                     value = "v${AppBuildInfo.versionName}",
                     onClick = {
-                        clipboard.setText(AnnotatedString(AppBuildInfo.versionName))
-                        scope.launch { snackbarHostState.showSnackbar(strings.copied) }
+                        scope.launch {
+                            runCatching { clipboard.setPlainText(AppBuildInfo.versionName) }
+                            snackbarHostState.showSnackbar(strings.copied)
+                        }
                     },
                     trailingIcon = Icons.Default.ContentCopy,
                 )
@@ -247,8 +251,12 @@ internal fun AboutSettingsContent(
                         strings.buildVersionFmt(AppBuildInfo.versionCode.toString()) + " " +
                             strings.buildRevisionFmt(AppBuildInfo.gitRevision),
                     onClick = {
-                        clipboard.setText(AnnotatedString("${AppBuildInfo.versionCode} (${AppBuildInfo.gitRevision})"))
-                        scope.launch { snackbarHostState.showSnackbar(strings.copied) }
+                        scope.launch {
+                            runCatching {
+                                clipboard.setPlainText("${AppBuildInfo.versionCode} (${AppBuildInfo.gitRevision})")
+                            }
+                            snackbarHostState.showSnackbar(strings.copied)
+                        }
                     },
                     trailingIcon = Icons.Default.ContentCopy,
                 )

@@ -113,7 +113,6 @@ fun ArticleEditorScreen(
                         initialTitle = "",
                         initialJsonStr = "{}",
                         saveRequestId = uiState.saveRequestId,
-                        publishRequested = uiState.publishRequested,
                         onSaveReady = viewModel::onSaveReady,
                         onSaveResult = viewModel::onSaveResult,
                         onMainRoomChanged = viewModel::onMainRoomChanged,

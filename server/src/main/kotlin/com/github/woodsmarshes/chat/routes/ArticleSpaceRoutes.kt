@@ -12,6 +12,7 @@ import com.github.woodsmarshes.chat.utils.extractUserId
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.request.receive
+import io.ktor.server.resources.delete
 import io.ktor.server.resources.get
 import io.ktor.server.resources.post
 import io.ktor.server.response.respond
@@ -29,6 +30,10 @@ fun Route.articleSpaceRoutes() {
         get<V1.Spaces.Mine> { call.respond(spaces.list(call.extractUserId())) }
         post<V1.Spaces> { call.respond(spaces.create(call.extractUserId(), call.receive<SpaceTitle>().title)) }
         get<V1.Spaces.Id.Workspace> { call.respond(spaces.workspace(it.parent.id, call.extractUserId())) }
+        delete<V1.Spaces.Id> {
+            spaces.delete(it.id, call.extractUserId())
+            call.respond(HttpStatusCode.NoContent)
+        }
         get<V1.Spaces.Id.Restricted> { call.respond(spaces.read(it.parent.id, call.extractUserId())) }
         get<V1.Spaces.Id.Restricted.Release> { call.respond(spaces.read(it.parent.parent.id, call.extractUserId(), it.releaseId)) }
         get<V1.Spaces.Id.Restricted.Chapter> {

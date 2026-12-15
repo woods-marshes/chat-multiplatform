@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -25,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
 import com.github.woodsmarshes.chat.core.data.repository.ArticleSpaceRepository
+import com.github.woodsmarshes.chat.core.data.repository.SpaceRequestError
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
@@ -34,6 +37,7 @@ import com.github.woodsmarshes.chat.feature.article.ui.space.SpaceHome
 import com.github.woodsmarshes.chat.feature.article.ui.space.SpaceNotice
 import com.github.woodsmarshes.chat.feature.article.ui.space.SpaceReader
 import com.github.woodsmarshes.chat.feature.article.ui.space.SpaceWorkspace
+import com.github.woodsmarshes.chat.feature.article.ui.space.errorLabel
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
@@ -75,6 +79,7 @@ fun ArticleSpaceScreen(
     val release = state.release
     var creating by rememberSaveable(signedIn) { mutableStateOf(false) }
     var title by rememberSaveable(signedIn) { mutableStateOf("") }
+    var deleting by remember { mutableStateOf<Uuid?>(null) }
 
     LaunchedEffect(spaceId, entryId, releaseId, mode, signedIn) {
         viewModel.load {
@@ -121,6 +126,7 @@ fun ArticleSpaceScreen(
                         signedIn = signedIn,
                         onFeed = { onSpace(Uuid.NIL, SpaceMode.FEED, null, null) },
                         onCreate = { creating = true },
+                        onDelete = { deleting = it },
                         onOpen = { id, next -> onSpace(id, next, null, null) },
                         onArticle = onArticle,
                     )
@@ -184,6 +190,38 @@ fun ArticleSpaceScreen(
             },
             dismissButton = {
                 TextButton(enabled = !state.busy, onClick = { creating = false }) { Text(strings.cancel) }
+            },
+        )
+    }
+
+    deleting?.let { id ->
+        AlertDialog(
+            onDismissRequest = { if (!state.busy) deleting = null },
+            title = { Text(strings.spaceDeleteSpace) },
+            text = {
+                Column {
+                    Text(strings.spaceDeleteConfirm)
+                    if (state.error == SpaceRequestError.DeleteSpace) {
+                        Text(
+                            strings.errorLabel(SpaceRequestError.DeleteSpace),
+                            Modifier.padding(top = 8.dp),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !state.busy,
+                    onClick = {
+                        scope.launch {
+                            if (controller.delete(id)) deleting = null
+                        }
+                    },
+                ) { Text(strings.spaceDeleteSpace) }
+            },
+            dismissButton = {
+                TextButton(enabled = !state.busy, onClick = { deleting = null }) { Text(strings.cancel) }
             },
         )
     }

@@ -33,8 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,6 +56,7 @@ import com.github.woodsmarshes.chat.core.ui.components.state.EmptyContent
 import com.github.woodsmarshes.chat.core.ui.components.state.ErrorContent
 import com.github.woodsmarshes.chat.core.ui.components.state.LoadingContent
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -75,7 +75,7 @@ fun ProfileScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val inMultiPane = isInListDetailScene()
 
@@ -295,8 +295,10 @@ fun ProfileScreen(
                                             modifier = Modifier.weight(1f),
                                         )
                                         IconButton(onClick = {
-                                            clipboard.setText(AnnotatedString(savedUserId))
-                                            scope.launch { snackbarHostState.showSnackbar(strings.copied) }
+                                            scope.launch {
+                                                runCatching { clipboard.setPlainText(savedUserId) }
+                                                snackbarHostState.showSnackbar(strings.copied)
+                                            }
                                         }) {
                                             Icon(
                                                 imageVector = Icons.Default.ContentCopy,

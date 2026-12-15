@@ -21,7 +21,10 @@ function check(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-const browser = await chromium.launch();
+// Local runs may need to drive an already installed Chromium when the bundled revision is
+// missing; CI never sets this and keeps the default download.
+const executablePath = process.env.CHROMIUM_PATH;
+const browser = await chromium.launch(executablePath ? { executablePath } : {});
 try {
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -79,11 +82,12 @@ try {
   await editor.locator('button').first().click();
   await page.locator('.space-directory-entry').first().waitFor({ timeout: 20000 });
   check(await page.locator('.space-directory-entry').count() === 1, 'the new group must appear in the directory');
-  await page.locator('.space-badge.is-emphasis').waitFor({ timeout: 20000 });
+  // The pipeline card and the directory header both flag the dirty state.
+  await page.locator('.space-badge.is-emphasis').first().waitFor({ timeout: 20000 });
 
   // 5. Save the directory; the unsaved badge must clear while the entry stays.
   await directory.locator('.space-inline-form').nth(1).locator('button').nth(0).click();
-  await page.locator('.space-badge.is-emphasis').waitFor({ state: 'detached', timeout: 20000 });
+  await page.locator('.space-badge.is-emphasis').first().waitFor({ state: 'detached', timeout: 20000 });
   check(await page.locator('.space-directory-entry').count() === 1, 'the saved group must stay in the directory');
 
   check(pageErrors.length === 0, `uncaught page errors: ${pageErrors.join(' | ')}`);

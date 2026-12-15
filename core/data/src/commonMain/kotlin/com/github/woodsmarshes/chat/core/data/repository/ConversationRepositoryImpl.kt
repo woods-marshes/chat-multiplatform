@@ -400,7 +400,6 @@ class ConversationRepositoryImpl(
 
                 // Sync the conversation to get updated participant info
                 syncConversations()
-                Unit
             }
         }
 
@@ -653,8 +652,6 @@ class ConversationRepositoryImpl(
                     // The settings update might affect how we display the conversation
                     syncConversations()
                 }
-
-                Unit
             }
         }
 
@@ -703,7 +700,6 @@ class ConversationRepositoryImpl(
                     if (e is CancellationException) throw e
                     log.warn(e) { "Failed to refresh group participants for $conversationId" }
                 }
-                Unit
             }
         }
 

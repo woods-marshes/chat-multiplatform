@@ -6,6 +6,7 @@ import com.github.woodsmarshes.web.components.ArticleCard
 import com.github.woodsmarshes.web.components.Sidebar
 import com.github.woodsmarshes.web.state.useCurrentContext
 import com.github.woodsmarshes.web.storage.ArticleRepository
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import react.FC
@@ -64,6 +65,7 @@ val MyArticlesPage =
 
             Sidebar.invoke {
                 authorId = null
+                showArticles = false
             }
 
             div {
@@ -76,7 +78,7 @@ val MyArticlesPage =
                     button {
                         className = ClassName("btn btn-primary")
                         onClick = { Router.navigate("/articles/new") }
-                        +"+ New Article"
+                        +articleText("New article")
                     }
                 }
 

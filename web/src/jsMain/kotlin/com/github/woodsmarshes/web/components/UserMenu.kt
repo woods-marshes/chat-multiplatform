@@ -110,7 +110,7 @@ val UserMenu =
                             setOpen(false)
                             Router.navigate("/me")
                         }
-                        +"Profile"
+                        +"个人资料"
                     }
 
                     a {

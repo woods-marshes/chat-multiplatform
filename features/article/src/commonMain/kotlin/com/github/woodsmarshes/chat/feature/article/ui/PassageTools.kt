@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -77,8 +79,8 @@ internal fun PassageTools(
     val mine = members.firstOrNull { it.canDelete && it.position == tool.selection }?.id
     val nHighlights = members.filter { !it.discussion }.distinctBy { it.author }.size
     val nComments = members.flatMap { it.commenters }.distinct().size
-    val width = with(LocalDensity.current) { 192.dp.roundToPx() }
-    val height = with(LocalDensity.current) { 84.dp.roundToPx() }
+    val width = with(LocalDensity.current) { 280.dp.roundToPx() }
+    val height = with(LocalDensity.current) { 96.dp.roundToPx() }
     val x = readerOffset.x + (readerSize.width * tool.x).roundToInt()
     val y = readerOffset.y + (readerSize.height * tool.top).roundToInt()
     val below = y < height
@@ -118,7 +120,7 @@ internal fun PassageTools(
     val color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.94f)
     val onColor = MaterialTheme.colorScheme.inverseOnSurface
     Popup(position, dismiss, PopupProperties(focusable = true)) {
-        Column(Modifier.width(192.dp)) {
+        Column(Modifier.width(280.dp)) {
             @Composable fun Tip() {
                 Canvas(Modifier.fillMaxWidth().height(8.dp)) {
                     val center = (x - start).toFloat().coerceIn(8.dp.toPx(), size.width - 8.dp.toPx())
@@ -139,13 +141,22 @@ internal fun PassageTools(
             if (below) Tip()
             Column(Modifier.fillMaxWidth().background(color, RoundedCornerShape(20.dp)).padding(vertical = 6.dp)) {
                 Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
-                    ToolAction(Icons.Outlined.ContentCopy, strings.copy, strings.copy, true, false, copy)
+                    ToolAction(
+                        Icons.Outlined.ContentCopy,
+                        strings.copy,
+                        strings.copy,
+                        true,
+                        false,
+                        Modifier.weight(1f),
+                        copy,
+                    )
                     ToolAction(
                         Icons.Outlined.Edit,
                         strings.readerHighlight,
                         if (tool.existing) nHighlights.toString() else strings.readerHighlight,
                         writable && tool.valid && !busy,
                         mine != null,
+                        Modifier.weight(1f),
                     ) { highlight(mine) }
                     ToolAction(
                         Icons.Outlined.ChatBubbleOutline,
@@ -153,10 +164,18 @@ internal fun PassageTools(
                         if (tool.existing) nComments.toString() else strings.readerComments,
                         tool.valid && (writable || tool.existing),
                         false,
+                        Modifier.weight(1f),
                         comment,
                     )
                 }
-                if (!tool.valid) Text(strings.readerSingleParagraph, Modifier.padding(8.dp), color = onColor)
+                if (!tool.valid) {
+                    Text(
+                        strings.readerSingleParagraph,
+                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        color = onColor,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
             if (!below) Tip()
         }
@@ -170,6 +189,7 @@ private fun ToolAction(
     caption: String,
     enabled: Boolean,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     action: () -> Unit,
 ) {
     val base = MaterialTheme.colorScheme.inverseOnSurface
@@ -179,10 +199,22 @@ private fun ToolAction(
         } else {
             base.copy(alpha = if (enabled) 1f else .48f)
         }
-    TextButton(enabled = enabled, onClick = action, contentPadding = PaddingValues(4.dp)) {
+    TextButton(
+        enabled = enabled,
+        onClick = action,
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, label, tint = tint)
-            Text(caption, color = tint, style = MaterialTheme.typography.labelMedium)
+            Icon(icon, label, tint = tint, modifier = Modifier.size(20.dp))
+            Text(
+                caption,
+                color = tint,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

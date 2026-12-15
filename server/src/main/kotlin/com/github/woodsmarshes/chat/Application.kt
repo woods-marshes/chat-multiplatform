@@ -36,6 +36,7 @@ fun Application.module() {
         allowHeader(HttpHeaders.ContentType)
         allowHeader(HttpHeaders.Authorization)
         allowMethod(HttpMethod.Options)
+        allowMethod(HttpMethod.Delete)
     }
     configureSockets()
     configureSecurity()

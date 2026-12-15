@@ -587,7 +587,6 @@ class SessionManager(
                     SessionState.Idle,
                     is SessionState.Starting,
                     -> {
-                        Unit
                     }
                 }
                 return

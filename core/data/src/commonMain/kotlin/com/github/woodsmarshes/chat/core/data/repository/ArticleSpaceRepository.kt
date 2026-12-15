@@ -18,6 +18,8 @@ interface ArticleSpaceRepository {
 
     suspend fun create(title: String): SpaceSummary
 
+    suspend fun delete(id: Uuid)
+
     suspend fun workspace(id: Uuid): SpaceWorkspace
 
     suspend fun read(
@@ -80,6 +82,8 @@ class NetworkArticleSpaceRepository(
     override suspend fun list(mine: Boolean) = api.list(mine)
 
     override suspend fun create(title: String) = api.create(title)
+
+    override suspend fun delete(id: Uuid) = api.delete(id)
 
     override suspend fun workspace(id: Uuid) = api.workspace(id)
 

@@ -48,7 +48,6 @@ class Navigator(
             // the system default (exiting the app) happen naturally if
             // NavDisplay ever invokes onBack here; erroring would crash.
             state.startKey -> {
-                Unit
             }
 
             state.currentTopLevelKey -> {

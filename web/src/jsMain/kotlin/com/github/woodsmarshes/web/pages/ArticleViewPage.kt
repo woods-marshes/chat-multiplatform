@@ -65,6 +65,8 @@ val ArticleViewPage =
 
             Sidebar.invoke {
                 authorId = visibleArticle?.author?.id
+                excludeId = visibleArticle?.id
+                hideWhenEmpty = true
             }
 
             div {

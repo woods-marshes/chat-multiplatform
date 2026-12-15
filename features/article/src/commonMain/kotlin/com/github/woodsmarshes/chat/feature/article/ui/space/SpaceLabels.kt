@@ -33,6 +33,7 @@ internal fun Strings.errorLabel(value: SpaceRequestError): String =
     when (value) {
         SpaceRequestError.LoadSpaces -> spaceErrorLoadSpaces
         SpaceRequestError.CreateSpace -> spaceErrorCreateSpace
+        SpaceRequestError.DeleteSpace -> spaceErrorDeleteSpace
         SpaceRequestError.OpenWorkspace -> spaceErrorOpenWorkspace
         SpaceRequestError.SaveDirectory -> spaceErrorSaveDirectory
         SpaceRequestError.SubmitDirectory -> spaceErrorSubmitDirectory

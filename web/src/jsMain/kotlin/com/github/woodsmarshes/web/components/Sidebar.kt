@@ -27,6 +27,15 @@ import kotlin.uuid.Uuid
 external interface SidebarProps : Props {
     /** null → shows current user's own articles; non-null → shows this author's articles. */
     var authorId: Uuid?
+
+    /** Do not list this article, e.g. the article already open in the main column. */
+    var excludeId: Uuid?
+
+    /** Hide the sidebar until there is something to list. */
+    var hideWhenEmpty: Boolean?
+
+    /** Render only the user card, for pages that already list the user's articles. */
+    var showArticles: Boolean?
 }
 
 /**
@@ -65,9 +74,9 @@ val Sidebar =
                         emptyList()
                     }
                 if (cursor == null) {
-                    articles = result
+                    articles = result.filter { it.id != props.excludeId }
                 } else {
-                    articles = articles + result
+                    articles = articles + result.filter { it.id != props.excludeId }
                 }
                 lastId = result.lastOrNull()?.id
                 hasMore = result.size >= 10
@@ -78,15 +87,25 @@ val Sidebar =
         // Keyed on the inputs, not run-once: on an article page the author id only arrives after
         // the article request resolves, and a run-once effect would leave the "other articles of
         // this author" list showing the signed-in user's own articles.
-        useEffect(props.authorId, loggedIn) {
+        useEffect(props.authorId, loggedIn, props.excludeId) {
             if (props.authorId != null || loggedIn) {
-                loadPage(null)
+                if (props.hideWhenEmpty == true && props.authorId == null) {
+                    articles = emptyList()
+                    loading = false
+                } else {
+                    loadPage(null)
+                }
             } else {
                 loading = false
             }
         }
 
         val sidebarTitle = if (props.authorId != null) "作者的其他文章" else "我的文章"
+        if (props.hideWhenEmpty == true &&
+            (props.authorId == null || (!loading && articles.isEmpty()))
+        ) {
+            return@FC
+        }
 
         div {
             className = ClassName("sidebar")
@@ -135,57 +154,62 @@ val Sidebar =
                     }
                 }
 
-                // 文章列表
-                div {
-                    className = ClassName("sidebar-my-articles")
-                    h3 { +sidebarTitle }
-                    if (loading && articles.isEmpty()) {
-                        div {
-                            className = ClassName("sidebar-loading")
-                            +"加载中..."
-                        }
-                    } else if (articles.isEmpty()) {
-                        p {
-                            className = ClassName("sidebar-empty")
-                            +"还没有文章"
-                        }
-                    } else {
-                        articles.forEach { article ->
-                            a {
-                                key = Key(article.id.toString())
-                                href = "#/articles/${article.id}"
-                                className = ClassName("sidebar-article-item")
-                                onClick = { event ->
-                                    event.preventDefault()
-                                    Router.navigate("/articles/${article.id}")
-                                }
-                                div {
-                                    className = ClassName("sidebar-article-title")
-                                    +article.title
-                                }
-                                div {
-                                    className = ClassName("sidebar-article-meta")
-                                    span {
-                                        className =
-                                            when (article.status) {
-                                                ArticleStatus.DRAFT -> ClassName("badge badge-draft")
-                                                ArticleStatus.PUBLISHED -> ClassName("badge badge-published")
-                                            }
-                                        +(if (article.status == ArticleStatus.DRAFT) "草稿" else "已发布")
+                if (props.showArticles != false) {
+                    // 文章列表
+                    div {
+                        className = ClassName("sidebar-my-articles")
+                        h3 { +sidebarTitle }
+                        if (loading && articles.isEmpty()) {
+                            div {
+                                className = ClassName("sidebar-loading")
+                                +"加载中..."
+                            }
+                        } else if (articles.isEmpty()) {
+                            p {
+                                className = ClassName("sidebar-empty")
+                                +(if (props.authorId != null) "没有其他文章" else "还没有文章")
+                            }
+                        } else {
+                            articles.forEach { article ->
+                                val path =
+                                    "/articles/${article.id}" +
+                                        if (props.authorId == null && article.status == ArticleStatus.DRAFT) "/preview" else ""
+                                a {
+                                    key = Key(article.id.toString())
+                                    href = "#$path"
+                                    className = ClassName("sidebar-article-item")
+                                    onClick = { event ->
+                                        event.preventDefault()
+                                        Router.navigate(path)
                                     }
-                                    span { +formatSidebarTimestamp(article.updatedAt) }
+                                    div {
+                                        className = ClassName("sidebar-article-title")
+                                        +article.title
+                                    }
+                                    div {
+                                        className = ClassName("sidebar-article-meta")
+                                        span {
+                                            className =
+                                                when (article.status) {
+                                                    ArticleStatus.DRAFT -> ClassName("badge badge-draft")
+                                                    ArticleStatus.PUBLISHED -> ClassName("badge badge-published")
+                                                }
+                                            +(if (article.status == ArticleStatus.DRAFT) "草稿" else "已发布")
+                                        }
+                                        span { +formatSidebarTimestamp(article.updatedAt) }
+                                    }
                                 }
                             }
-                        }
 
-                        if (hasMore) {
-                            a {
-                                className = ClassName("sidebar-load-more")
-                                onClick = { event ->
-                                    event.preventDefault()
-                                    loadPage(lastId)
+                            if (hasMore) {
+                                a {
+                                    className = ClassName("sidebar-load-more")
+                                    onClick = { event ->
+                                        event.preventDefault()
+                                        loadPage(lastId)
+                                    }
+                                    +"加载更多"
                                 }
-                                +"加载更多"
                             }
                         }
                     }

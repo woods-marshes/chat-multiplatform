@@ -47,7 +47,6 @@ actual fun TiptapEditorWebView(
     initialTitle: String,
     initialJsonStr: String,
     saveRequestId: String?,
-    publishRequested: Boolean,
     onSaveReady: (Boolean) -> Unit,
     onSaveResult: (String, String?) -> Unit,
     onMainRoomChanged: (String) -> Unit,
@@ -256,7 +255,9 @@ actual fun TiptapEditorWebView(
         LaunchedEffect(saveRequestId, isJsReady) {
             if (saveRequestId != null && isJsReady) {
                 val id = json.encodeToString(String.serializer(), saveRequestId)
-                navigator.evaluateJavaScript("window.__editorShell.save($id, $publishRequested);")
+                // The bridge flag means "commit a version"; whether that version is then published
+                // is decided by the ViewModel.
+                navigator.evaluateJavaScript("window.__editorShell.save($id, true);")
             }
         }
 

@@ -3,6 +3,7 @@ package com.github.woodsmarshes.web.components
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleListResponse
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.web.Router
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
@@ -52,7 +53,7 @@ val ArticleCard =
                             ArticleStatus.DRAFT -> ClassName("badge badge-draft")
                             ArticleStatus.PUBLISHED -> ClassName("badge badge-published")
                         }
-                    +(if (article.status == ArticleStatus.DRAFT) "Draft" else "Published")
+                    +articleText(if (article.status == ArticleStatus.DRAFT) "Draft" else "Published")
                 }
                 span { +(article.author.displayName ?: article.author.username) }
                 span { +formatTimestamp(article.updatedAt) }

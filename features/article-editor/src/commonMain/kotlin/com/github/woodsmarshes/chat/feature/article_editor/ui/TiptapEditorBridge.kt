@@ -17,7 +17,6 @@ expect fun TiptapEditorWebView(
     initialTitle: String,
     initialJsonStr: String,
     saveRequestId: String?,
-    publishRequested: Boolean,
     onSaveReady: (Boolean) -> Unit,
     onSaveResult: (String, String?) -> Unit,
     onMainRoomChanged: (String) -> Unit,

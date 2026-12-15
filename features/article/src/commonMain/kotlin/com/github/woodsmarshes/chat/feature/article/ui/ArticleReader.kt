@@ -9,14 +9,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationTarget
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationView
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import com.github.woodsmarshes.chat.core.data.repository.ArticleAnnotationRepository
 import com.github.woodsmarshes.chat.core.data.repository.ArticleAnnotationSession
+import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
@@ -44,7 +44,7 @@ internal fun ArticleReader(
         val controller = remember(repository) { ArticleAnnotationSession(repository, target) }
         val view by controller.state.collectAsStateWithLifecycle()
         val scope = rememberCoroutineScope()
-        val clipboard = LocalClipboardManager.current
+        val clipboard = LocalClipboard.current
         val share = rememberArticleSystemShare()
         LaunchedEffect(controller) { controller.perform("refresh") }
         val marks = remember(view.annotations) { ProjectJson.encodeToString(AnnotationView(annotations = view.annotations)) }
@@ -59,7 +59,7 @@ internal fun ArticleReader(
                         val url = controller.state.value.shareUrl
                         url != null && controller.perform("share-ready") &&
                             runCatching {
-                                if (command == "copy-link" || !share(url)) clipboard.setText(AnnotatedString(url))
+                                if (command == "copy-link" || !share(url)) clipboard.setPlainText(url)
                             }.isSuccess
                     } else {
                         controller.perform(command)

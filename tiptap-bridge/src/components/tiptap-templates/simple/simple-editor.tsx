@@ -397,6 +397,18 @@ function RoomEditor({
       disposed = true
       clearTimeout(retry)
       recovery.close()
+      // Leaving the editor should not discard the latest editable state from the article
+      // projection. Flush a draft checkpoint before the provider is torn down; the normal idle
+      // checkpoint may not have run yet when the user immediately navigates away.
+      if (connection?.synced && !readOnly && !roomId?.startsWith('review:') && lastEdit.current !== savedEdit.current) {
+        try {
+          assignBlockIds()
+          connection.flushPendingUpdates()
+          connection.sendStateless('article-checkpoint:draft:' + newId())
+        } catch {
+          // Best effort: the room state is still persisted by the normal sync path.
+        }
+      }
       connection?.destroy()
       transport?.destroy()
       measure('closed')

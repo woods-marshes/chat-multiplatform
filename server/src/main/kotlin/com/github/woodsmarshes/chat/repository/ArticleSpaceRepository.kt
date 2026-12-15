@@ -77,6 +77,18 @@ class ArticleSpaceRepository {
             SpaceSummary(id, draft.title, SpaceRole.OWNER)
         }
 
+    suspend fun delete(
+        id: Uuid,
+        user: Uuid,
+    ) = dbQuery {
+        val space = find(id, lock = true)
+        requireRole(space, user, SpaceRole.OWNER)
+        ArticleSpaceFeed.deleteWhere { spaceId eq id }
+        ArticleSpaceReleases.deleteWhere { spaceId eq id }
+        ArticleSpaceMembers.deleteWhere { spaceId eq id }
+        ArticleSpaces.deleteWhere { ArticleSpaces.id eq id }
+    }
+
     suspend fun list(user: Uuid?): List<SpaceSummary> =
         dbQuery {
             if (user == null) {

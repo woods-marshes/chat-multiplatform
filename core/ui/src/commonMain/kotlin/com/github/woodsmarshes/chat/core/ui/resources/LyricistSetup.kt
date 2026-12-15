@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalLocale
 import cafe.adriel.lyricist.LanguageTag
 import cafe.adriel.lyricist.Lyricist
 import cafe.adriel.lyricist.ProvideStrings
@@ -28,7 +29,7 @@ private var currentLocaleStrings: Strings = ZhStrings
 public fun rememberLyricistStrings(
     defaultLanguageTag: LanguageTag = Locales.Zh,
     currentLanguageTag: LanguageTag =
-        androidx.compose.ui.text.intl.Locale.current
+        LocalLocale.current
             .toLanguageTag(),
 ): Lyricist<Strings> = rememberStrings(LyricistStrings, defaultLanguageTag, currentLanguageTag)
 

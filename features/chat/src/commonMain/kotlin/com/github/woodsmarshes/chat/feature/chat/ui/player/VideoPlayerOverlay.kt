@@ -21,6 +21,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,7 +114,7 @@ fun VideoPlayerOverlay(
         val previous = source ?: return@LaunchedEffect
         if (error != null && command == null && previous.needsRenewal() && failedCommand == null && !autoRenewed) {
             autoRenewed = true
-            command = VideoLoad(position ?: playerState?.sliderPos ?: 0f, playWhenReady)
+            command = VideoLoad(position ?: playerState.sliderPos, playWhenReady)
         }
     }
 
@@ -198,8 +199,13 @@ fun VideoPlayerOverlay(
                     )
                 }
 
+                val sliderValue = position ?: playerState?.sliderPos ?: 0f
+                val sliderState = rememberSliderState(value = sliderValue, trackRange = 0f..1000f)
+                LaunchedEffect(sliderValue) {
+                    if (sliderState.value != sliderValue) sliderState.value = sliderValue
+                }
                 Slider(
-                    value = position ?: playerState?.sliderPos ?: 0f,
+                    state = sliderState,
                     onValueChange = { position = it },
                     onValueChangeFinished = {
                         val player = playerState ?: return@Slider
@@ -213,7 +219,6 @@ fun VideoPlayerOverlay(
                         position = null
                     },
                     enabled = controlsEnabled && playerState?.hasMedia == true,
-                    valueRange = 0f..1000f,
                     modifier = Modifier.weight(1f),
                     colors =
                         SliderDefaults.colors(

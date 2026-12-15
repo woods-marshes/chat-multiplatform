@@ -214,6 +214,10 @@ class SpaceScreenStateHolderTest {
             return SpaceSummary(Uuid.random(), title, SpaceRole.OWNER)
         }
 
+        override suspend fun delete(id: Uuid) {
+            check()
+        }
+
         override suspend fun workspace(id: Uuid): SpaceWorkspace {
             check()
             return workspace

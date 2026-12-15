@@ -471,6 +471,9 @@ private fun MainContent(
         }
 
     val isMiuix = isMiuixTheme()
+    val useCompactNavigation =
+        !isMediumOrLarger ||
+            (isMiuix && navigationSuiteLayout != NavigationSuiteType.NavigationRail)
     val sceneContent: @Composable (Modifier, Dp) -> Unit = { sceneModifier, compactBarHeight ->
         Scaffold(
             modifier = sceneModifier,
@@ -532,7 +535,7 @@ private fun MainContent(
                     val currentEntries =
                         navigationState.toEntries { key ->
                             val entry = entryProvider(key)
-                            if (!isMediumOrLarger && key in navigationState.topLevelKeys) {
+                            if (useCompactNavigation && key in navigationState.topLevelKeys) {
                                 NavEntry(navEntry = entry) {
                                     val entryPadding = PaddingValues(bottom = compactBarHeight)
                                     Box(Modifier.fillMaxSize().padding(entryPadding).consumeWindowInsets(entryPadding)) {

@@ -238,6 +238,7 @@ export function ArticleHistoryPanel({ provider, roomId, changeRoom, saveVersion,
       {!data && !error && <p className="history-notice" role="status">{articleText(collabSynced ? 'Loading history' : 'Wait for the editor to connect.')}</p>}
 
       {data && tab === 'versions' && <div role="tabpanel" aria-labelledby="history-tab-versions" className="history-panel-body">
+        <p className="history-hint">{articleText('Version hint')}</p>
         {!data.revisions.length ? <div className="history-empty">
           <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 6m-2-6V5m0 6h6m2-4v5l3 2"/></svg>
           <h3>{articleText('No saved versions')}</h3><p>{articleText('First version hint')}</p>

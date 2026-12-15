@@ -73,10 +73,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,6 +103,7 @@ import com.github.woodsmarshes.chat.core.ui.components.item.SettingsItemWithSwit
 import com.github.woodsmarshes.chat.core.ui.components.motion.sharedSettingsProfileBounds
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.theme.isMiuixTheme
+import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
 import com.github.woodsmarshes.chat.feature.settings.AppBuildInfo
 import com.github.woodsmarshes.chat.feature.settings.model.SettingsCategory
 import com.github.woodsmarshes.chat.feature.settings.model.SettingsUiState
@@ -138,7 +138,7 @@ internal fun ProfileEditContent(
 ) {
     val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     var showLogoutDialog by remember { mutableStateOf(false) }
 
     val imagePickerLauncher =
@@ -331,8 +331,10 @@ internal fun ProfileEditContent(
                         title = "UID",
                         subtitle = uiState.userId,
                         onClick = {
-                            clipboard.setText(AnnotatedString(uiState.userId))
-                            scope.launch { snackbarHostState.showSnackbar(strings.copied) }
+                            scope.launch {
+                                runCatching { clipboard.setPlainText(uiState.userId) }
+                                snackbarHostState.showSnackbar(strings.copied)
+                            }
                         },
                         trailing = {
                             Icon(

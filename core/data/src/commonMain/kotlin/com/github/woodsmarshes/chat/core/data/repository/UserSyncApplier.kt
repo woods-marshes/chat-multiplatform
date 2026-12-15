@@ -66,6 +66,7 @@ class UserSyncApplier(
     private val groupProfileDao: GroupProfileDao,
     private val messageDao: MessageDao,
 ) {
+    @ConsistentCopyVisibility
     data class Prepared internal constructor(
         internal val contactRows: List<Pair<Contact, User>>?,
         internal val requestRows: List<ContactRequest>?,
@@ -233,7 +234,6 @@ class UserSyncApplier(
                 }
 
                 else -> {
-                    Unit
                 }
             }
         }

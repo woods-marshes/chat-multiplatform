@@ -9,6 +9,17 @@ object Router {
         window.location.hash = "#$path"
     }
 
+    /**
+     * Navigate without leaving the current screen in browser history.
+     *
+     * The new-article route creates a blank draft and then redirects to its editor. If that
+     * redirect pushes a history entry, Back returns to /articles/new, creates another draft and
+     * redirects again. Replacing the entry makes Back leave the editor normally.
+     */
+    fun replace(path: String) {
+        window.location.replace("#$path")
+    }
+
     /** Go back in browser history. */
     fun back() {
         window.history.back()

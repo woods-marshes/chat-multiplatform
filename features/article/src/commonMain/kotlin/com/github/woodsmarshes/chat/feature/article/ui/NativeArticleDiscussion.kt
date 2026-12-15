@@ -1,19 +1,24 @@
 package com.github.woodsmarshes.chat.feature.article.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -21,6 +26,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -49,17 +54,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationAction
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationCommand
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationView
@@ -68,6 +70,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.TextSelection
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import com.github.woodsmarshes.chat.core.ui.components.AppModalBottomSheet
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
@@ -80,7 +83,7 @@ internal fun NativeArticleDiscussion(
     execute: suspend (String) -> Boolean,
     reader: @Composable (Modifier, (String) -> Boolean) -> Unit,
 ) {
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     var tool by remember { mutableStateOf<PassageTool?>(null) }
     var filter by remember { mutableStateOf<TextSelection?>(null) }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -198,7 +201,7 @@ internal fun NativeArticleDiscussion(
         }
         tool?.takeIf { !open }?.let { pick ->
             PassageTools(pick, size, origin, view.annotations, view.canWrite, busy, onGlass, { tool = null }, {
-                clipboard.setText(AnnotatedString(pick.selection.quote))
+                scope.launch { runCatching { clipboard.setPlainText(pick.selection.quote) } }
                 tool = null
             }, { id ->
                 val cmd =
@@ -389,35 +392,67 @@ internal fun NativeArticleDiscussion(
                         }
                     }
                     if (canSend) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(text, {
-                                if (it.length <=
-                                    4000
-                                ) {
-                                    text = it
-                                }
-                            }, Modifier.weight(1f), enabled = !busy, maxLines = 4, placeholder = { Text(strings.readerCompose) })
-                            TextButton(enabled = text.isNotBlank() && !busy, onClick = {
-                                val action =
-                                    when {
-                                        active != null -> AnnotationAction.REPLY
-                                        quote != null -> AnnotationAction.DISCUSS
-                                        else -> AnnotationAction.COMMENT
-                                    }
-                                send(
-                                    AnnotationCommand(
-                                        Uuid.random(),
-                                        action,
-                                        threadId = active?.id,
-                                        selection =
-                                            quote.takeIf {
-                                                action ==
-                                                    AnnotationAction.DISCUSS
-                                            },
-                                        text = text.trim(),
-                                    ),
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(22.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f)),
+                            ) {
+                                BasicTextField(
+                                    value = text,
+                                    onValueChange = { if (it.length <= 4000) text = it },
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                    enabled = !busy,
+                                    maxLines = 4,
+                                    textStyle =
+                                        MaterialTheme.typography.bodyMedium.copy(
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                    decorationBox = { innerTextField ->
+                                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                            if (text.isEmpty()) {
+                                                Text(
+                                                    strings.readerCompose,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                    },
                                 )
-                            }) { Text(strings.sendCd) }
+                            }
+                            Button(
+                                onClick = {
+                                    val action =
+                                        when {
+                                            active != null -> AnnotationAction.REPLY
+                                            quote != null -> AnnotationAction.DISCUSS
+                                            else -> AnnotationAction.COMMENT
+                                        }
+                                    send(
+                                        AnnotationCommand(
+                                            Uuid.random(),
+                                            action,
+                                            threadId = active?.id,
+                                            selection =
+                                                quote.takeIf {
+                                                    action ==
+                                                        AnnotationAction.DISCUSS
+                                                },
+                                            text = text.trim(),
+                                        ),
+                                    )
+                                },
+                                enabled = text.isNotBlank() && !busy,
+                                shape = RoundedCornerShape(18.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            ) { Text(strings.sendCd) }
                         }
                     } else if (active == null) {
                         Text(strings.readerSelect, Modifier.padding(12.dp))
@@ -429,11 +464,21 @@ internal fun NativeArticleDiscussion(
     if (narrow) {
         AppModalBottomSheet(show = open, onDismissRequest = dismiss) { body() }
     } else if (open) {
-        Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        ArticlePanelDialog(onDismissRequest = dismiss) {
             Surface(modifier = Modifier.widthIn(max = 1060.dp).fillMaxWidth(.9f), shape = RoundedCornerShape(18.dp)) { body() }
         }
     }
 }
+
+/**
+ * Hosts the wide-layout panel. Desktop needs a real window: inside the reader's native popup layers
+ * a Compose dialog only receives forwarded key events, so the IME cannot reach the composer.
+ */
+@Composable
+internal expect fun ArticlePanelDialog(
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+)
 
 @Composable
 private fun ReaderAction(
@@ -489,8 +534,18 @@ private fun ReaderComment(
     ) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Text(thread.author.take(1), Modifier.padding(8.dp))
+                Surface(
+                    modifier = Modifier.size(32.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            thread.author.take(1).uppercase(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
                 }
                 Text(
                     thread.author,
