@@ -76,7 +76,7 @@ bcrypt = "0.10.2"
 
 kotlin-result = "2.3.1"
 miuix = "0.9.4"
-coil = "3.7.0"
+coil = "3.6.3"
 
 nucleus = "3.0.7"
 aboutLibraries = "15.3.0"

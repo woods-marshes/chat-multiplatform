@@ -2952,7 +2952,7 @@
         },
         {
             "uniqueId": "io.coil-kt.coil3:coil",
-            "artifactVersion": "3.7.0",
+            "artifactVersion": "3.6.3",
             "name": "coil",
             "description": "An image loading library for Android and Compose Multiplatform.",
             "website": "https://github.com/coil-kt/coil",
@@ -2975,7 +2975,7 @@
         },
         {
             "uniqueId": "io.coil-kt.coil3:coil-compose",
-            "artifactVersion": "3.7.0",
+            "artifactVersion": "3.6.3",
             "name": "coil-compose",
             "description": "An image loading library for Android and Compose Multiplatform.",
             "website": "https://github.com/coil-kt/coil",
@@ -2998,7 +2998,7 @@
         },
         {
             "uniqueId": "io.coil-kt.coil3:coil-compose-core",
-            "artifactVersion": "3.7.0",
+            "artifactVersion": "3.6.3",
             "name": "coil-compose-core",
             "description": "An image loading library for Android and Compose Multiplatform.",
             "website": "https://github.com/coil-kt/coil",
@@ -3021,7 +3021,7 @@
         },
         {
             "uniqueId": "io.coil-kt.coil3:coil-core",
-            "artifactVersion": "3.7.0",
+            "artifactVersion": "3.6.3",
             "name": "coil-core",
             "description": "An image loading library for Android and Compose Multiplatform.",
             "website": "https://github.com/coil-kt/coil",
@@ -3044,7 +3044,7 @@
         },
         {
             "uniqueId": "io.coil-kt.coil3:coil-network-core",
-            "artifactVersion": "3.7.0",
+            "artifactVersion": "3.6.3",
             "name": "coil-network-core",
             "description": "An image loading library for Android and Compose Multiplatform.",
             "website": "https://github.com/coil-kt/coil",
@@ -3067,7 +3067,7 @@
         },
         {
             "uniqueId": "io.coil-kt.coil3:coil-network-ktor3",
-            "artifactVersion": "3.7.0",
+            "artifactVersion": "3.6.3",
             "name": "coil-network-ktor3",
             "description": "An image loading library for Android and Compose Multiplatform.",
             "website": "https://github.com/coil-kt/coil",
@@ -5184,7 +5184,7 @@
         },
         {
             "uniqueId": "org.jetbrains.kotlin:kotlin-dom-api-compat",
-            "artifactVersion": "2.5.0",
+            "artifactVersion": "2.4.21",
             "name": "Kotlin Dom Api Compat",
             "description": "Kotlin DOM API compatibility library",
             "website": "https://kotlinlang.org/",
@@ -5208,7 +5208,7 @@
         },
         {
             "uniqueId": "org.jetbrains.kotlin:kotlin-stdlib",
-            "artifactVersion": "2.5.0",
+            "artifactVersion": "2.4.21",
             "name": "Kotlin Stdlib",
             "description": "Kotlin Standard Library",
             "website": "https://kotlinlang.org/",
@@ -5232,7 +5232,7 @@
         },
         {
             "uniqueId": "org.jetbrains.kotlin:kotlin-stdlib-common",
-            "artifactVersion": "2.5.0",
+            "artifactVersion": "2.4.21",
             "name": "Kotlin Stdlib Common",
             "description": "Kotlin Common Standard Library (legacy, use kotlin-stdlib instead)",
             "website": "https://kotlinlang.org/",
@@ -5256,7 +5256,7 @@
         },
         {
             "uniqueId": "org.jetbrains.kotlin:kotlinx-atomicfu-runtime",
-            "artifactVersion": "2.5.0",
+            "artifactVersion": "2.4.20",
             "name": "Kotlinx Atomicfu Runtime",
             "description": "Runtime library for the Atomicfu compiler plugin",
             "website": "https://kotlinlang.org/",

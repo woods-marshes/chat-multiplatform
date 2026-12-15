@@ -77,7 +77,7 @@
 
 | 依赖 | 版本 |
 |---|---|
-| Coil 3 | 3.7.0 |
+| Coil 3 | 3.6.3 |
 | Lyricist (i18n) | 1.9.0 |
 | Miuix (主题) | 0.9.4 |
 | Multiplatform Settings | 1.3.0 |
