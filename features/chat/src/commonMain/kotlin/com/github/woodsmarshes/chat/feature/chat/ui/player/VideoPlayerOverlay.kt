@@ -42,9 +42,9 @@ import com.github.woodsmarshes.chat.core.network.api.rest.MediaPlaybackSource
 import com.github.woodsmarshes.chat.core.network.api.rest.MediaTicketResult
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.feature.chat.ui.rememberChatMediaSource
-import io.github.kdroidfilter.composemediaplayer.InitialPlayerState
-import io.github.kdroidfilter.composemediaplayer.VideoPlayerSurface
-import io.github.kdroidfilter.composemediaplayer.rememberVideoPlayerState
+import dev.nucleusframework.mediaplayer.InitialPlayerState
+import dev.nucleusframework.mediaplayer.VideoPlayerSurface
+import dev.nucleusframework.mediaplayer.rememberVideoPlayerState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 

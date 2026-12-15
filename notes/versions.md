@@ -7,10 +7,10 @@
 
 | 依赖 | 版本 |
 |---|---|
-| Kotlin | 2.4.21 |
+| Kotlin | 2.5.0 |
 | Compose Multiplatform | 1.13.0 |
 | Compose Material3 | 1.13.0 |
-| Nucleus（桌面插件、运行时及原生 WebView） | 3.0.7 |
+| Nucleus（桌面插件、运行时、原生 WebView 与媒体播放器） | 3.0.7 |
 | Material3 Adaptive | 1.4.0-alpha01 |
 | Compose Material Icons | 1.7.3 |
 
@@ -77,7 +77,7 @@
 
 | 依赖 | 版本 |
 |---|---|
-| Coil 3 | 3.6.3 |
+| Coil 3 | 3.7.0 |
 | Lyricist (i18n) | 1.9.0 |
 | Miuix (主题) | 0.9.4 |
 | Multiplatform Settings | 1.3.0 |
@@ -91,7 +91,6 @@
 | Spotless | 8.12.0 |
 | AboutLibraries | 15.3.0 |
 | ZoomImage | 1.7.0 |
-| ComposeMediaPlayer | 0.11.4 |
 | Kotlin CSS（server） | 2026.12.1 |
 | Store5（catalog 中保留，当前无模块引用） | 5.1.0-beta01 |
 

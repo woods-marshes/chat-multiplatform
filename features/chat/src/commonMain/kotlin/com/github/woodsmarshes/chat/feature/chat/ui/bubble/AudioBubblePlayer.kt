@@ -14,10 +14,9 @@ import com.github.woodsmarshes.chat.core.network.api.rest.MediaPlaybackSource
 import com.github.woodsmarshes.chat.core.network.api.rest.MediaTicketResult
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.feature.chat.ui.rememberChatMediaSource
-import io.github.kdroidfilter.composemediaplayer.audio.AudioPlayer
-import io.github.kdroidfilter.composemediaplayer.audio.AudioPlayerState
-import io.github.kdroidfilter.composemediaplayer.audio.ErrorListener
-import io.github.kdroidfilter.composemediaplayer.audio.rememberAudioPlayerLiveState
+import dev.nucleusframework.mediaplayer.audio.AudioPlayer
+import dev.nucleusframework.mediaplayer.audio.AudioPlayerState
+import dev.nucleusframework.mediaplayer.audio.rememberAudioPlayerLiveState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -52,19 +51,9 @@ fun AudioBubblePlayer(
     }
 
     DisposableEffect(player) {
-        player.setOnErrorListener(
-            object : ErrorListener {
-                override fun onError(message: String?) {
-                    errorSignal.update { it + 1 }
-                }
-            },
-        )
+        player.setOnErrorListener { errorSignal.update { it + 1 } }
         onDispose {
-            player.setOnErrorListener(
-                object : ErrorListener {
-                    override fun onError(message: String?) = Unit
-                },
-            )
+            player.setOnErrorListener(null)
             if (ChatAudioCoordinator.activePlayer === player) ChatAudioCoordinator.activePlayer = null
         }
     }
@@ -84,7 +73,6 @@ fun AudioBubblePlayer(
         val refreshed = media.refresh()
         source = refreshed
         if (refreshed != null && ChatAudioCoordinator.activePlayer === player) {
-            player.release()
             val beforeStart = errorSignal.value
             player.play(refreshed.url)
             resumePosition = load.position
@@ -109,7 +97,7 @@ fun AudioBubblePlayer(
                 failedCommand = load
             }
         } else if (refreshed == null) {
-            player.release()
+            player.stop()
             failedCommand = load
         }
         command = null

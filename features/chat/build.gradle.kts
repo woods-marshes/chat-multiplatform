@@ -25,8 +25,8 @@ kotlin {
             implementation(libs.filekit.core)
             implementation(libs.filekit.dialogs)
             implementation(libs.filekit.dialogs.compose)
-            implementation(libs.composemediaplayer)
-            implementation(libs.composemediaplayer.audio)
+            implementation(libs.nucleus.media.player)
+            implementation(libs.nucleus.audio.player)
             implementation(libs.zoomimage.coil3)
             implementation(libs.androidx.paging.common)
             implementation(libs.androidx.paging.compose)
@@ -34,6 +34,9 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
+        }
+        jvmMain.dependencies {
+            implementation(libs.nucleus.application)
         }
         jvmTest.dependencies {
             implementation(libs.mockk)
