@@ -3,7 +3,6 @@ package com.github.woodsmarshes.chat.core.database.di
 import com.github.woodsmarshes.chat.core.common.di.DesktopContext
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
-import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
@@ -25,8 +24,8 @@ class DatabaseHolderServerKeyTest {
             val keyB = "s0000bbb2"
             val files =
                 listOf(
-                    Path.of("chat_${keyA}_$userId.db"),
-                    Path.of("chat_${keyB}_$userId.db"),
+                    jvmDatabaseFile("chat_${keyA}_$userId.db").toPath(),
+                    jvmDatabaseFile("chat_${keyB}_$userId.db").toPath(),
                 )
             val holder = DatabaseHolder(DesktopContext())
             try {

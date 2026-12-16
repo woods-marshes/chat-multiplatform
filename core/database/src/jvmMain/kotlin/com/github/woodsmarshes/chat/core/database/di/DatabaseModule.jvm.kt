@@ -5,6 +5,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.github.woodsmarshes.chat.core.common.di.PlatformContext
+import java.io.File
 import java.util.Properties
 
 actual suspend fun provideDbDriver(
@@ -12,7 +13,7 @@ actual suspend fun provideDbDriver(
     context: PlatformContext,
     dbName: String,
 ): SqlDriver {
-    val databaseUrl = "jdbc:sqlite:$dbName"
+    val databaseUrl = "jdbc:sqlite:${jvmDatabaseFile(dbName).absolutePath}"
     val driver =
         JdbcSqliteDriver(
             url = databaseUrl,
@@ -23,6 +24,13 @@ actual suspend fun provideDbDriver(
         )
 
     return initializeDatabaseDriver(driver, schema)
+}
+
+/** Packaged apps may start in a read-only install directory, so keep the cache under user data. */
+internal fun jvmDatabaseFile(dbName: String): File {
+    val dataDir = File(System.getProperty("user.home"), ".chat-multiplatform")
+    check(dataDir.exists() || dataDir.mkdirs()) { "Cannot create app data directory: ${dataDir.absolutePath}" }
+    return File(dataDir, dbName)
 }
 
 /** Failed initialization never leaks a driver or rewrites a newer schema version. */
