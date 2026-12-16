@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import com.github.woodsmarshes.chat.core.common.webview.DESKTOP_WEBVIEW_INIT_SCRIPT
 import com.github.woodsmarshes.chat.core.common.webview.DesktopWebViewResources
 import com.github.woodsmarshes.chat.core.common.webview.prepareDesktopWebViewResources
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
@@ -118,6 +119,8 @@ actual fun TiptapEditorWebView(
         val sessionId = remember { UUID.randomUUID().toString() }
         val state = rememberWebViewState(url = preparedResources.shellUrl)
         state.webSettings.desktopWebSettings.dataDirectory = preparedResources.dataDirectory
+        state.webSettings.desktopWebSettings.initScript = DESKTOP_WEBVIEW_INIT_SCRIPT
+        state.webSettings.backgroundColor = MaterialTheme.colorScheme.surface
         val navigator = rememberWebViewNavigator()
         val jsBridge = rememberWebViewJsBridge(navigator)
 

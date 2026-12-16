@@ -49,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -297,11 +298,19 @@ internal fun NativeArticleDiscussion(
         forward = false
     }
     val body: @Composable () -> Unit = {
+        val fillsWindow = LocalArticlePanelFillsWindow.current
         Column(
             Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(if (narrow) .82f else .86f)
-                .imePadding()
+                .fillMaxHeight(
+                    if (fillsWindow) {
+                        1f
+                    } else if (narrow) {
+                        .82f
+                    } else {
+                        .86f
+                    },
+                ).imePadding()
                 .padding(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -484,7 +493,15 @@ internal fun NativeArticleDiscussion(
         AppModalBottomSheet(show = open, onDismissRequest = dismiss) { body() }
     } else if (open) {
         ArticlePanelDialog(onDismissRequest = dismiss) {
-            Surface(modifier = Modifier.widthIn(max = 1060.dp).fillMaxWidth(.9f), shape = RoundedCornerShape(18.dp)) { body() }
+            Surface(
+                modifier =
+                    if (LocalArticlePanelFillsWindow.current) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier.widthIn(max = 1060.dp).fillMaxWidth(.9f)
+                    },
+                shape = RoundedCornerShape(18.dp),
+            ) { body() }
         }
     }
 }
@@ -498,6 +515,12 @@ internal expect fun ArticlePanelDialog(
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 )
+
+/**
+ * The desktop dialog sized itself to the card and lets the card fill it,
+ * avoiding a separate window backdrop around the panel.
+ */
+internal val LocalArticlePanelFillsWindow = staticCompositionLocalOf { false }
 
 @Composable
 private fun ReaderAction(

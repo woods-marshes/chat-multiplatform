@@ -2,12 +2,16 @@ package com.github.woodsmarshes.chat.feature.article.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberDialogState
 import dev.nucleusframework.application.DecoratedDialog
@@ -27,7 +31,10 @@ internal actual fun ArticlePanelDialog(
     val container = LocalWindowInfo.current.containerSize
     val size =
         with(density) {
-            DpSize(container.width.toDp() * 0.92f, container.height.toDp() * 0.92f)
+            DpSize(
+                width = (container.width.toDp() * 0.92f * 0.9f).coerceAtMost(1060.dp),
+                height = container.height.toDp() * 0.92f * 0.86f,
+            )
         }
     DecoratedDialog(
         onCloseRequest = onDismissRequest,
@@ -36,8 +43,12 @@ internal actual fun ArticlePanelDialog(
         title = "",
         resizable = false,
     ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            content()
+        CompositionLocalProvider(LocalArticlePanelFillsWindow provides true) {
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    content()
+                }
+            }
         }
     }
 }

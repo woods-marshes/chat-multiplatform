@@ -5,6 +5,8 @@ ktor:
     deployment:
         port: 9051
     development: ${KTOR_DEVELOPMENT:true}
+http:
+    behindProxy: ${HTTP_BEHIND_PROXY:false}
 database:
     type: ${DATABASE_TYPE:h2} # "h2" for in-memory or "postgres" for PostgreSQL
 postgres:

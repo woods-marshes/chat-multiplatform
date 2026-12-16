@@ -19,6 +19,7 @@
     display: flex;
     align-items: center;
     gap: 0.125rem;
+    flex: 0 0 auto;
 
     &:empty {
       display: none;
@@ -40,16 +41,22 @@
     border-bottom: 1px solid var(--tt-toolbar-border-color);
     padding: 0 0.5rem;
     overflow-x: auto;
+    flex-wrap: wrap;
     overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
+    scrollbar-width: thin;
+    -ms-overflow-style: auto;
 
     &::-webkit-scrollbar {
-      display: none;
+      height: 6px;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background-color: var(--tt-scrollbar-color);
+      border-radius: 999px;
     }
 /*
-    @media (max-width: 480px) {
+    @media (max-width: 480px) and (pointer: coarse) {
       position: absolute;
       top: auto;
       height: calc(var(--tt-toolbar-height) + var(--tt-safe-area-bottom));
@@ -65,7 +72,7 @@
     }
 */
 /* 🟢 移动端工具栏体验修正 */
-    @media (max-width: 480px) {
+    @media (max-width: 480px) and (pointer: coarse) {
       position: sticky !important; /* 修正为 sticky 吸顶，避免 iOS 键盘顶起导致错位 */
       top: 0 !important;
       bottom: auto !important;

@@ -180,6 +180,47 @@ class AuthFlowDatabaseTest {
         }
 
     @Test
+    fun webLoginFromSameBrowserReplacesPreviousSession() =
+        runBlocking {
+            val device = DeviceInfo("Web", "Mozilla/5.0 Chrome/150", "203.0.113.10")
+            val register =
+                service
+                    .register(RegisterRequest("web-user", "web-user@test.local", "longenough1"), device)
+                    .get()!!
+            val firstRefresh = assertNotNull(register.refreshToken)
+            val secondRefresh =
+                assertNotNull(
+                    service.login(LoginRequest("web-user@test.local", "longenough1"), device).get()!!.refreshToken,
+                )
+
+            assertNull(authSessionRepository.findActiveSession(sha256(firstRefresh)))
+            assertNotNull(authSessionRepository.findActiveSession(sha256(secondRefresh)))
+
+            // The same browser on another network still replaces its previous
+            // session: the IP is display metadata, not the device identity.
+            val otherNetwork = device.copy(ipAddress = "198.51.100.20")
+            val thirdRefresh =
+                assertNotNull(
+                    service.login(LoginRequest("web-user@test.local", "longenough1"), otherNetwork).get()!!.refreshToken,
+                )
+            assertNull(authSessionRepository.findActiveSession(sha256(secondRefresh)))
+            assertNotNull(authSessionRepository.findActiveSession(sha256(thirdRefresh)))
+
+            // Another browser is another device and stays alongside the first.
+            val otherBrowser = device.copy(userAgent = "Mozilla/5.0 Firefox/149")
+            val fourthRefresh =
+                assertNotNull(
+                    service.login(LoginRequest("web-user@test.local", "longenough1"), otherBrowser).get()!!.refreshToken,
+                )
+            assertNotNull(authSessionRepository.findActiveSession(sha256(thirdRefresh)))
+            assertNotNull(authSessionRepository.findActiveSession(sha256(fourthRefresh)))
+            assertEquals(
+                2,
+                authSessionRepository.listByUser(register.user.id).count { it.revokedAt == null },
+            )
+        }
+
+    @Test
     fun liveSessionsAreNotSweptByTheCleanup(): Unit =
         runBlocking {
             val register = register("dave")

@@ -390,6 +390,7 @@
     <string name="device_sessions_description">查看仍在登录的设备。退出其他设备不会影响当前设备。</string>
     <string name="device_sessions_unknown">未命名设备</string>
     <string name="device_sessions_current">当前设备</string>
+    <string name="device_sessions_ip">IP：%1$s</string>
     <string name="device_sessions_last_active">最近活动：%1$s</string>
     <string name="device_sessions_signed_in">登录时间：%1$s</string>
     <string name="device_sessions_revoke">退出此设备</string>

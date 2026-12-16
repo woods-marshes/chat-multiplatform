@@ -1,13 +1,26 @@
 package com.github.woodsmarshes.chat.feature.settings.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,14 +28,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthSessionInfo
 import com.github.woodsmarshes.chat.core.ui.components.AppAlertDialog
-import com.github.woodsmarshes.chat.core.ui.components.AppHorizontalDivider
 import com.github.woodsmarshes.chat.core.ui.components.AppProgressIndicator
+import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
 import com.github.woodsmarshes.chat.core.ui.components.ButtonStyle
 import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
+import com.github.woodsmarshes.chat.core.ui.components.ChatAppCard
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.utils.formatMessageTime
 import org.koin.compose.viewmodel.koinViewModel
@@ -49,68 +66,73 @@ internal fun DeviceSessionsContent(viewModel: DeviceSessionsViewModel = koinView
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(strings.deviceSessionsDescription)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = strings.deviceSessionsDescription,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
                 if (state.busy) AppProgressIndicator()
                 when (state.error) {
-                    DeviceSessionsError.LOAD -> Text(strings.deviceSessionsLoadFailed)
-                    DeviceSessionsError.REVOKE -> Text(strings.deviceSessionsRevokeFailed)
-                    null -> if (sessions != null && devices.isEmpty()) Text(strings.deviceSessionsEmpty)
+                    DeviceSessionsError.LOAD -> {
+                        Text(
+                            text = strings.deviceSessionsLoadFailed,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.error,
+                        )
+                    }
+
+                    DeviceSessionsError.REVOKE -> {
+                        Text(
+                            text = strings.deviceSessionsRevokeFailed,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.error,
+                        )
+                    }
+
+                    null -> {
+                        if (sessions != null && devices.isEmpty()) {
+                            Text(
+                                text = strings.deviceSessionsEmpty,
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
                 }
                 if (generation != null && !state.busy) {
-                    ChatAppButton(
-                        onClick = viewModel::refresh,
-                        label = if (state.error == null) strings.deviceSessionsRefresh else strings.retry,
-                        style = ButtonStyle.TEXT,
-                    )
-                }
-                if (currentId != null && devices.any { !it.isCurrent && it.id != currentId }) {
-                    ChatAppButton(
-                        onClick = { pendingAction = DeviceRevocation.Others },
-                        label = strings.deviceSessionsRevokeOthers,
-                        enabled = canManage,
-                        style = ButtonStyle.SECONDARY,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ChatAppButton(
+                            onClick = viewModel::refresh,
+                            label = if (state.error == null) strings.deviceSessionsRefresh else strings.retry,
+                            style = ButtonStyle.TEXT,
+                            size = ButtonSize.SM,
+                        )
+                        if (currentId != null && devices.any { !it.isCurrent && it.id != currentId }) {
+                            ChatAppButton(
+                                onClick = { pendingAction = DeviceRevocation.Others },
+                                label = strings.deviceSessionsRevokeOthers,
+                                enabled = canManage,
+                                style = ButtonStyle.SECONDARY,
+                                size = ButtonSize.SM,
+                            )
+                        }
+                    }
                 }
             }
         }
         items(devices, key = { it.id.toString() }) { device ->
             val current = device.isCurrent || device.id == currentId
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AppHorizontalDivider()
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val name =
-                            device.deviceName?.takeIf(String::isNotBlank)
-                                ?: device.ipAddress?.takeIf(String::isNotBlank)
-                                ?: strings.deviceSessionsUnknown
-                        Text(name, maxLines = 2)
-                        if (current) Text(strings.deviceSessionsCurrent, color = MiuixTheme.colorScheme.primary)
-                        val time = formatMessageTime(device.lastUsedAt ?: device.createdAt, strings)
-                        Text(
-                            if (device.lastUsedAt !=
-                                null
-                            ) {
-                                strings.deviceSessionsLastActive(time)
-                            } else {
-                                strings.deviceSessionsSignedIn(time)
-                            },
-                        )
-                    }
-                    if (!current && currentId != null) {
-                        ChatAppButton(
-                            onClick = { pendingAction = DeviceRevocation.One(device.id) },
-                            label = strings.deviceSessionsRevoke,
-                            style = ButtonStyle.TEXT,
-                            enabled = canManage,
-                        )
-                    }
-                }
-            }
+            DeviceSessionCard(
+                device = device,
+                current = current,
+                canManage = canManage,
+                strings = strings,
+                onRevoke = { pendingAction = DeviceRevocation.One(device.id) },
+            )
         }
     }
     AppAlertDialog(
@@ -127,4 +149,119 @@ internal fun DeviceSessionsContent(viewModel: DeviceSessionsViewModel = koinView
         dismissLabel = strings.cancel,
         onDismiss = { pendingAction = null },
     )
+}
+
+@Composable
+private fun DeviceSessionCard(
+    device: AuthSessionInfo,
+    current: Boolean,
+    canManage: Boolean,
+    strings: com.github.woodsmarshes.chat.lyricist.Strings,
+    onRevoke: () -> Unit,
+) {
+    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val primary = MiuixTheme.colorScheme.primary
+    val name =
+        device.deviceName?.takeIf(String::isNotBlank)
+            ?: strings.deviceSessionsUnknown
+    val time = formatMessageTime(device.lastUsedAt ?: device.createdAt, strings)
+
+    ChatAppCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                modifier = Modifier.size(40.dp),
+                shape = CircleShape,
+                color = primary.copy(alpha = 0.12f),
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = sessionDeviceIcon(device),
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = name,
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (current) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = primary.copy(alpha = 0.12f),
+                        ) {
+                            Text(
+                                text = strings.deviceSessionsCurrent,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = primary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+                device.ipAddress?.takeIf(String::isNotBlank)?.let { ip ->
+                    Text(
+                        text = strings.deviceSessionsIp(ip),
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = muted,
+                    )
+                }
+                Text(
+                    text =
+                        if (device.lastUsedAt != null) {
+                            strings.deviceSessionsLastActive(time)
+                        } else {
+                            strings.deviceSessionsSignedIn(time)
+                        },
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = muted,
+                )
+            }
+            if (!current && canManage) {
+                ChatAppButton(
+                    onClick = onRevoke,
+                    label = strings.deviceSessionsRevoke,
+                    style = ButtonStyle.TEXT,
+                    size = ButtonSize.SM,
+                )
+            }
+        }
+    }
+}
+
+private fun sessionDeviceIcon(device: AuthSessionInfo): ImageVector {
+    val name = device.deviceName.orEmpty().lowercase()
+    val agent = device.userAgent.orEmpty().lowercase()
+    return when {
+        name.startsWith("desktop") || agent.contains("windows") || agent.contains("macintosh") || agent.contains("linux") -> {
+            Icons.Outlined.Computer
+        }
+
+        name == "web" || agent.contains("mozilla") || agent.contains("chrome") || agent.contains("safari") || agent.contains("firefox") -> {
+            Icons.Outlined.Language
+        }
+
+        name.contains("android") || agent.contains("android") -> {
+            Icons.Outlined.Smartphone
+        }
+
+        else -> {
+            Icons.Outlined.Devices
+        }
+    }
 }

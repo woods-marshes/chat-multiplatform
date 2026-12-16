@@ -32,6 +32,7 @@ services:
         condition: service_healthy
     environment:
       - KTOR_DEVELOPMENT=false
+      - HTTP_BEHIND_PROXY=${HTTP_BEHIND_PROXY:-false}
       - DATABASE_TYPE=postgres
       - POSTGRES_URL=jdbc:postgresql://db:5432/chat_db
       - POSTGRES_USERNAME=postgres

@@ -108,6 +108,23 @@ class AuthSessionSourceImpl : AuthSessionRepository {
         ipAddress: String?,
     ): Uuid? =
         dbQuery {
+            // A web browser is one logical device for this list: signing in
+            // again from the same browser replaces its previous live session
+            // instead of leaving a trail of rows. Desktop and mobile devices are
+            // left alone because their user agents are shared across machines.
+            val agent = userAgent
+            if (deviceName == "Web" && !agent.isNullOrBlank()) {
+                val now = Clock.System.now()
+                AuthSessions.update({
+                    (AuthSessions.userId eq userId) and
+                        (AuthSessions.deviceName eq "Web") and
+                        (AuthSessions.userAgent eq agent) and
+                        AuthSessions.revokedAt.isNull() and
+                        (AuthSessions.expiresAt greater now)
+                }) {
+                    it[AuthSessions.revokedAt] = now
+                }
+            }
             val sessionId = Uuid.random()
             val inserted =
                 AuthSessions

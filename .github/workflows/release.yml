@@ -20,6 +20,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The About build number is the git commit count; shallow clones report 1.
+          fetch-depth: 0
 
       - name: Verify tag matches appVersion
         run: |
@@ -50,6 +53,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The About build number is the git commit count; shallow clones report 1.
+          fetch-depth: 0
 
       - uses: actions/setup-java@v6
         with:
@@ -100,6 +106,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The About build number is the git commit count; shallow clones report 1.
+          fetch-depth: 0
 
       - uses: actions/setup-java@v6
         with:
@@ -142,6 +151,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The About build number is the git commit count; shallow clones report 1.
+          fetch-depth: 0
 
       # JDK 25 jpackage rejects 0.x app versions on macOS (JDK-8380634); JDK 27 contains the fix.
       - uses: actions/setup-java@v6
@@ -179,6 +191,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The About build number is the git commit count; shallow clones report 1.
+          fetch-depth: 0
 
       - uses: actions/setup-java@v6
         with:
@@ -219,6 +234,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The About build number is the git commit count; shallow clones report 1.
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v8
         with:

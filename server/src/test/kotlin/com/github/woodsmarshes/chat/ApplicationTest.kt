@@ -1,15 +1,18 @@
 package com.github.woodsmarshes.chat
 
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthResponse
+import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthSessionListResponse
 import com.github.woodsmarshes.chat.core.contract.dto.auth.RegisterRequest
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
@@ -90,6 +93,38 @@ class ApplicationTest {
             client.get("/v1/users/me/conversations") { bearerAuth(token) }.apply {
                 assertEquals(HttpStatusCode.OK, status)
             }
+        }
+
+    @Test
+    fun forwardedClientAddressBecomesTheRecordedSessionIp() =
+        testApplication {
+            environment {
+                config = ApplicationConfig("application-test.conf")
+            }
+
+            val client =
+                createClient {
+                    install(ContentNegotiation) { json(ProjectJson) }
+                }
+
+            val suffix = Uuid.random().toString().take(8)
+            val registered =
+                client.post("/v1/auth/register") {
+                    header(HttpHeaders.XForwardedFor, "203.0.113.7")
+                    contentType(ContentType.Application.Json)
+                    setBody(RegisterRequest("proxy-$suffix", "proxy-$suffix@test.local", "password-123"))
+                }
+            assertEquals(HttpStatusCode.OK, registered.status)
+            val token = registered.body<AuthResponse>().accessToken
+
+            client
+                .get("/v1/users/me/sessions") {
+                    bearerAuth(token)
+                    header(HttpHeaders.XForwardedFor, "203.0.113.7")
+                }.apply {
+                    assertEquals(HttpStatusCode.OK, status)
+                    assertEquals("203.0.113.7", body<AuthSessionListResponse>().items.single().ipAddress)
+                }
         }
 
     /**

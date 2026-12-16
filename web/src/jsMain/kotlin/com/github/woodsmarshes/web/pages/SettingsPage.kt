@@ -143,6 +143,7 @@ private val DeviceSessions =
                                 ?: "未命名设备"
                         strong { +name }
                         if (current) p { +"当前设备" }
+                        device.ipAddress?.takeIf(String::isNotBlank)?.let { ip -> p { +"IP：$ip" } }
                         val time = Date((device.lastUsedAt ?: device.createdAt).toEpochMilliseconds().toDouble()).toLocaleString()
                         p { +(if (device.lastUsedAt != null) "最近活动：$time" else "登录时间：$time") }
                         if (!current && currentId != null) {

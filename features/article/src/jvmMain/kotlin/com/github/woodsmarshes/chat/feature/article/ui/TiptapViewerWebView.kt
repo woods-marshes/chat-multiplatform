@@ -21,6 +21,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import com.github.woodsmarshes.chat.core.common.webview.DESKTOP_WEBVIEW_INIT_SCRIPT
 import com.github.woodsmarshes.chat.core.common.webview.DesktopWebViewResources
 import com.github.woodsmarshes.chat.core.common.webview.prepareDesktopWebViewResources
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
@@ -125,6 +126,8 @@ private fun TiptapViewerWebViewContent(
     val sessionId = remember { UUID.randomUUID().toString() }
     val state = rememberWebViewState(url = resources.shellUrl)
     state.webSettings.desktopWebSettings.dataDirectory = resources.dataDirectory
+    state.webSettings.desktopWebSettings.initScript = DESKTOP_WEBVIEW_INIT_SCRIPT
+    state.webSettings.backgroundColor = MaterialTheme.colorScheme.surface
     val navigator = rememberWebViewNavigator()
     val jsBridge = rememberWebViewJsBridge(navigator)
 

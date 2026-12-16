@@ -13,6 +13,26 @@ data class DesktopWebViewResources(
     val dataDirectory: String,
 )
 
+/**
+ * Prevents Chromium's built-in page reload shortcuts and context menu from
+ * replacing the host-driven article UI with a blank reloaded shell.
+ */
+val DESKTOP_WEBVIEW_INIT_SCRIPT =
+    """
+    (function () {
+      window.addEventListener('contextmenu', function (event) {
+        event.preventDefault();
+      }, true);
+      window.addEventListener('keydown', function (event) {
+        var key = event.key || '';
+        if (key === 'F5' || ((event.ctrlKey || event.metaKey) && (key === 'r' || key === 'R'))) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }, true);
+    })();
+    """.trimIndent()
+
 /** Prepares immutable shell resources off the UI thread without storing article data. */
 suspend fun prepareDesktopWebViewResources(
     shellName: String,
