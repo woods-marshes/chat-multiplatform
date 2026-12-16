@@ -13,6 +13,7 @@ import web.cssom.ClassName
 val Layout =
     FC<PropsWithChildren> { props ->
         val path = Router.currentPath()
+        val isEditorRoute = Router.isArticleEditorPath(path)
         val isHome = path == "/" || path.isEmpty()
         val isAdmin = path.startsWith("/admin")
         // The nav title is a link home, so it names the area rather than the page:
@@ -60,7 +61,7 @@ val Layout =
             }
         }
         main {
-            className = ClassName("app-main")
+            className = ClassName(if (isEditorRoute) "app-main editor-route" else "app-main")
             +props.children
         }
     }

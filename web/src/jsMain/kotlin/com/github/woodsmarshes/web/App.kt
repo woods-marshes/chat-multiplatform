@@ -60,9 +60,7 @@ val App =
                 routePath == "/admin/logs" -> AdminLogsRoute
                 routePath == "/admin/audit-logs" -> AdminAuditLogsRoute
                 routePath == "/my/articles" -> MyArticlesPage
-                routePath == "/articles/new" || routePath.startsWith("/articles/review/") -> ArticleEditorPage
-                routePath.startsWith("/articles/proposal/") -> ArticleEditorPage
-                routePath.startsWith("/articles/") && routePath.endsWith("/edit") -> ArticleEditorPage
+                Router.isArticleEditorPath(routePath) -> ArticleEditorPage
                 routePath.startsWith("/articles/") -> ArticleViewPage
                 else -> HomePage
             }

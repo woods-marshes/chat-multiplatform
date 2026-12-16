@@ -125,6 +125,7 @@ body {
 
 .app-main {
     max-width: var(--max-width);
+    width: 100%;
     margin: 0 auto;
     padding: 32px 24px;
     transition: max-width 0.2s ease-in-out;
@@ -132,32 +133,41 @@ body {
 
 /* 当页面中出现编辑器时，主容器自动拓宽至 1100px；并用纵向 flex 撑满视口，
    使空文档/短文档时底部操作栏也能贴在视口底部。 */
-body:has(.editor-page) #root {
+body:has(.editor-route),
+body:has(.editor-route) #root {
+    height: auto;
+    min-height: 100vh;
+}
+
+body:has(.editor-route) #root {
     display: flex;
     flex-direction: column;
 }
 
-body:has(.editor-page) .app-main {
+body:has(.editor-route) .app-main,
+.app-main.editor-route {
     max-width: 1100px;
     min-height: calc(100vh - 56px);
     display: flex;
     flex-direction: column;
+    min-width: 0;
     padding-bottom: 0;
+    transition: none;
 }
 
 /* 统一对齐：非编辑器页保持 900px，但 nav 始终用 1100px 避免左右跳动 */
-body:not(:has(.editor-page)) .app-nav-container {
+body:not(:has(.editor-route)) .app-nav-container {
     max-width: var(--max-width);
 }
 
 /* 编辑器页：滚动时只保留工具栏。
    - nav 取消 sticky，随页面滚走（避免顶部两栏重叠不美观）。
    - 工具栏上移到 top:0，直接贴视口顶部。 */
-body:has(.editor-page) .app-nav {
+body:has(.editor-route) .app-nav {
     position: static;
 }
 
-body:has(.editor-page) .tiptap-sticky-toolbar {
+body:has(.editor-route) .tiptap-sticky-toolbar {
     top: 0;
 }
 
@@ -286,7 +296,7 @@ body:has(.editor-page) .tiptap-sticky-toolbar {
 .editor-page {
     display: flex;
     flex-direction: column;
-    flex: 1;
+    flex: 1 0 auto;
     min-height: calc(100vh - 56px);
 }
 
@@ -1020,7 +1030,8 @@ body:has(.layout-with-sidebar) .app-main {
 /* === 移动端编辑器外壳与操作按钮优化 === */
 @media (max-width: 768px) {
     /* 🟢 防止编辑页面在手机上被强行 Flex 撑死，允许页面长内容平滑滚动 */
-    body:has(.editor-page) .app-main {
+    body:has(.editor-route) .app-main,
+    .app-main.editor-route {
         min-height: auto;
         display: block;
         padding: 0 16px; /* 侧边内边距微调 */
@@ -1167,8 +1178,7 @@ html:has(.app-nav), html:has(.app-nav) body, html:has(.app-nav) #root { backgrou
 }
 
 /* Keep the Tiptap toolbar scrolling inside its strip instead of widening the editor page. */
-body:has(.editor-page) #root,
-body:has(.editor-page) .app-main,
+body:has(.editor-route) #root,
 .editor-page,
 .simple-editor-wrapper,
 .tiptap-toolbar {

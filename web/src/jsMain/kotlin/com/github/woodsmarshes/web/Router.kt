@@ -34,4 +34,13 @@ object Router {
             "/"
         }
     }
+
+    /** Editor routes share a wider, flex-based shell before the editor finishes mounting. */
+    fun isArticleEditorPath(path: String): Boolean {
+        val cleanPath = path.substringBefore('?').ifEmpty { "/" }
+        return cleanPath == "/articles/new" ||
+            cleanPath.startsWith("/articles/review/") ||
+            cleanPath.startsWith("/articles/proposal/") ||
+            (cleanPath.startsWith("/articles/") && cleanPath.endsWith("/edit"))
+    }
 }
