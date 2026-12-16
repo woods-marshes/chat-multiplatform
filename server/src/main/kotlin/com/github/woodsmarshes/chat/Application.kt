@@ -11,6 +11,7 @@ import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
 import io.ktor.server.plugins.cors.routing.CORS
 import org.koin.ktor.ext.getKoin
+import java.net.URI
 import java.net.http.HttpClient
 import java.time.Duration
 
@@ -22,16 +23,23 @@ fun Application.module() {
     val oidcConfig = loadOidcProviders(environment.config)
     configureFrameworks()
     configureSerialization()
+    val isDev = environment.config.propertyOrNull("ktor.development")?.getString() == "true"
+    val allowedPublicOrigin =
+        if (isDev) {
+            null
+        } else {
+            environment.config
+                .propertyOrNull("article.publicOrigin")
+                ?.getString()
+                ?.let(::publicOriginHost)
+        }
     install(CORS) {
-        val isDev =
-            this@module
-                .environment.config
-                .propertyOrNull("ktor.development")
-                ?.getString() == "true"
         if (isDev) {
             anyHost()
         } else {
             allowHost("localhost")
+            // The SPA shares this origin, but browsers still send Origin on same-origin non-GET requests.
+            allowedPublicOrigin?.let { (host, scheme) -> allowHost(host, schemes = listOf(scheme)) }
         }
         allowHeader(HttpHeaders.ContentType)
         allowHeader(HttpHeaders.Authorization)
@@ -65,4 +73,13 @@ fun Application.module() {
         }
     if (oidc != null) monitor.subscribe(ApplicationStopped) { oidc.close() }
     configureRouting(oidc)
+}
+
+internal fun publicOriginHost(raw: String): Pair<String, String>? {
+    val origin = runCatching { URI(raw.trim()) }.getOrNull() ?: return null
+    val scheme = origin.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return null
+    if (origin.host.isNullOrBlank() || origin.userInfo != null) return null
+    if (origin.path.orEmpty() !in setOf("", "/") || origin.query != null || origin.fragment != null) return null
+    return origin.host to scheme
 }
