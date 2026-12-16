@@ -159,9 +159,11 @@ internal fun NativeArticleDiscussion(
         quote = passage
         open = true
     }
-    Column(modifier) {
+    // Overlay the bar: resizing the WebView when it appears changes the document end position
+    // and makes the reader emit alternating show/hide events at the bottom.
+    Box(modifier) {
         reader(
-            Modifier.fillMaxWidth().weight(1f).onGloballyPositioned { coords ->
+            Modifier.fillMaxSize().onGloballyPositioned { coords ->
                 size = coords.size
                 val point = coords.positionInWindow()
                 origin = IntOffset(point.x.toInt(), point.y.toInt())
@@ -199,6 +201,12 @@ internal fun NativeArticleDiscussion(
                 }
             }
         }
+        if (!open && failed) {
+            TextButton(
+                onClick = { run("refresh") },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (visible) 72.dp else 0.dp),
+            ) { Text(strings.readerFailed) }
+        }
         tool?.takeIf { !open }?.let { pick ->
             PassageTools(pick, size, origin, view.annotations, view.canWrite, busy, onGlass, { tool = null }, {
                 scope.launch { runCatching { clipboard.setPlainText(pick.selection.quote) } }
@@ -218,54 +226,65 @@ internal fun NativeArticleDiscussion(
                 tool = null
             })
         }
-        if (!open && failed) TextButton(onClick = { run("refresh") }) { Text(strings.readerFailed) }
         if (visible) {
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                if (view.shareUrl !=
-                    null
-                ) {
-                    ReaderAction(
-                        Icons.Outlined.ThumbUp,
-                        strings.readerLike,
-                        view.likes.toString(),
-                        view.liked,
-                        !busy && view.canWrite,
+            Surface(
+                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 3.dp,
+            ) {
+                Column {
+                    HorizontalDivider()
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        send(AnnotationCommand(Uuid.random(), if (view.liked) AnnotationAction.UNLIKE else AnnotationAction.LIKE))
-                    }
-                }
-                ReaderAction(Icons.Outlined.ChatBubbleOutline, strings.readerComments, count) { show(0) }
-                if (view.shareUrl != null) {
-                    ReaderAction(
-                        Icons.Outlined.BookmarkBorder,
-                        strings.readerBookmark,
-                        view.saves.toString(),
-                        view.saved,
-                        !busy && view.canWrite,
-                    ) {
-                        send(AnnotationCommand(Uuid.random(), if (view.saved) AnnotationAction.UNSAVE else AnnotationAction.SAVE))
-                    }
-                    Box {
-                        ReaderAction(Icons.Outlined.Share, strings.readerShare, "") { shareMenu = true }
-                        DropdownMenu(shareMenu, { shareMenu = false }) {
-                            DropdownMenuItem({ Text(strings.copy) }, {
-                                shareMenu = false
-                                run("copy-link")
-                            })
-                            DropdownMenuItem({ Text(strings.readerShare) }, {
-                                shareMenu = false
-                                run("system-share")
-                            })
-                            if (view.canWrite) {
-                                DropdownMenuItem({ Text(strings.forward) }, {
-                                    shareMenu = false
-                                    run("conversations") {
-                                        forward =
-                                            true
-                                        ; open = true
+                        if (view.shareUrl !=
+                            null
+                        ) {
+                            ReaderAction(
+                                Icons.Outlined.ThumbUp,
+                                strings.readerLike,
+                                view.likes.toString(),
+                                view.liked,
+                                !busy && view.canWrite,
+                            ) {
+                                send(AnnotationCommand(Uuid.random(), if (view.liked) AnnotationAction.UNLIKE else AnnotationAction.LIKE))
+                            }
+                        }
+                        ReaderAction(Icons.Outlined.ChatBubbleOutline, strings.readerComments, count) { show(0) }
+                        if (view.shareUrl != null) {
+                            ReaderAction(
+                                Icons.Outlined.BookmarkBorder,
+                                strings.readerBookmark,
+                                view.saves.toString(),
+                                view.saved,
+                                !busy && view.canWrite,
+                            ) {
+                                send(AnnotationCommand(Uuid.random(), if (view.saved) AnnotationAction.UNSAVE else AnnotationAction.SAVE))
+                            }
+                            Box {
+                                ReaderAction(Icons.Outlined.Share, strings.readerShare, "") { shareMenu = true }
+                                DropdownMenu(shareMenu, { shareMenu = false }) {
+                                    DropdownMenuItem({ Text(strings.copy) }, {
+                                        shareMenu = false
+                                        run("copy-link")
+                                    })
+                                    DropdownMenuItem({ Text(strings.readerShare) }, {
+                                        shareMenu = false
+                                        run("system-share")
+                                    })
+                                    if (view.canWrite) {
+                                        DropdownMenuItem({ Text(strings.forward) }, {
+                                            shareMenu = false
+                                            run("conversations") {
+                                                forward =
+                                                    true
+                                                ; open = true
+                                            }
+                                        })
                                     }
-                                })
+                                }
                             }
                         }
                     }

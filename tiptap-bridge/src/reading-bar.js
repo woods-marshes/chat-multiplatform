@@ -1,5 +1,8 @@
 export function readingBarVisible(previous, lastY, y, atEnd) {
-  return atEnd || y <= 2 || (previous !== false && y <= lastY);
+  if (atEnd || y <= 2) return true;
+  if (y < lastY - 2) return true;
+  if (y > lastY + 2) return false;
+  return previous !== false;
 }
 
 /** Report transitions only; scroll pixels never cross the native bridge. */

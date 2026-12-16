@@ -94,8 +94,17 @@ function ViewerApp() {
     };
   }, []);
 
+  const shellPadding = 'clamp(16px, 3vw, 40px)';
+  const style = {
+    padding: shellPadding,
+    maxWidth: '72rem',
+    margin: '0 auto',
+    boxSizing: 'border-box',
+  };
+  if (marks) style.paddingBottom = `calc(${shellPadding} + 72px)`;
+
   return (
-    <div className="article-view" style={{ padding: 'clamp(16px, 3vw, 40px)', maxWidth: '72rem', margin: '0 auto', boxSizing: 'border-box' }}>
+    <div className="article-view" style={style}>
       {glass && <div aria-hidden="true" className="native-passage-backdrop" style={{left:glass[0]*100+'vw',top:glass[1]*100+'vh',width:glass[2]*100+'vw',height:glass[3]*100+'vh'}} />}
       <div className="annotated-article">
         <div className="annotation-reading-column">
