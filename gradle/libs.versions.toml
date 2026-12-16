@@ -1,5 +1,5 @@
 [versions]
-appVersion = "0.4.3"
+appVersion = "0.4.5"
 agp = "9.5.0"
 android-compileSdk = "37.1"
 android-minSdk = "24"
