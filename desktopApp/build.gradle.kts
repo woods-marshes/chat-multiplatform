@@ -54,6 +54,7 @@ nucleus.application {
         appName = "Chat"
         packageName = "Chat"
         packageVersion = libs.versions.appVersion.get()
+        vendor = "woods-marshes"
         homepage = "https://github.com/woods-marshes/chat-multiplatform"
         // SQLDelight's JDBC SQLite driver needs java.sql; jlink's default desktop modules omit it.
         modules("java.sql")
@@ -64,6 +65,8 @@ nucleus.application {
         }
         windows {
             iconFile.set(project.file("icons/icon.ico"))
+            // Keep the MSI upgrade identity stable across releases.
+            upgradeUuid = "328FBDF2-F3D7-5373-8A42-39CAD5F4662A"
         }
         linux {
             iconFile.set(project.file("icons/icon.png"))
