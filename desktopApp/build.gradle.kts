@@ -55,6 +55,8 @@ nucleus.application {
         packageName = "Chat"
         packageVersion = libs.versions.appVersion.get()
         homepage = "https://github.com/woods-marshes/chat-multiplatform"
+        // SQLDelight's JDBC SQLite driver needs java.sql; jlink's default desktop modules omit it.
+        modules("java.sql")
 
         macOS {
             bundleID = "com.github.woodsmarshes.chat"
