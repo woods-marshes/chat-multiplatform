@@ -10,7 +10,7 @@
 | Kotlin | 2.5.0 |
 | Compose Multiplatform | 1.13.0 |
 | Compose Material3 | 1.13.0 |
-| Nucleus（桌面插件、运行时、原生 WebView 与媒体播放器） | 3.0.7 |
+| Nucleus（桌面插件、运行时、原生 WebView 与媒体播放器） | 3.0.8 |
 | Material3 Adaptive | 1.4.0-alpha01 |
 | Compose Material Icons | 1.7.3 |
 

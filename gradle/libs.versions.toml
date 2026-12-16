@@ -1,5 +1,5 @@
 [versions]
-appVersion = "0.4.2"
+appVersion = "0.4.3"
 agp = "9.5.0"
 android-compileSdk = "37.1"
 android-minSdk = "24"
@@ -77,7 +77,7 @@ kotlin-result = "2.3.1"
 miuix = "0.9.4"
 coil = "3.7.0"
 
-nucleus = "3.0.7"
+nucleus = "3.0.8"
 aboutLibraries = "15.3.0"
 spotless = "8.12.0"
 
