@@ -2,6 +2,9 @@ package com.github.woodsmarshes.chat.core.database.dao
 
 import androidx.paging.PagingSource
 import app.cash.sqldelight.paging3.QueryPagingSource
+import com.github.woodsmarshes.chat.core.database.dao.write.softDeleteArticleIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertArticleIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertArticlesIfChanged
 import com.github.woodsmarshes.chat.core.database.di.BoundDatabaseElement
 import com.github.woodsmarshes.chat.core.database.session.DatabaseSessionGate
 import com.github.woodsmarshes.chat.core.database.session.DirectDatabaseSessionGate
@@ -37,14 +40,11 @@ class ArticleDaoImpl(
     }
 
     override suspend fun upsert(article: Article) {
-        writeQueries().upsertArticle(article)
+        writeQueries().upsertArticleIfChanged(article)
     }
 
     override suspend fun upsertAll(articles: List<Article>) {
-        val queries = writeQueries()
-        queries.transaction {
-            articles.forEach { queries.upsertArticle(it) }
-        }
+        writeQueries().upsertArticlesIfChanged(articles)
     }
 
     override fun pagingSource(
@@ -80,9 +80,6 @@ class ArticleDaoImpl(
         id: Uuid,
         deletedAt: Instant,
     ) {
-        writeQueries().softDeleteArticle(
-            deleted_at = deletedAt,
-            id = id,
-        )
+        writeQueries().softDeleteArticleIfChanged(id, deletedAt)
     }
 }

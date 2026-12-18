@@ -6,6 +6,7 @@ import com.github.woodsmarshes.chat.core.model.MessageContent
 import com.github.woodsmarshes.chat.core.model.error.MessageError
 import com.github.woodsmarshes.chat.core.model.presentation.MessageUiModel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlin.uuid.Uuid
 
 interface MessageRepository {
@@ -51,6 +52,13 @@ interface MessageRepository {
         isGroup: Boolean,
         limit: Int = 20,
     ): Flow<PagingData<MessageUiModel>>
+
+    /**
+     * Streams the newest stored message of the conversation independent of
+     * the paged viewport window. Used by the chat screen to detect real
+     * arrivals; refreshes or history page loads must not look like arrivals.
+     */
+    fun getLatestMessageFlow(conversationId: Uuid): Flow<MessageUiModel?> = flowOf(null)
 
     suspend fun sendMessage(
         conversationId: Uuid,

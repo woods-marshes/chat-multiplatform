@@ -1,6 +1,15 @@
 package com.github.woodsmarshes.chat.core.database.dao
 
 import com.github.woodsmarshes.chat.core.common.session.SessionStoppedException
+import com.github.woodsmarshes.chat.core.database.dao.write.insertParticipantIfMissing
+import com.github.woodsmarshes.chat.core.database.dao.write.insertParticipantsIfMissing
+import com.github.woodsmarshes.chat.core.database.dao.write.removeParticipantIfExists
+import com.github.woodsmarshes.chat.core.database.dao.write.updateLastReadMessageIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.updateMuteStatusIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.updateRoleIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.updateSettingsIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertParticipantIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertParticipantsIfChanged
 import com.github.woodsmarshes.chat.core.database.di.BoundDatabaseElement
 import com.github.woodsmarshes.chat.core.database.session.DatabaseSessionGate
 import com.github.woodsmarshes.chat.core.database.session.DirectDatabaseSessionGate
@@ -51,27 +60,19 @@ class ParticipantDaoImpl(
     }
 
     override suspend fun insertParticipant(participant: ParticipantEntity) {
-        writeQueries().upsertParticipant(participant)
+        writeQueries().upsertParticipantIfChanged(participant)
     }
 
     override suspend fun insertParticipantIfAbsent(participant: ParticipantEntity) {
-        writeQueries().insertParticipantIfAbsent(participant)
+        writeQueries().insertParticipantIfMissing(participant)
     }
 
     override suspend fun insertParticipants(participants: List<ParticipantEntity>) {
-        if (participants.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            participants.forEach { q.upsertParticipant(it) }
-        }
+        writeQueries().upsertParticipantsIfChanged(participants)
     }
 
     override suspend fun insertParticipantsIfAbsent(participants: List<ParticipantEntity>) {
-        if (participants.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            participants.forEach { q.insertParticipantIfAbsent(it) }
-        }
+        writeQueries().insertParticipantsIfMissing(participants)
     }
 
     override fun getParticipantsByConversationId(conversationId: Uuid): Flow<List<ParticipantEntity>> =
@@ -125,7 +126,7 @@ class ParticipantDaoImpl(
         userId: Uuid,
         role: ConversationRole,
     ) {
-        writeQueries().updateRole(role, conversationId, userId)
+        writeQueries().updateRoleIfChanged(conversationId, userId, role)
     }
 
     override suspend fun updateLastReadMessage(
@@ -133,7 +134,7 @@ class ParticipantDaoImpl(
         userId: Uuid,
         lastMessageId: Uuid?,
     ) {
-        writeQueries().updateLastReadMessage(lastMessageId, conversationId, userId)
+        writeQueries().updateLastReadMessageIfChanged(conversationId, userId, lastMessageId)
     }
 
     override suspend fun updateMuteStatus(
@@ -141,7 +142,7 @@ class ParticipantDaoImpl(
         userId: Uuid,
         mutedUntil: Instant?,
     ) {
-        writeQueries().updateMuteStatus(mutedUntil, conversationId, userId)
+        writeQueries().updateMuteStatusIfChanged(conversationId, userId, mutedUntil)
     }
 
     override suspend fun updateSettings(
@@ -149,14 +150,14 @@ class ParticipantDaoImpl(
         userId: Uuid,
         settings: ParticipantSettings,
     ) {
-        writeQueries().updateSettings(settings, conversationId, userId)
+        writeQueries().updateSettingsIfChanged(conversationId, userId, settings)
     }
 
     override suspend fun removeParticipant(
         conversationId: Uuid,
         userId: Uuid,
     ) {
-        writeQueries().removeParticipant(conversationId, userId)
+        writeQueries().removeParticipantIfExists(conversationId, userId)
     }
 
     override suspend fun removeAllParticipantsFromConversation(conversationId: Uuid) {
@@ -177,27 +178,19 @@ private class PinnedParticipantDao(
     override fun bindToCurrentDatabase(): ParticipantDao = this
 
     override suspend fun insertParticipant(participant: ParticipantEntity) {
-        writeQueries().upsertParticipant(participant)
+        writeQueries().upsertParticipantIfChanged(participant)
     }
 
     override suspend fun insertParticipantIfAbsent(participant: ParticipantEntity) {
-        writeQueries().insertParticipantIfAbsent(participant)
+        writeQueries().insertParticipantIfMissing(participant)
     }
 
     override suspend fun insertParticipants(participants: List<ParticipantEntity>) {
-        if (participants.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            participants.forEach { q.upsertParticipant(it) }
-        }
+        writeQueries().upsertParticipantsIfChanged(participants)
     }
 
     override suspend fun insertParticipantsIfAbsent(participants: List<ParticipantEntity>) {
-        if (participants.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            participants.forEach { q.insertParticipantIfAbsent(it) }
-        }
+        writeQueries().insertParticipantsIfMissing(participants)
     }
 
     override fun getParticipantsByConversationId(conversationId: Uuid): Flow<List<ParticipantEntity>> =
@@ -251,7 +244,7 @@ private class PinnedParticipantDao(
         userId: Uuid,
         role: ConversationRole,
     ) {
-        writeQueries().updateRole(role, conversationId, userId)
+        writeQueries().updateRoleIfChanged(conversationId, userId, role)
     }
 
     override suspend fun updateLastReadMessage(
@@ -259,7 +252,7 @@ private class PinnedParticipantDao(
         userId: Uuid,
         lastMessageId: Uuid?,
     ) {
-        writeQueries().updateLastReadMessage(lastMessageId, conversationId, userId)
+        writeQueries().updateLastReadMessageIfChanged(conversationId, userId, lastMessageId)
     }
 
     override suspend fun updateMuteStatus(
@@ -267,7 +260,7 @@ private class PinnedParticipantDao(
         userId: Uuid,
         mutedUntil: Instant?,
     ) {
-        writeQueries().updateMuteStatus(mutedUntil, conversationId, userId)
+        writeQueries().updateMuteStatusIfChanged(conversationId, userId, mutedUntil)
     }
 
     override suspend fun updateSettings(
@@ -275,14 +268,14 @@ private class PinnedParticipantDao(
         userId: Uuid,
         settings: ParticipantSettings,
     ) {
-        writeQueries().updateSettings(settings, conversationId, userId)
+        writeQueries().updateSettingsIfChanged(conversationId, userId, settings)
     }
 
     override suspend fun removeParticipant(
         conversationId: Uuid,
         userId: Uuid,
     ) {
-        writeQueries().removeParticipant(conversationId, userId)
+        writeQueries().removeParticipantIfExists(conversationId, userId)
     }
 
     override suspend fun removeAllParticipantsFromConversation(conversationId: Uuid) {

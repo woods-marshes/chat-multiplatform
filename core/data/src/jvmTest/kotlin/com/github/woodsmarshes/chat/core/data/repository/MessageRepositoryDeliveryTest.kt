@@ -1422,6 +1422,32 @@ class MessageRepositoryDeliveryTest {
         }
 
     @Test
+    fun idleOutboxSweepSkipsNoOpStaleUpdate() =
+        runTest {
+            var staleProbes = 0
+            var staleUpdates = 0
+            fixture(decorate = { delegate ->
+                object : MessageDao by delegate {
+                    override suspend fun hasStaleMessages(giveUpBefore: Instant): Boolean {
+                        staleProbes++
+                        return delegate.hasStaleMessages(giveUpBefore)
+                    }
+
+                    override suspend fun failStaleMessages(giveUpBefore: Instant) {
+                        staleUpdates++
+                        delegate.failStaleMessages(giveUpBefore)
+                    }
+                }
+            }) { _, _, _, _, _ ->
+                runCurrent()
+                advanceTimeBy(15_000L)
+                runCurrent()
+                assertTrue(staleProbes >= 1)
+                assertEquals(0, staleUpdates)
+            }
+        }
+
+    @Test
     fun offlineRetryQueuesWithoutSendingAndSentRowCannotBeRetried() =
         runTest {
             fixture { repo, dao, api, _, _ ->

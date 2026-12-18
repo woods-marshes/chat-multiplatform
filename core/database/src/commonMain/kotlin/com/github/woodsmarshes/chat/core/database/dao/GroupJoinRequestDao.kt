@@ -1,6 +1,12 @@
 package com.github.woodsmarshes.chat.core.database.dao
 
 import app.cash.sqldelight.SuspendingTransactionWithoutReturn
+import com.github.woodsmarshes.chat.core.database.dao.write.deleteGroupJoinRequestsIfAny
+import com.github.woodsmarshes.chat.core.database.dao.write.seedGroupJoinRequestIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.updateGroupJoinRequestStatusIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertGroupJoinRequestIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertGroupJoinRequestsIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.withDaoTransaction
 import com.github.woodsmarshes.chat.core.database.di.BoundDatabaseElement
 import com.github.woodsmarshes.chat.core.database.session.DatabaseSessionGate
 import com.github.woodsmarshes.chat.core.database.session.DirectDatabaseSessionGate
@@ -77,26 +83,22 @@ class GroupJoinRequestDaoImpl(
     override suspend fun transaction(body: suspend SuspendingTransactionWithoutReturn.() -> Unit) {
         val targetDb = writeDatabase()
         withContext(BoundDatabaseElement(targetDb)) {
-            targetDb.groupJoinRequestsQueries.transaction(body = body)
-        }
-    }
-
-    override suspend fun upsertGroupJoinRequest(request: GroupJoinRequestEntity) {
-        writeQueries().upsertGroupJoinRequest(request)
-    }
-
-    override suspend fun upsertGroupJoinRequests(requests: List<GroupJoinRequestEntity>) {
-        if (requests.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            requests.forEach { request ->
-                q.upsertGroupJoinRequest(request)
+            withDaoTransaction {
+                targetDb.groupJoinRequestsQueries.transaction(body = body)
             }
         }
     }
 
+    override suspend fun upsertGroupJoinRequest(request: GroupJoinRequestEntity) {
+        writeQueries().upsertGroupJoinRequestIfChanged(request)
+    }
+
+    override suspend fun upsertGroupJoinRequests(requests: List<GroupJoinRequestEntity>) {
+        writeQueries().upsertGroupJoinRequestsIfChanged(requests)
+    }
+
     override suspend fun seedGroupJoinRequest(request: GroupJoinRequestEntity) {
-        writeQueries().seedGroupJoinRequest(request)
+        writeQueries().seedGroupJoinRequestIfChanged(request)
     }
 
     override suspend fun updateGroupJoinRequestStatus(
@@ -105,7 +107,7 @@ class GroupJoinRequestDaoImpl(
         handledBy: Uuid?,
         updatedAt: Instant,
     ) {
-        writeQueries().updateGroupJoinRequestStatus(status, handledBy, updatedAt, id)
+        writeQueries().updateGroupJoinRequestStatusIfChanged(id, status, handledBy, updatedAt)
     }
 
     override fun selectGroupJoinRequestsByConversation(
@@ -142,6 +144,6 @@ class GroupJoinRequestDaoImpl(
         )
 
     override suspend fun deleteGroupJoinRequestsForConversation(conversationId: Uuid) {
-        writeQueries().deleteGroupJoinRequestsForConversation(conversationId)
+        writeQueries().deleteGroupJoinRequestsIfAny(conversationId)
     }
 }

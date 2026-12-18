@@ -66,6 +66,13 @@ ORDER BY
 getContactById:
 SELECT * FROM ContactEntity WHERE contact_id = :contactId;
 
+-- Batch raw lookup for write-side no-op checks.
+getContactsByIds:
+SELECT * FROM ContactEntity WHERE contact_id IN :contactIds;
+
+getExistingContactIds:
+SELECT contact_id FROM ContactEntity WHERE contact_id IN :contactIds;
+
 -- One-shot authoritative read used while applying a USER sync snapshot.
 selectAllContactsForSync:
 SELECT * FROM ContactEntity;

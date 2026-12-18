@@ -52,6 +52,11 @@ getUsersByIds:
 SELECT * FROM UserEntity
 WHERE id IN :ids;
 
+-- Raw row lookup for write-side no-op checks (includes soft-deleted rows).
+getUserEntityById:
+SELECT * FROM UserEntity
+WHERE id = :id;
+
 -- 更新个人基本资料
 updateProfile:
 UPDATE UserEntity

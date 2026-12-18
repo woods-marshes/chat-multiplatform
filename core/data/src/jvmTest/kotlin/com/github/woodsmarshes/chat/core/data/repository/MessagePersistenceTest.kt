@@ -160,6 +160,21 @@ class MessagePersistenceTest {
         }
 
     @Test
+    fun staleMessageProbeOnlyMatchesExpiredSendingRows() =
+        runBlocking {
+            fixture { dao, _ ->
+                val giveUpBefore = Instant.fromEpochMilliseconds(now.toEpochMilliseconds() + 1)
+                assertEquals(false, dao.hasStaleMessages(giveUpBefore))
+                dao.insertMessage(row(local, MessageStatus.SENDING))
+                dao.insertMessage(row(server, MessageStatus.SENT))
+                assertEquals(true, dao.hasStaleMessages(giveUpBefore))
+                assertEquals(false, dao.hasStaleMessages(now))
+                dao.failStaleMessages(giveUpBefore)
+                assertEquals(false, dao.hasStaleMessages(giveUpBefore))
+            }
+        }
+
+    @Test
     fun migrationPreservesMessagesAndCanReopenLegacyVersionZero() =
         runBlocking {
             val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)

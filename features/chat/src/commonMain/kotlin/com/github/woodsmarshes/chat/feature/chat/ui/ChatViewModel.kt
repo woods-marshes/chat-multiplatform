@@ -185,6 +185,10 @@ class ChatViewModel(
         }
     }
 
+    /** Newest stored message outside the paged viewport window; drives arrival detection. */
+    val latestMessage: Flow<MessageUiModel?> =
+        conversationUuid?.let { convId -> messageRepository.getLatestMessageFlow(convId) } ?: flowOf(null)
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val messages: Flow<PagingData<MessageUiModel>> =
         userRepository
@@ -225,7 +229,8 @@ class ChatViewModel(
                 .map { it.id }
                 .maxOrNull() ?: return
 
-        if (readMessageId == lastReportedReadMessageId) return
+        val lastReported = lastReportedReadMessageId
+        if (lastReported != null && readMessageId <= lastReported) return
         lastReportedReadMessageId = readMessageId
         viewModelScope.launch {
             messageRepository.markAsRead(conversationId, readMessageId)

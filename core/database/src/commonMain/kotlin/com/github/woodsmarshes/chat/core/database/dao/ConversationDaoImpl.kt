@@ -3,6 +3,13 @@ package com.github.woodsmarshes.chat.core.database.dao
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOneOrNull
+import com.github.woodsmarshes.chat.core.database.dao.write.archiveConversationIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.setUnreadCountIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.softDeleteConversationIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.updateLastMessageIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.updateMetadataIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertConversationIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertConversationsIfChanged
 import com.github.woodsmarshes.chat.core.database.di.BoundDatabaseElement
 import com.github.woodsmarshes.chat.core.database.session.DatabaseSessionGate
 import com.github.woodsmarshes.chat.core.database.session.DirectDatabaseSessionGate
@@ -37,14 +44,11 @@ class ConversationDaoImpl(
     override suspend fun findAllActiveConversations(): List<ConversationEntity> = writeQueries().getAllActiveConversations().executeAsList()
 
     override suspend fun insertConversation(conversation: ConversationEntity) {
-        writeQueries().upsertConversation(conversation)
+        writeQueries().upsertConversationIfChanged(conversation)
     }
 
     override suspend fun insertConversations(conversations: List<ConversationEntity>) {
-        if (conversations.isEmpty()) return
-        writeQueries().transaction {
-            conversations.forEach { insertConversation(it) }
-        }
+        writeQueries().upsertConversationsIfChanged(conversations)
     }
 
     override fun getAllActiveConversations(): Flow<List<ConversationEntity>> =
@@ -67,10 +71,10 @@ class ConversationDaoImpl(
         lastMessageId: Uuid?,
         updatedAt: Instant,
     ) {
-        writeQueries().updateLastMessage(
+        writeQueries().updateLastMessageIfChanged(
+            id = id,
             lastMessageId = lastMessageId,
             updatedAt = updatedAt,
-            id = id,
         )
     }
 
@@ -79,10 +83,10 @@ class ConversationDaoImpl(
         metadata: ConversationMetadata?,
         updatedAt: Instant,
     ) {
-        writeQueries().updateMetadata(
+        writeQueries().updateMetadataIfChanged(
+            id = id,
             metadata = metadata,
             updatedAt = updatedAt,
-            id = id,
         )
     }
 
@@ -90,7 +94,7 @@ class ConversationDaoImpl(
         id: Uuid,
         count: Long,
     ) {
-        writeQueries().setUnreadCount(count, id)
+        writeQueries().setUnreadCountIfChanged(id, count)
     }
 
     override suspend fun incrementUnread(id: Uuid) {
@@ -101,9 +105,9 @@ class ConversationDaoImpl(
         id: Uuid,
         deletedAt: Instant,
     ) {
-        writeQueries().softDeleteConversation(
-            deletedAt = deletedAt,
+        writeQueries().softDeleteConversationIfChanged(
             id = id,
+            deletedAt = deletedAt,
         )
     }
 
@@ -111,7 +115,7 @@ class ConversationDaoImpl(
         id: Uuid,
         timestamp: Instant,
     ) {
-        writeQueries().archiveConversation(timestamp, id)
+        writeQueries().archiveConversationIfChanged(id, timestamp)
     }
 
     override suspend fun hardDeleteConversation(id: Uuid) {

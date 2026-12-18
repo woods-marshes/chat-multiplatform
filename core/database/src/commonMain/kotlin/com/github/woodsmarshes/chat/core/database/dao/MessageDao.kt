@@ -117,6 +117,9 @@ interface MessageDao {
 
     suspend fun getRetryableMessages(retryAfter: Instant): List<MessageEntity>
 
+    /** Returns whether any outbox row is old enough for [failStaleMessages] to affect. */
+    suspend fun hasStaleMessages(giveUpBefore: Instant): Boolean
+
     suspend fun failStaleMessages(giveUpBefore: Instant)
 
     suspend fun startAttempt(

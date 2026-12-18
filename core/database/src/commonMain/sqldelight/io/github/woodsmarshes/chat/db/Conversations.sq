@@ -51,6 +51,11 @@ getConversationById:
 SELECT * FROM ConversationEntity
 WHERE id = :id;
 
+-- Batch raw lookup for write-side no-op checks.
+getConversationsByIds:
+SELECT * FROM ConversationEntity
+WHERE id IN :ids;
+
 -- 更新最后一条消息（当收到新消息时调用）
 -- 同时更新 updated_at 以便会话置顶
 updateLastMessage:

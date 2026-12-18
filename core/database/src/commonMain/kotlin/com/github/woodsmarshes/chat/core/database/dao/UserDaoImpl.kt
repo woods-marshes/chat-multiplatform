@@ -1,6 +1,8 @@
 package com.github.woodsmarshes.chat.core.database.dao
 
 import com.github.woodsmarshes.chat.core.common.session.SessionStoppedException
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertUserIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertUsersIfChanged
 import com.github.woodsmarshes.chat.core.database.di.BoundDatabaseElement
 import com.github.woodsmarshes.chat.core.database.session.DatabaseSessionGate
 import com.github.woodsmarshes.chat.core.database.session.DirectDatabaseSessionGate
@@ -59,17 +61,11 @@ class UserDaoImpl(
         )
 
     override suspend fun insertUser(user: UserEntity) {
-        writeQueries().upsertUser(user)
+        writeQueries().upsertUserIfChanged(user)
     }
 
     override suspend fun insertUsers(users: List<UserEntity>) {
-        if (users.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            users.forEach {
-                q.upsertUser(it)
-            }
-        }
+        writeQueries().upsertUsersIfChanged(users)
     }
 
     override suspend fun deleteUser(id: Uuid) {
@@ -102,17 +98,11 @@ private class PinnedUserDao(
         )
 
     override suspend fun insertUser(user: UserEntity) {
-        writeQueries().upsertUser(user)
+        writeQueries().upsertUserIfChanged(user)
     }
 
     override suspend fun insertUsers(users: List<UserEntity>) {
-        if (users.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            users.forEach {
-                q.upsertUser(it)
-            }
-        }
+        writeQueries().upsertUsersIfChanged(users)
     }
 
     override suspend fun deleteUser(id: Uuid) {

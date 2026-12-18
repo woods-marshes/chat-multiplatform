@@ -226,32 +226,46 @@ private fun ChatScreenContent(
     }
 
     // Entry restoration belongs to LazyListState; only arrivals observed while resumed may follow.
-    LaunchedEffect(lazyMessages, listState, lifecycleState) {
+    // Watch the stored newest message instead of the paged snapshot: invalidation refreshes and
+    // history page loads replace the snapshot window and must never count as unread arrivals.
+    LaunchedEffect(viewModel, listState, lifecycleState) {
         if (lifecycleState != Lifecycle.State.RESUMED) return@LaunchedEffect
-        var previousMessageId: String? = null
-        snapshotFlow {
-            lazyMessages.itemSnapshotList.items
-                .firstOrNull()
-                ?.id
-                ?.toString()
-        }.filter { it != null }
-            .distinctUntilChanged()
-            .collect { messageId ->
-                val previous = previousMessageId
-                previousMessageId = messageId
-                if (previous != null && previous != messageId) {
-                    if (shouldFollowChatArrival(
-                            firstVisibleItemIndex = listState.firstVisibleItemIndex,
-                            firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
-                        )
-                    ) {
-                        animateScrollToLatest()
-                        unreadCount.value = 0
-                    } else {
-                        unreadCount.value += 1
-                    }
-                }
+        var initialized = false
+        var previousLatest: MessageUiModel? = null
+        viewModel.latestMessage.collect { latest ->
+            if (!initialized) {
+                initialized = true
+                previousLatest = latest
+                return@collect
             }
+            val previous = previousLatest
+            previousLatest = latest
+            if (latest == null) return@collect
+            if (previous != null) {
+                if (latest.id == previous.id) return@collect
+                val movedForward =
+                    latest.createdAt > previous.createdAt ||
+                        (latest.createdAt == previous.createdAt && latest.id > previous.id)
+                if (!movedForward) return@collect
+            }
+            val isOwn =
+                viewModel.uiState.value.ownUserId
+                    ?.let { ownUserId -> latest.sender?.id == ownUserId } == true
+            val incoming =
+                !isOwn &&
+                    latest.revokedAt == null &&
+                    latest.sendStatus == MessageState.Completed
+            if (shouldFollowChatArrival(
+                    firstVisibleItemIndex = listState.firstVisibleItemIndex,
+                    firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
+                )
+            ) {
+                animateScrollToLatest()
+                unreadCount.value = 0
+            } else if (incoming) {
+                unreadCount.value += 1
+            }
+        }
     }
 
     val showScrollToBottomFab by remember {

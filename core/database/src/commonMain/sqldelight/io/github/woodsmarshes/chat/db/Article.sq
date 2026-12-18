@@ -46,6 +46,13 @@ WHERE Article.deleted_at IS NULL AND excluded.updated_at >= Article.updated_at;
 softDeleteArticle:
 UPDATE Article SET deleted_at = ? WHERE id = ?;
 
+-- Raw lookups for write-side no-op checks.
+getArticleForWrite:
+SELECT * FROM Article WHERE id = :id AND is_author_copy = :isAuthorCopy;
+
+getArticlesByIds:
+SELECT * FROM Article WHERE id IN :ids;
+
 -- Paging boundaries and rows must use the same cache view.
 articleBoundaries:
 SELECT t.id

@@ -19,7 +19,7 @@ import io.github.woodsmarshes.chat.db.MessageEntity
 import io.github.woodsmarshes.chat.db.ParticipantEntity
 import io.github.woodsmarshes.chat.db.UserEntity
 
-fun GetLatestMessage.toMessageUiModel(replyMessageUiModel: MessageUiModel) =
+fun GetLatestMessage.toMessageUiModel(replyMessageUiModel: MessageUiModel? = null) =
     MessageUiModel(
         id = this.id,
         conversationId = this.conversation_id,

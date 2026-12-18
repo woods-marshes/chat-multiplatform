@@ -1,6 +1,12 @@
 package com.github.woodsmarshes.chat.core.database.dao
 
 import app.cash.sqldelight.SuspendingTransactionWithoutReturn
+import com.github.woodsmarshes.chat.core.database.dao.write.deleteContactRequestIfExists
+import com.github.woodsmarshes.chat.core.database.dao.write.seedContactRequestIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.updateContactRequestStatusIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertContactRequestIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertContactRequestsIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.withDaoTransaction
 import com.github.woodsmarshes.chat.core.database.di.BoundDatabaseElement
 import com.github.woodsmarshes.chat.core.database.session.DatabaseSessionGate
 import com.github.woodsmarshes.chat.core.database.session.DirectDatabaseSessionGate
@@ -97,26 +103,22 @@ class ContactRequestDaoImpl(
     override suspend fun transaction(body: suspend SuspendingTransactionWithoutReturn.() -> Unit) {
         val targetDb = writeDatabase()
         withContext(BoundDatabaseElement(targetDb)) {
-            targetDb.contactRequestsQueries.transaction(body = body)
-        }
-    }
-
-    override suspend fun upsertContactRequest(request: ContactRequestEntity) {
-        writeQueries().upsertContactRequest(request)
-    }
-
-    override suspend fun upsertContactRequests(requests: List<ContactRequestEntity>) {
-        if (requests.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            requests.forEach { request ->
-                q.upsertContactRequest(request)
+            withDaoTransaction {
+                targetDb.contactRequestsQueries.transaction(body = body)
             }
         }
     }
 
+    override suspend fun upsertContactRequest(request: ContactRequestEntity) {
+        writeQueries().upsertContactRequestIfChanged(request)
+    }
+
+    override suspend fun upsertContactRequests(requests: List<ContactRequestEntity>) {
+        writeQueries().upsertContactRequestsIfChanged(requests)
+    }
+
     override suspend fun seedContactRequest(request: ContactRequestEntity) {
-        writeQueries().seedContactRequest(request)
+        writeQueries().seedContactRequestIfChanged(request)
     }
 
     override suspend fun updateContactRequestStatus(
@@ -124,7 +126,7 @@ class ContactRequestDaoImpl(
         status: RequestStatus,
         updatedAt: Instant,
     ) {
-        writeQueries().updateContactRequestStatus(status, updatedAt, id)
+        writeQueries().updateContactRequestStatusIfChanged(id, status, updatedAt)
     }
 
     override fun selectAllContactRequests(): Flow<List<ContactRequestEntity>> =
@@ -139,7 +141,7 @@ class ContactRequestDaoImpl(
         writeQueries().selectAllContactRequestsForSync().executeAsList()
 
     override suspend fun deleteContactRequest(id: Uuid) {
-        writeQueries().deleteContactRequest(id)
+        writeQueries().deleteContactRequestIfExists(id)
     }
 }
 
@@ -158,26 +160,22 @@ private class PinnedContactRequestDao(
     override suspend fun transaction(body: suspend SuspendingTransactionWithoutReturn.() -> Unit) {
         val q = writeQueries()
         withContext(BoundDatabaseElement(boundDatabase)) {
-            q.transaction(body = body)
-        }
-    }
-
-    override suspend fun upsertContactRequest(request: ContactRequestEntity) {
-        writeQueries().upsertContactRequest(request)
-    }
-
-    override suspend fun upsertContactRequests(requests: List<ContactRequestEntity>) {
-        if (requests.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            requests.forEach { request ->
-                q.upsertContactRequest(request)
+            withDaoTransaction {
+                q.transaction(body = body)
             }
         }
     }
 
+    override suspend fun upsertContactRequest(request: ContactRequestEntity) {
+        writeQueries().upsertContactRequestIfChanged(request)
+    }
+
+    override suspend fun upsertContactRequests(requests: List<ContactRequestEntity>) {
+        writeQueries().upsertContactRequestsIfChanged(requests)
+    }
+
     override suspend fun seedContactRequest(request: ContactRequestEntity) {
-        writeQueries().seedContactRequest(request)
+        writeQueries().seedContactRequestIfChanged(request)
     }
 
     override suspend fun updateContactRequestStatus(
@@ -185,7 +183,7 @@ private class PinnedContactRequestDao(
         status: RequestStatus,
         updatedAt: Instant,
     ) {
-        writeQueries().updateContactRequestStatus(status, updatedAt, id)
+        writeQueries().updateContactRequestStatusIfChanged(id, status, updatedAt)
     }
 
     override fun selectAllContactRequests(): Flow<List<ContactRequestEntity>> =
@@ -200,6 +198,6 @@ private class PinnedContactRequestDao(
         writeQueries().selectAllContactRequestsForSync().executeAsList()
 
     override suspend fun deleteContactRequest(id: Uuid) {
-        writeQueries().deleteContactRequest(id)
+        writeQueries().deleteContactRequestIfExists(id)
     }
 }

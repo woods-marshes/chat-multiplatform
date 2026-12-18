@@ -160,6 +160,28 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun olderVisibleMessagesDoNotMoveReadReceiptBackwards() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            withViewModel { vm ->
+                val newer =
+                    testMessage("older-visible-check").copy(
+                        id = Uuid.parse("00000000-0000-0000-0000-000000000102"),
+                    )
+                val older = newer.copy(id = Uuid.parse("00000000-0000-0000-0000-000000000101"))
+
+                vm.onMessagesVisible(listOf(newer))
+                vm.onMessagesVisible(listOf(older))
+                vm.onMessagesVisible(listOf(newer))
+
+                assertEquals(listOf(conversationId to newer.id), readReceipts)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun openingChatDoesNotAutomaticallyMarkLatestMessageRead() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         try {

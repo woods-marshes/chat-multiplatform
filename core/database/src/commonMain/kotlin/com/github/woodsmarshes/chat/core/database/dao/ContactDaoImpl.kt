@@ -2,6 +2,13 @@ package com.github.woodsmarshes.chat.core.database.dao
 
 import app.cash.sqldelight.SuspendingTransactionWithoutReturn
 import com.github.woodsmarshes.chat.core.common.session.SessionStoppedException
+import com.github.woodsmarshes.chat.core.database.dao.write.deleteContactIfExists
+import com.github.woodsmarshes.chat.core.database.dao.write.deleteContactsIfAny
+import com.github.woodsmarshes.chat.core.database.dao.write.updateAliasIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.updateStatusIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertContactIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertContactsIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.withDaoTransaction
 import com.github.woodsmarshes.chat.core.database.di.BoundDatabaseElement
 import com.github.woodsmarshes.chat.core.database.session.DatabaseSessionGate
 import com.github.woodsmarshes.chat.core.database.session.DirectDatabaseSessionGate
@@ -62,20 +69,18 @@ class ContactDaoImpl(
     override suspend fun transaction(body: suspend SuspendingTransactionWithoutReturn.() -> Unit) {
         val targetDb = writeDatabase()
         withContext(BoundDatabaseElement(targetDb)) {
-            targetDb.contactsQueries.transaction(body = body)
+            withDaoTransaction {
+                targetDb.contactsQueries.transaction(body = body)
+            }
         }
     }
 
     override suspend fun insertContact(contact: ContactEntity) {
-        writeQueries().upsertContact(contact)
+        writeQueries().upsertContactIfChanged(contact)
     }
 
     override suspend fun insertContacts(contacts: List<ContactEntity>) {
-        if (contacts.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            contacts.forEach { q.upsertContact(it) }
-        }
+        writeQueries().upsertContactsIfChanged(contacts)
     }
 
     override fun getAllContactsWithUserInfo(): Flow<List<GetAllContactsWithUserInfo>> =
@@ -125,7 +130,7 @@ class ContactDaoImpl(
         alias: String?,
         updatedAt: Instant,
     ) {
-        writeQueries().updateAlias(alias, updatedAt, contactId)
+        writeQueries().updateAliasIfChanged(contactId, alias, updatedAt)
     }
 
     override suspend fun updateStatus(
@@ -133,15 +138,15 @@ class ContactDaoImpl(
         status: ContactStatus,
         updatedAt: Instant,
     ) {
-        writeQueries().updateStatus(status, updatedAt, contactId)
+        writeQueries().updateStatusIfChanged(contactId, status, updatedAt)
     }
 
     override suspend fun deleteContact(contactId: Uuid) {
-        writeQueries().deleteContact(contactId)
+        writeQueries().deleteContactIfExists(contactId)
     }
 
     override suspend fun deleteContacts(contactIds: List<Uuid>) {
-        if (contactIds.isNotEmpty()) writeQueries().deleteContacts(contactIds)
+        writeQueries().deleteContactsIfAny(contactIds)
     }
 
     override fun countFriends(): Flow<Long> =
@@ -168,20 +173,18 @@ private class PinnedContactDao(
     override suspend fun transaction(body: suspend SuspendingTransactionWithoutReturn.() -> Unit) {
         val q = writeQueries()
         withContext(BoundDatabaseElement(boundDatabase)) {
-            q.transaction(body = body)
+            withDaoTransaction {
+                q.transaction(body = body)
+            }
         }
     }
 
     override suspend fun insertContact(contact: ContactEntity) {
-        writeQueries().upsertContact(contact)
+        writeQueries().upsertContactIfChanged(contact)
     }
 
     override suspend fun insertContacts(contacts: List<ContactEntity>) {
-        if (contacts.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            contacts.forEach { q.upsertContact(it) }
-        }
+        writeQueries().upsertContactsIfChanged(contacts)
     }
 
     override fun getAllContactsWithUserInfo(): Flow<List<GetAllContactsWithUserInfo>> =
@@ -231,7 +234,7 @@ private class PinnedContactDao(
         alias: String?,
         updatedAt: Instant,
     ) {
-        writeQueries().updateAlias(alias, updatedAt, contactId)
+        writeQueries().updateAliasIfChanged(contactId, alias, updatedAt)
     }
 
     override suspend fun updateStatus(
@@ -239,15 +242,15 @@ private class PinnedContactDao(
         status: ContactStatus,
         updatedAt: Instant,
     ) {
-        writeQueries().updateStatus(status, updatedAt, contactId)
+        writeQueries().updateStatusIfChanged(contactId, status, updatedAt)
     }
 
     override suspend fun deleteContact(contactId: Uuid) {
-        writeQueries().deleteContact(contactId)
+        writeQueries().deleteContactIfExists(contactId)
     }
 
     override suspend fun deleteContacts(contactIds: List<Uuid>) {
-        if (contactIds.isNotEmpty()) writeQueries().deleteContacts(contactIds)
+        writeQueries().deleteContactsIfAny(contactIds)
     }
 
     override fun countFriends(): Flow<Long> =

@@ -1,6 +1,11 @@
 package com.github.woodsmarshes.chat.core.database.dao
 
 import com.github.woodsmarshes.chat.core.common.session.SessionStoppedException
+import com.github.woodsmarshes.chat.core.database.dao.write.transferOwnershipIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.updateGroupInfoIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.updateGroupSettingsIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertGroupProfileIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertGroupProfilesIfChanged
 import com.github.woodsmarshes.chat.core.database.di.BoundDatabaseElement
 import com.github.woodsmarshes.chat.core.database.session.DatabaseSessionGate
 import com.github.woodsmarshes.chat.core.database.session.DirectDatabaseSessionGate
@@ -48,15 +53,11 @@ class GroupProfileDaoImpl(
     }
 
     override suspend fun insertGroupProfile(groupProfile: GroupProfileEntity) {
-        writeQueries().upsertGroupProfile(groupProfile)
+        writeQueries().upsertGroupProfileIfChanged(groupProfile)
     }
 
     override suspend fun insertGroupProfiles(groupProfiles: List<GroupProfileEntity>) {
-        if (groupProfiles.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            groupProfiles.forEach { q.upsertGroupProfile(it) }
-        }
+        writeQueries().upsertGroupProfilesIfChanged(groupProfiles)
     }
 
     override fun getGroupProfile(conversationId: Uuid): Flow<GroupProfileEntity?> =
@@ -98,7 +99,7 @@ class GroupProfileDaoImpl(
         avatarUrl: String?,
         updatedAt: Instant,
     ) {
-        writeQueries().updateGroupInfo(name, description, avatarUrl, updatedAt, conversationId)
+        writeQueries().updateGroupInfoIfChanged(conversationId, name, description, avatarUrl, updatedAt)
     }
 
     override suspend fun updateGroupSettings(
@@ -106,7 +107,7 @@ class GroupProfileDaoImpl(
         settings: GroupSettings,
         updatedAt: Instant,
     ) {
-        writeQueries().updateGroupSettings(settings, updatedAt, conversationId)
+        writeQueries().updateGroupSettingsIfChanged(conversationId, settings, updatedAt)
     }
 
     override suspend fun transferOwnership(
@@ -114,7 +115,7 @@ class GroupProfileDaoImpl(
         newOwnerId: Uuid,
         updatedAt: Instant,
     ) {
-        writeQueries().transferOwnership(newOwnerId, updatedAt, conversationId)
+        writeQueries().transferOwnershipIfChanged(conversationId, newOwnerId, updatedAt)
     }
 
     override suspend fun deleteGroupProfile(conversationId: Uuid) {
@@ -135,15 +136,11 @@ private class PinnedGroupProfileDao(
     override fun bindToCurrentDatabase(): GroupProfileDao = this
 
     override suspend fun insertGroupProfile(groupProfile: GroupProfileEntity) {
-        writeQueries().upsertGroupProfile(groupProfile)
+        writeQueries().upsertGroupProfileIfChanged(groupProfile)
     }
 
     override suspend fun insertGroupProfiles(groupProfiles: List<GroupProfileEntity>) {
-        if (groupProfiles.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            groupProfiles.forEach { q.upsertGroupProfile(it) }
-        }
+        writeQueries().upsertGroupProfilesIfChanged(groupProfiles)
     }
 
     override fun getGroupProfile(conversationId: Uuid): Flow<GroupProfileEntity?> =
@@ -185,7 +182,7 @@ private class PinnedGroupProfileDao(
         avatarUrl: String?,
         updatedAt: Instant,
     ) {
-        writeQueries().updateGroupInfo(name, description, avatarUrl, updatedAt, conversationId)
+        writeQueries().updateGroupInfoIfChanged(conversationId, name, description, avatarUrl, updatedAt)
     }
 
     override suspend fun updateGroupSettings(
@@ -193,7 +190,7 @@ private class PinnedGroupProfileDao(
         settings: GroupSettings,
         updatedAt: Instant,
     ) {
-        writeQueries().updateGroupSettings(settings, updatedAt, conversationId)
+        writeQueries().updateGroupSettingsIfChanged(conversationId, settings, updatedAt)
     }
 
     override suspend fun transferOwnership(
@@ -201,7 +198,7 @@ private class PinnedGroupProfileDao(
         newOwnerId: Uuid,
         updatedAt: Instant,
     ) {
-        writeQueries().transferOwnership(newOwnerId, updatedAt, conversationId)
+        writeQueries().transferOwnershipIfChanged(conversationId, newOwnerId, updatedAt)
     }
 
     override suspend fun deleteGroupProfile(conversationId: Uuid) {

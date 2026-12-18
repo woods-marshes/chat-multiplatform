@@ -44,6 +44,13 @@ WHERE id = :id;
 selectAllContactRequests:
 SELECT * FROM ContactRequestEntity ORDER BY updated_at DESC;
 
+-- Raw lookups for write-side no-op checks.
+getContactRequestById:
+SELECT * FROM ContactRequestEntity WHERE id = :id;
+
+getContactRequestsByIds:
+SELECT * FROM ContactRequestEntity WHERE id IN :ids;
+
 -- One-shot authoritative read used while applying a USER sync snapshot.
 selectAllContactRequestsForSync:
 SELECT * FROM ContactRequestEntity;

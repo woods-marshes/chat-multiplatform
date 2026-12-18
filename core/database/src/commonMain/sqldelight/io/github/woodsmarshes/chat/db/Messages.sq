@@ -86,8 +86,9 @@ ORDER BY created_at DESC
 LIMIT :limit;
 
 -- 边界计算查询:
--- No zeroblob(16) seed row for empty databases: since SQLDelight 2.4.0
--- (#6284) KeyedQueryPagingSource handles an empty boundary result itself.
+-- No zeroblob(16) seed row for empty databases: the project-owned
+-- KeyedQueryPagingSource observes this boundary query when it returns empty so
+-- inserting the first timeline row invalidates the PagingSource.
 messageBoundaries:
 SELECT t.id
 FROM (
@@ -103,7 +104,8 @@ FROM (
     AND in_timeline = 1
   ORDER BY id DESC
 ) AS t
-WHERE page_boundary = 1;
+WHERE page_boundary = 1
+ORDER BY t.id DESC;
 
 -- 区间查询(uuid v7):
 keyedMessagesWithRelations:
@@ -246,6 +248,19 @@ LEFT JOIN ParticipantEntity AS par ON u.id = par.user_id AND par.conversation_id
 WHERE m.id = :id;
 
 -- 获取某条消息的所有回复（简单二级关联）
+-- Raw message rows for write-side no-op checks.
+getMessageEntityById:
+SELECT * FROM MessageEntity
+WHERE id = :id;
+
+getMessageEntitiesByIds:
+SELECT * FROM MessageEntity
+WHERE id IN :ids;
+
+getExistingMessageIds:
+SELECT id FROM MessageEntity
+WHERE id IN :ids;
+
 getRepliesToMessage:
 SELECT * FROM MessageEntity
 WHERE reply_to_message_id = :messageId
@@ -264,6 +279,13 @@ getRetryableMessages:
 SELECT * FROM MessageEntity
 WHERE local_send_status = 'SENDING' AND COALESCE((SELECT last_attempt_ms FROM MessageAttempt WHERE message_id = lower(hex(MessageEntity.id))), created_at) < :retryAfter
 ORDER BY created_at ASC;
+
+-- Outbox: check before updating so idle sweeps do not invalidate watchers.
+hasStaleMessages:
+SELECT 1
+FROM MessageEntity
+WHERE local_send_status = 'SENDING' AND COALESCE((SELECT started_at_ms FROM MessageAttempt WHERE message_id = lower(hex(MessageEntity.id))), created_at) < :giveUpBefore
+LIMIT 1;
 
 -- Outbox: give up on messages older than the TTL so bubbles stop spinning.
 failStaleMessages:

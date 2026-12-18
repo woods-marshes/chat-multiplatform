@@ -2,8 +2,17 @@ package com.github.woodsmarshes.chat.core.database.dao
 
 import androidx.paging.PagingSource
 import app.cash.sqldelight.SuspendingTransactionWithoutReturn
-import app.cash.sqldelight.paging3.QueryPagingSource
+import com.github.woodsmarshes.chat.core.database.dao.write.inDaoTransaction
+import com.github.woodsmarshes.chat.core.database.dao.write.revokeMessageIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.seedMessageIfMissing
+import com.github.woodsmarshes.chat.core.database.dao.write.seedMessagesIfMissing
+import com.github.woodsmarshes.chat.core.database.dao.write.updateMessageStatusIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertMessageIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.upsertMessagesIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.withDaoTransaction
+import com.github.woodsmarshes.chat.core.database.dao.write.wouldChangeOnUpsert
 import com.github.woodsmarshes.chat.core.database.di.BoundDatabaseElement
+import com.github.woodsmarshes.chat.core.database.paging.KeyedQueryPagingSource
 import com.github.woodsmarshes.chat.core.database.session.DatabaseSessionGate
 import com.github.woodsmarshes.chat.core.database.session.DirectDatabaseSessionGate
 import com.github.woodsmarshes.chat.core.database.session.SessionBoundPagingSource
@@ -49,20 +58,19 @@ class MessageDaoImpl(
         get() = dbProvider().messagesQueries
 
     override suspend fun transaction(body: suspend SuspendingTransactionWithoutReturn.() -> Unit) {
-        writeQueries().transaction(body = body)
+        withDaoTransaction {
+            writeQueries().transaction(body = body)
+        }
     }
 
     override suspend fun findMessageById(id: Uuid): GetMessageById? = writeQueries().getMessageById(id).executeAsOneOrNull()
 
     override suspend fun insertMessage(message: MessageEntity) {
-        writeQueries().upsertMessage(message)
+        writeQueries().upsertMessageIfChanged(message)
     }
 
     override suspend fun insertMessages(messages: List<MessageEntity>) {
-        if (messages.isEmpty()) return
-        writeQueries().transaction {
-            messages.forEach { insertMessage(it) }
-        }
+        writeQueries().upsertMessagesIfChanged(messages)
     }
 
     override fun getMessagesPaged(
@@ -90,7 +98,7 @@ class MessageDaoImpl(
             boundGeneration = sessionGate.currentGeneration,
         ) { db ->
             val queries = db.messagesQueries
-            QueryPagingSource(
+            KeyedQueryPagingSource(
                 transacter = queries,
                 context = ioContext,
                 pageBoundariesProvider = { anchorId, limit ->
@@ -107,6 +115,7 @@ class MessageDaoImpl(
                         endExclusive = endExclusive,
                     )
                 },
+                keyOfRow = { it.id },
             )
         }
 
@@ -156,16 +165,19 @@ class MessageDaoImpl(
         createdAt: Instant,
         status: MessageStatus,
     ) {
-        writeQueries().updateMessageStatus(status, createdAt, newId, oldId)
+        writeQueries().updateMessageStatusIfChanged(oldId, newId, createdAt, status)
     }
 
     override suspend fun revokeMessage(
         id: Uuid,
         revokedAt: Instant,
-    ): Boolean = writeQueries().revokeMessage(revokedAt = revokedAt, id = id) > 0L
+    ): Boolean = writeQueries().revokeMessageIfChanged(id, revokedAt)
 
     override suspend fun getRetryableMessages(retryAfter: Instant): List<MessageEntity> =
         writeQueries().getRetryableMessages(retryAfter.toEpochMilliseconds()).executeAsList()
+
+    override suspend fun hasStaleMessages(giveUpBefore: Instant): Boolean =
+        writeQueries().hasStaleMessages(giveUpBefore.toEpochMilliseconds()).executeAsOneOrNull() != null
 
     override suspend fun failStaleMessages(giveUpBefore: Instant) {
         // Generated as a suspend statement (UPDATE), executes directly.
@@ -211,8 +223,18 @@ class MessageDaoImpl(
         localId: Uuid?,
     ) {
         val q = writeQueries()
+        val target = message.copy(local_send_status = MessageStatus.SENT)
+        val shouldWrite =
+            if (inDaoTransaction()) {
+                true
+            } else {
+                val existing = q.getMessageEntityById(target.id).executeAsOneOrNull()
+                existing == null || target.wouldChangeOnUpsert(existing)
+            }
         q.transaction {
-            q.upsertMessage(message.copy(local_send_status = MessageStatus.SENT))
+            if (shouldWrite) {
+                q.upsertMessage(target)
+            }
             if (localId != null && localId != message.id) {
                 q.replaceReplyReferences(message.id, localId)
                 q.replaceConversationReferences(message.id, localId)
@@ -255,15 +277,11 @@ class MessageDaoImpl(
     }
 
     override suspend fun seedMessage(message: MessageEntity) {
-        writeQueries().seedMessage(message)
+        writeQueries().seedMessageIfMissing(message)
     }
 
     override suspend fun seedMessages(messages: List<MessageEntity>) {
-        if (messages.isEmpty()) return
-        val q = writeQueries()
-        q.transaction {
-            messages.forEach { q.seedMessage(it) }
-        }
+        writeQueries().seedMessagesIfMissing(messages)
     }
 
     override suspend fun deleteMessage(id: Uuid) {

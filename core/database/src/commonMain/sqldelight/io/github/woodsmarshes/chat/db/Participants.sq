@@ -87,6 +87,11 @@ getParticipant:
 SELECT * FROM ParticipantEntity
 WHERE conversation_id = :conversationId AND user_id = :userId;
 
+-- Batch raw lookup for write-side no-op checks.
+getParticipantsByConversationIds:
+SELECT * FROM ParticipantEntity
+WHERE conversation_id IN :conversationIds;
+
 -- 用途：例如批量获取多个单聊会话的对方用户信息，排除当前用户
 -- 参数：
 --   :conversationIds - 会话ID列表

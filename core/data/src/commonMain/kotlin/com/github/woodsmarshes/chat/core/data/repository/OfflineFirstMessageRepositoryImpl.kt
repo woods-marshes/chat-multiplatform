@@ -24,6 +24,7 @@ import com.github.woodsmarshes.chat.core.data.model.toEntity
 import com.github.woodsmarshes.chat.core.data.model.toGroupOwnerUserEntity
 import com.github.woodsmarshes.chat.core.data.model.toGroupProfileEntity
 import com.github.woodsmarshes.chat.core.data.model.toMessageEntity
+import com.github.woodsmarshes.chat.core.data.model.toMessageUiModel
 import com.github.woodsmarshes.chat.core.data.model.toParticipantEntity
 import com.github.woodsmarshes.chat.core.data.model.toPeerParticipantEntity
 import com.github.woodsmarshes.chat.core.data.model.toUiModel
@@ -77,6 +78,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -242,6 +244,12 @@ class OfflineFirstMessageRepositoryImpl(
                 it.map(KeyedMessagesWithRelations::toUiModel)
             }
     }
+
+    override fun getLatestMessageFlow(conversationId: Uuid): Flow<MessageUiModel?> =
+        messageDao
+            .getLatestMessage(conversationId)
+            .map { row -> row?.toMessageUiModel() }
+            .distinctUntilChanged()
 
     override suspend fun sendMessage(
         conversationId: Uuid,
@@ -861,7 +869,9 @@ class OfflineFirstMessageRepositoryImpl(
 
     private suspend fun expireStaleMessages() {
         val giveUpBefore = Clock.System.now() - MESSAGE_TTL
-        messageDao.failStaleMessages(giveUpBefore)
+        if (messageDao.hasStaleMessages(giveUpBefore)) {
+            messageDao.failStaleMessages(giveUpBefore)
+        }
     }
 
     private fun determineRenderType(content: MessageContent): MessageRenderType =

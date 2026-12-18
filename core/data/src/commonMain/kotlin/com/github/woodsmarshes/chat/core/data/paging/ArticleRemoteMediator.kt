@@ -11,6 +11,7 @@ import com.github.woodsmarshes.chat.core.data.model.toDBArticle
 import com.github.woodsmarshes.chat.core.data.model.toUserEntity
 import com.github.woodsmarshes.chat.core.database.dao.ArticleDao
 import com.github.woodsmarshes.chat.core.database.dao.UserDao
+import com.github.woodsmarshes.chat.core.database.dao.write.withDaoTransaction
 import com.github.woodsmarshes.chat.core.database.di.BoundDatabaseElement
 import com.github.woodsmarshes.chat.core.database.di.DatabaseHolder
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
@@ -85,14 +86,16 @@ class ArticleRemoteMediator(
 
             withContext(appDispatchers.io) {
                 val db = checkNotNull(currentCoroutineContext()[BoundDatabaseElement]?.database)
-                db.articleQueries.transaction {
-                    userDao.insertUsers(users)
-                    articles.forEach { article ->
-                        runCatching { articleDao.upsert(article) }
-                            .onFailure { error ->
-                                if (error is CancellationException) throw error
-                                log.warn(error) { "Skipping cached article ${article.id}" }
-                            }
+                withDaoTransaction {
+                    db.articleQueries.transaction {
+                        userDao.insertUsers(users)
+                        articles.forEach { article ->
+                            runCatching { articleDao.upsert(article) }
+                                .onFailure { error ->
+                                    if (error is CancellationException) throw error
+                                    log.warn(error) { "Skipping cached article ${article.id}" }
+                                }
+                        }
                     }
                 }
             }

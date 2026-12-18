@@ -49,6 +49,16 @@ SELECT * FROM GroupJoinRequestEntity
 WHERE conversation_id = :conversationId AND (:status IS NULL OR status = :status)
 ORDER BY updated_at DESC;
 
+-- Raw lookups for write-side no-op checks.
+getGroupJoinRequestById:
+SELECT * FROM GroupJoinRequestEntity WHERE id = :id;
+
+getGroupJoinRequestsByIds:
+SELECT * FROM GroupJoinRequestEntity WHERE id IN :ids;
+
+hasGroupJoinRequestsForConversation:
+SELECT 1 FROM GroupJoinRequestEntity WHERE conversation_id = :conversationId LIMIT 1;
+
 -- 【查】我管理的群（OWNER/ADMIN）收到的申请（全部状态；待处理过滤在内存完成）
 selectIncomingGroupRequests:
 SELECT G.* FROM GroupJoinRequestEntity AS G
