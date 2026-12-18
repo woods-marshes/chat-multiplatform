@@ -13,8 +13,11 @@ internal actual fun platformDeviceIdentity(platformContext: PlatformContext): De
             model.isNotBlank() &&
                 manufacturer.isNotBlank() &&
                 !model.startsWith(manufacturer, ignoreCase = true) -> "$manufacturer $model"
+
             model.isNotBlank() -> model
+
             manufacturer.isNotBlank() -> manufacturer
+
             else -> null
         }
     val displayName = deviceModel?.let { "Android · $it" } ?: "Android"

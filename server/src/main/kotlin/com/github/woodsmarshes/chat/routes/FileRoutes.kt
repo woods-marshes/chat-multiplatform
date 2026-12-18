@@ -17,9 +17,9 @@ import com.github.woodsmarshes.chat.core.model.FileContent
 import com.github.woodsmarshes.chat.core.model.FileType
 import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.model.MediaContent
-import com.github.woodsmarshes.chat.publicOriginHost
 import com.github.woodsmarshes.chat.core.model.error.FileError
 import com.github.woodsmarshes.chat.exceptions.getOrThrow
+import com.github.woodsmarshes.chat.publicOriginHost
 import com.github.woodsmarshes.chat.repository.AuthSessionRepository
 import com.github.woodsmarshes.chat.service.ConversationSettingsService
 import com.github.woodsmarshes.chat.service.FileService

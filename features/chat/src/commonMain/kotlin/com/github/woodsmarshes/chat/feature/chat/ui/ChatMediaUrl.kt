@@ -134,20 +134,24 @@ private class ChatMediaFetcher(
         }
         val source = media.resolveForImage() ?: throw IllegalStateException("Chat media is unavailable")
         val networkRequest =
-            ImageRequest.Builder(options.context)
+            ImageRequest
+                .Builder(options.context)
                 .data(source.url)
                 .memoryCachePolicy(CachePolicy.DISABLED)
                 .apply { if (cacheKey != null) diskCacheKey(cacheKey) }
                 .build()
         return when (val result = imageLoader.execute(networkRequest)) {
-            is SuccessResult ->
+            is SuccessResult -> {
                 ImageFetchResult(
                     image = result.image,
                     isSampled = result.isSampled,
                     dataSource = result.dataSource,
                 )
+            }
 
-            is ErrorResult -> throw result.throwable
+            is ErrorResult -> {
+                throw result.throwable
+            }
         }
     }
 }
@@ -159,7 +163,8 @@ internal fun rememberCachedChatImageRequest(
 ): ImageRequest {
     val context = LocalPlatformContext.current
     return remember(context, media, revision) {
-        ImageRequest.Builder(context)
+        ImageRequest
+            .Builder(context)
             .data(ChatMediaImage(media))
             .apply {
                 media.cacheKey?.let { key ->

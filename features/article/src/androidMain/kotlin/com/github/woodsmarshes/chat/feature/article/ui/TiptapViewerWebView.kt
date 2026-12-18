@@ -214,7 +214,13 @@ private fun TiptapViewerWebViewContent(
     }
 
     val density = LocalDensity.current
-    val navigationBarBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp().value }
+    val navigationBarBottom =
+        with(density) {
+            WindowInsets.navigationBars
+                .getBottom(this)
+                .toDp()
+                .value
+        }
     LaunchedEffect(isJsReady, navigationBarBottom) {
         if (isJsReady) {
             navigator.evaluateJavaScript(

@@ -10,8 +10,13 @@ import android.widget.PopupMenu
 
 // Chromium clears the selection when startActionMode returns null, so return a hidden mode
 // that keeps its selection and text handles but never attaches a floating toolbar.
-internal class SelectionActionModeWebView(context: Context) : WebView(context) {
-    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
+internal class SelectionActionModeWebView(
+    context: Context,
+) : WebView(context) {
+    override fun startActionMode(
+        callback: ActionMode.Callback?,
+        type: Int,
+    ): ActionMode? {
         callback ?: return null
         return SuppressedActionMode(context, callback)
     }

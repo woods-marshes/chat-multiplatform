@@ -279,8 +279,7 @@ private val DeviceSessions =
         }
     }
 
-private fun deviceName(device: AuthSessionInfo): String =
-    device.deviceName?.takeIf(String::isNotBlank) ?: "未命名设备"
+private fun deviceName(device: AuthSessionInfo): String = device.deviceName?.takeIf(String::isNotBlank) ?: "未命名设备"
 
 private fun deviceTime(device: AuthSessionInfo): String =
     Date((device.lastUsedAt ?: device.createdAt).toEpochMilliseconds().toDouble()).toLocaleString()

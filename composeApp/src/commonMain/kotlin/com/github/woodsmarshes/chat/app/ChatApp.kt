@@ -46,7 +46,8 @@ fun ChatApp(
 ) {
     val httpClient = koinInject<HttpClient>()
     setSingletonImageLoaderFactory { context ->
-        ImageLoader.Builder(context)
+        ImageLoader
+            .Builder(context)
             .components {
                 // Reuse the app's Ktor client (engine, timeouts, endpoint handling) for images.
                 add(
@@ -55,8 +56,7 @@ fun ChatApp(
                         cacheStrategy = { SuccessOnlyImageCacheStrategy },
                     ),
                 )
-            }
-            .build()
+            }.build()
     }
     val sessionManager = koinInject<SessionManager>()
     val userSettingDataSource = koinInject<UserSettingDataSource>()

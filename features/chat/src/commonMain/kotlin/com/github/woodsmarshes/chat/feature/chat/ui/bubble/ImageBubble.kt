@@ -103,8 +103,12 @@ fun ImageBubble(
         )
         when (imageState) {
             is AsyncImagePainter.State.Success -> {}
-            is AsyncImagePainter.State.Error -> ImageLoadError(bubbleColors.errorColor)
-            else ->
+
+            is AsyncImagePainter.State.Error -> {
+                ImageLoadError(bubbleColors.errorColor)
+            }
+
+            else -> {
                 if (!hasBlurHash) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
@@ -112,6 +116,7 @@ fun ImageBubble(
                         strokeWidth = 2.dp,
                     )
                 }
+            }
         }
     }
 }

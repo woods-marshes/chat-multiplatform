@@ -763,7 +763,9 @@ class FileService(
         }
         val dimensions =
             when (val probe = FfmpegImageDecoder.probe(file, probeTimeoutMs)) {
-                is FfmpegImageDecoder.ProbeResult.Dimensions -> probe.width to probe.height
+                is FfmpegImageDecoder.ProbeResult.Dimensions -> {
+                    probe.width to probe.height
+                }
 
                 is FfmpegImageDecoder.ProbeResult.Failure -> {
                     logger.warn("FFmpeg image probe failed for {}: {}", fileName, probe.reason)

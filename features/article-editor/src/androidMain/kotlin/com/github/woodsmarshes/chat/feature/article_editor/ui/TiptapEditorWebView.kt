@@ -138,7 +138,10 @@ actual fun TiptapEditorWebView(
                     val picked = withContext(Dispatchers.IO) { readPickedArticleImage(context, uri) }
                     val script =
                         when (picked) {
-                            is PickedImageResult.Failed -> buildEditorImageErrorScript(picked.errorKey)
+                            is PickedImageResult.Failed -> {
+                                buildEditorImageErrorScript(picked.errorKey)
+                            }
+
                             is PickedImageResult.Ready -> {
                                 val image = picked.image
                                 val upload =
@@ -432,11 +435,21 @@ private fun readPickedArticleImage(
 
 private fun articleImageErrorKey(error: FileError?): String =
     when (error) {
-        FileError.FileTooLarge -> "The image exceeds the server size limit."
-        FileError.UnsupportedFormat -> "Unsupported image format."
-        FileError.ProcessingFailed, FileError.NoFileProvided, FileError.MultipleFiles -> "Could not process this image."
-        FileError.UploadFailed, FileError.IoError, is FileError.Unknown, null ->
+        FileError.FileTooLarge -> {
+            "The image exceeds the server size limit."
+        }
+
+        FileError.UnsupportedFormat -> {
+            "Unsupported image format."
+        }
+
+        FileError.ProcessingFailed, FileError.NoFileProvided, FileError.MultipleFiles -> {
+            "Could not process this image."
+        }
+
+        FileError.UploadFailed, FileError.IoError, is FileError.Unknown, null -> {
             "Image upload failed. Check your connection and try again."
+        }
     }
 
 private fun ContentResolver.queryDisplayName(uri: Uri): String? =

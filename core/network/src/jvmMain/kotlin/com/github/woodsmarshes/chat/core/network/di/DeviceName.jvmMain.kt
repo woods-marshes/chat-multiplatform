@@ -43,11 +43,21 @@ internal actual fun platformDeviceIdentity(platformContext: PlatformContext): De
     val productSerial = product?.serialNumber.meaningful()
     val seed =
         when {
-            productUuid != null -> "desktop|uuid=$productUuid"
-            productSerial != null -> "desktop|serial=$productSerial"
-            hostName != null ->
+            productUuid != null -> {
+                "desktop|uuid=$productUuid"
+            }
+
+            productSerial != null -> {
+                "desktop|serial=$productSerial"
+            }
+
+            hostName != null -> {
                 "desktop|host=${hostName.lowercase()}|os=$fallbackOs|arch=${osInfo?.cpuArch.orEmpty()}"
-            else -> null
+            }
+
+            else -> {
+                null
+            }
         }
     return DeviceIdentity(
         deviceName = displayName,
@@ -73,5 +83,4 @@ private fun fallbackHostName(): String? =
         ?: System.getenv("HOSTNAME").meaningful()
         ?: runCatching { InetAddress.getLocalHost().hostName }.getOrNull().meaningful()
 
-private fun String?.meaningful(): String? =
-    this?.trim()?.takeIf { it.isNotEmpty() && it.lowercase() !in PlaceholderHardwareValues }
+private fun String?.meaningful(): String? = this?.trim()?.takeIf { it.isNotEmpty() && it.lowercase() !in PlaceholderHardwareValues }

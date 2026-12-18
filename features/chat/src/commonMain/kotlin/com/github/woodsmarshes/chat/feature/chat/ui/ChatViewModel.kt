@@ -430,7 +430,11 @@ class ChatViewModel(
     }
 
     private fun discardFailedPendingMediaUploads() {
-        val failedIds = _pendingMediaUploads.value.filter { it.failed }.map { it.id }.toSet()
+        val failedIds =
+            _pendingMediaUploads.value
+                .filter { it.failed }
+                .map { it.id }
+                .toSet()
         if (failedIds.isEmpty()) return
         failedIds.forEach(pendingMediaBytes::remove)
         _pendingMediaUploads.update { list -> list.filterNot { it.failed } }

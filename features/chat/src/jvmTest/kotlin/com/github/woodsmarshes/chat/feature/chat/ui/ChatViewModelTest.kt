@@ -7,6 +7,7 @@ import com.github.michaelbull.result.Ok
 import com.github.woodsmarshes.chat.core.data.repository.ConversationRepository
 import com.github.woodsmarshes.chat.core.data.repository.MessageRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
+import com.github.woodsmarshes.chat.core.model.FileContent
 import com.github.woodsmarshes.chat.core.model.MessageCategory
 import com.github.woodsmarshes.chat.core.model.MessageContent
 import com.github.woodsmarshes.chat.core.model.MessageRenderType
@@ -23,7 +24,6 @@ import com.github.woodsmarshes.chat.core.model.presentation.LastMessageInfo
 import com.github.woodsmarshes.chat.core.model.presentation.MessageState
 import com.github.woodsmarshes.chat.core.model.presentation.MessageUiModel
 import com.github.woodsmarshes.chat.core.model.presentation.SenderUser
-import com.github.woodsmarshes.chat.core.model.FileContent
 import com.github.woodsmarshes.chat.core.network.api.rest.FileApi
 import io.mockk.coEvery
 import io.mockk.mockk

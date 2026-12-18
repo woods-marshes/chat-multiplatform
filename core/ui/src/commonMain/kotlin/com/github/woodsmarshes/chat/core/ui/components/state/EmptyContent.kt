@@ -43,11 +43,13 @@ fun EmptyContent(
             contentDescription = null,
             modifier = Modifier.size(64.dp),
             tint =
-                (if (isMiuix) {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }).copy(alpha = 0.45f),
+                (
+                    if (isMiuix) {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                ).copy(alpha = 0.45f),
         )
         Spacer(modifier = Modifier.height(16.dp))
         if (isMiuix) {

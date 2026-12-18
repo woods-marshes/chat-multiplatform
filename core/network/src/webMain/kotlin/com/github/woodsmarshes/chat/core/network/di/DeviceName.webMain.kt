@@ -4,7 +4,7 @@ import com.github.woodsmarshes.chat.core.common.di.PlatformContext
 import kotlinx.browser.window
 import kotlin.uuid.Uuid
 
-private const val WebDeviceIdStorageKey = "chat-multiplatform.deviceId"
+private const val WEB_DEVICE_ID_STORAGE_KEY = "chat-multiplatform.deviceId"
 
 internal actual fun platformDeviceIdentity(platformContext: PlatformContext): DeviceIdentity {
     val userAgent = runCatching { window.navigator.userAgent }.getOrNull().orEmpty()
@@ -27,6 +27,6 @@ internal actual fun platformDeviceIdentity(platformContext: PlatformContext): De
 private fun loadOrCreateWebDeviceId(): String? =
     runCatching {
         val storage = window.localStorage
-        storage.getItem(WebDeviceIdStorageKey)?.takeIf(String::isNotBlank)
-            ?: Uuid.random().toString().also { storage.setItem(WebDeviceIdStorageKey, it) }
+        storage.getItem(WEB_DEVICE_ID_STORAGE_KEY)?.takeIf(String::isNotBlank)
+            ?: Uuid.random().toString().also { storage.setItem(WEB_DEVICE_ID_STORAGE_KEY, it) }
     }.getOrNull()

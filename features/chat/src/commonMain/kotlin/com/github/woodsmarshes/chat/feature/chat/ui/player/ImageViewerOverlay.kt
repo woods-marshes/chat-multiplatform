@@ -75,6 +75,7 @@ fun ImageViewerOverlay(
 
         when (imageState) {
             is AsyncImagePainter.State.Success -> {}
+
             is AsyncImagePainter.State.Error -> {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                     val unavailable = media.result == MediaTicketResult.Unavailable
@@ -87,7 +88,9 @@ fun ImageViewerOverlay(
                 }
             }
 
-            else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+            else -> {
+                CircularProgressIndicator(Modifier.align(Alignment.Center))
+            }
         }
 
         IconButton(

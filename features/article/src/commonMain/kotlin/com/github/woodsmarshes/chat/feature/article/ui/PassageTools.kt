@@ -75,12 +75,8 @@ internal fun PassageTools(
     comment: () -> Unit,
 ) {
     val strings = LocalStrings.current
-    val members = marks.filter { (val position, val hidden) ->
-        !hidden && position?.let(tool.selection::containsMark) == true
-    }
-    val mine = members.firstOrNull { (val position, val canDelete) ->
-        canDelete && position == tool.selection
-    }?.id
+    val members = marks.filter { !it.hidden && it.position?.let(tool.selection::containsMark) == true }
+    val mine = members.firstOrNull { it.canDelete && it.position == tool.selection }?.id
     val nHighlights = members.filter { !it.discussion }.distinctBy { it.author }.size
     val nComments = members.flatMap { it.commenters }.distinct().size
     val width = with(LocalDensity.current) { 280.dp.roundToPx() }

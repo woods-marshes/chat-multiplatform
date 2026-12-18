@@ -54,6 +54,13 @@ try {
     page.locator('button.auth-submit').click(),
   ]);
   check(registered.ok(), `register returned ${registered.status()}`);
+  // Wait for the auth page's own post-register navigation before changing routes,
+  // otherwise its pending navigate can overwrite the hash while the form is filled.
+  await page.waitForFunction(
+    () => window.location.hash === '' || window.location.hash === '#/',
+    null,
+    { timeout: 20000 },
+  );
 
   // 2. Create a space from the spaces home.
   await page.goto(`${BASE}/#/spaces`, { waitUntil: 'domcontentloaded' });
