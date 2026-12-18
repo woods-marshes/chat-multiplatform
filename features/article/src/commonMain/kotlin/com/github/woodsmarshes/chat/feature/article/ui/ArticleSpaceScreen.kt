@@ -2,6 +2,7 @@ package com.github.woodsmarshes.chat.feature.article.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -108,7 +109,7 @@ fun ArticleSpaceScreen(
             )
         },
     ) { inset ->
-        Box(modifier = Modifier.fillMaxSize().padding(inset)) {
+        Box(modifier = Modifier.fillMaxSize().padding(inset).consumeWindowInsets(inset)) {
             when {
                 mode == SpaceMode.FEED -> {
                     SpaceFeed(

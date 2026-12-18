@@ -10,7 +10,7 @@
 | Kotlin | 2.5.0 |
 | Compose Multiplatform | 1.13.0 |
 | Compose Material3 | 1.13.0 |
-| Nucleus（桌面插件、运行时、原生 WebView 与媒体播放器） | 3.0.8 |
+| Nucleus（桌面插件、运行时、System Info、原生 WebView 与媒体播放器） | 3.0.8 |
 | Material3 Adaptive | 1.4.0-alpha01 |
 | Compose Material Icons | 1.7.3 |
 
@@ -19,7 +19,7 @@
 | 依赖 | 版本 |
 |---|---|
 | AGP | 9.5.0 |
-| compileSdk / targetSdk | 37.1 / 37 |
+| compileSdk / targetSdk | 37.2 / 37 |
 | minSdk | 24 |
 | Navigation 3 | 1.2.0 |
 | Navigation Event | 1.1.0 |
@@ -35,7 +35,7 @@
 
 | 依赖 | 版本 |
 |---|---|
-| Ktor | 3.6.2 |
+| Ktor | 3.6.3 |
 | Exposed ORM | 1.6.1 |
 | H2 | 2.5.252 |
 | PostgreSQL JDBC | 42.7.15 |
@@ -79,7 +79,7 @@
 |---|---|
 | Coil 3 | 3.7.0 |
 | Lyricist (i18n) | 1.9.0 |
-| Miuix (主题) | 0.9.4 |
+| Miuix (主题) | 0.9.5-rc06 |
 | Multiplatform Settings | 1.3.0 |
 | Kotlin Result | 2.3.1 |
 | UUID Creator | 6.1.1 |

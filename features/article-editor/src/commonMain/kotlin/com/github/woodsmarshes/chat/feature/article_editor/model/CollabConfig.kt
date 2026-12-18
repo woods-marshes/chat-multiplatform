@@ -16,6 +16,7 @@ data class CollabConfig(
     val collabUrl: String,
     val roomId: String,
     val token: String? = null,
+    val imageUploadUrl: String? = null,
     val userInfo: CollabUserInfo? = null,
     val recoveryActor: String? = null,
     val recoveryInstance: String? = null,

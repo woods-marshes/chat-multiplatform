@@ -1,7 +1,7 @@
 [versions]
 appVersion = "0.4.5"
 agp = "9.5.0"
-android-compileSdk = "37.1"
+android-compileSdk = "37.2"
 android-minSdk = "24"
 android-targetSdk = "37"
 androidDesugarJdkLibs = "2.1.5"
@@ -74,7 +74,7 @@ store = "5.1.0-beta01"
 bcrypt = "0.10.2"
 
 kotlin-result = "2.3.1"
-miuix = "0.9.4"
+miuix = "0.9.5-rc06"
 coil = "3.7.0"
 
 nucleus = "3.0.8"
@@ -242,7 +242,7 @@ store = { module = "org.mobilenativefoundation.store:store5", version.ref = "sto
 # miuix
 miuix-ui = { group = "top.yukonga.miuix.kmp", name = "miuix-ui", version.ref = "miuix" }
 miuix-preference = { group = "top.yukonga.miuix.kmp", name = "miuix-preference", version.ref = "miuix" }
-miuix-icons = { group = "top.yukonga.miuix.kmp", name = "miuix-icons", version.ref = "miuix" }
+miuix-icons-symbol = { group = "top.yukonga.miuix.kmp", name = "miuix-icons-symbol", version.ref = "miuix" }
 miuix-navigation3-ui = { group = "top.yukonga.miuix.kmp", name = "miuix-navigation3-ui", version.ref = "miuix" }
 miuix-navigation3-adaptive = { group = "top.yukonga.miuix.kmp", name = "miuix-navigation3-adaptive", version.ref = "miuix" }
 
@@ -264,6 +264,7 @@ lyricist-processor-xml = { module = "cafe.adriel.lyricist:lyricist-processor-xml
 
 # Nucleus desktop application framework (Tao backend host for the desktop WebView)
 nucleus-application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
+nucleus-system-info = { module = "dev.nucleusframework:nucleus.system-info", version.ref = "nucleus" }
 nucleus-webview = { module = "dev.nucleusframework:nucleus.webview", version.ref = "nucleus" }
 
 # Nucleus media modules (JVM desktop, Android, iOS, JS and Wasm)

@@ -18,10 +18,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -40,8 +44,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.woodsmarshes.chat.core.model.ConversationType
@@ -52,6 +59,7 @@ import com.github.woodsmarshes.chat.core.ui.components.AppHorizontalDivider
 import com.github.woodsmarshes.chat.core.ui.components.AppProgressIndicator
 import com.github.woodsmarshes.chat.core.ui.components.AppPullToRefreshBox
 import com.github.woodsmarshes.chat.core.ui.components.AppTextField
+import com.github.woodsmarshes.chat.core.ui.components.ChatAppCard
 import com.github.woodsmarshes.chat.core.ui.components.LocalAccountAffordance
 import com.github.woodsmarshes.chat.core.ui.components.avatar.UserAvatar
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
@@ -91,6 +99,7 @@ fun ConversationsScreen(
     val scope = rememberCoroutineScope()
     val strings = LocalStrings.current
     var showingArchived by rememberSaveable { mutableStateOf(false) }
+    val archivedConversationsCount = uiState.conversations.count { it.isArchived }
     val visibleConversations = uiState.conversations.filter { it.isArchived == showingArchived }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val inMultiPane = isInListDetailScene()
@@ -196,10 +205,28 @@ fun ConversationsScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    item {
-                        androidx.compose.material3.TextButton(onClick = { showingArchived = !showingArchived }) {
-                            androidx.compose.material3.Text(
-                                if (showingArchived) strings.activeConversations else strings.archivedConversations,
+                    item(key = "archived_conversations_entry") {
+                        ArchivedConversationsEntry(
+                            showingArchived = showingArchived,
+                            archivedCount = archivedConversationsCount,
+                            onClick = { showingArchived = !showingArchived },
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+                        )
+                    }
+                    if (showingArchived && visibleConversations.isEmpty()) {
+                        item(key = "archived_conversations_empty") {
+                            Text(
+                                text = strings.archivedConversationsEmpty,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 48.dp),
                             )
                         }
                     }
@@ -452,6 +479,88 @@ fun ConversationsScreen(
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                     size = 24.dp,
                     strokeWidth = 2.dp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchivedConversationsEntry(
+    showingArchived: Boolean,
+    archivedCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalStrings.current
+    val enabled = showingArchived || archivedCount > 0
+    val accent = MaterialTheme.colorScheme.primary
+    val subtitle =
+        if (archivedCount > 0) {
+            strings.archivedConversationsCountFmt(archivedCount.toString())
+        } else {
+            strings.archivedConversationsEmpty
+        }
+
+    ChatAppCard(
+        onClick = if (enabled) onClick else null,
+        modifier = modifier.alpha(if (enabled) 1f else 0.64f),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = if (showingArchived) 0.18f else 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector =
+                        if (showingArchived) {
+                            Icons.AutoMirrored.Filled.ArrowBack
+                        } else {
+                            Icons.Default.Archive
+                        },
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = accent,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text =
+                        if (showingArchived) {
+                            strings.activeConversations
+                        } else {
+                            strings.archivedConversations
+                        },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!showingArchived && archivedCount > 0) {
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

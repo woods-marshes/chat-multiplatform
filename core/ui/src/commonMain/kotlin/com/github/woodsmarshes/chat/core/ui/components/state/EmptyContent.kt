@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,9 +19,9 @@ import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
 import com.github.woodsmarshes.chat.core.ui.components.shimmer.ListSkeleton
 import com.github.woodsmarshes.chat.core.ui.theme.isMiuixTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.VerticalSplit
+import top.yukonga.miuix.kmp.icon.symbol.VerticalSplit
+import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
 @Composable
@@ -39,14 +38,19 @@ fun EmptyContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        Symbol(
+            symbol = MiuixIcons.Symbol.VerticalSplit,
+            contentDescription = null,
+            modifier = Modifier.size(64.dp),
+            tint =
+                (if (isMiuix) {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }).copy(alpha = 0.45f),
+        )
+        Spacer(modifier = Modifier.height(16.dp))
         if (isMiuix) {
-            MiuixIcon(
-                imageVector = MiuixIcons.VerticalSplit,
-                contentDescription = null,
-                modifier = Modifier.size(64.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f),
-            )
-            Spacer(modifier = Modifier.height(16.dp))
             MiuixText(
                 text = message,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -54,13 +58,6 @@ fun EmptyContent(
                 textAlign = TextAlign.Center,
             )
         } else {
-            Icon(
-                imageVector = MiuixIcons.VerticalSplit,
-                contentDescription = null,
-                modifier = Modifier.size(64.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-            )
-            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = message,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

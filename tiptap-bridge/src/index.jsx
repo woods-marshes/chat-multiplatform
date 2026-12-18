@@ -35,6 +35,7 @@ export function TiptapEditorBridge({
     collabUrl,
     roomId,
     token,
+    imageUploadUrl,
     userInfo
 }) {
   const initialValue = content || { type: 'doc', content: [] };
@@ -51,6 +52,7 @@ export function TiptapEditorBridge({
       collabUrl={collabUrl}
       roomId={roomId}
       token={token}
+      imageUploadUrl={imageUploadUrl}
       userInfo={userInfo}
     />
   );

@@ -18,6 +18,7 @@ object AuthSessions : Table("auth_sessions") {
     val expiresAt = timestamp("expires_at")
     val revokedAt = timestamp("revoked_at").nullable()
     val deviceName = varchar("device_name", 100).nullable()
+    val deviceId = varchar("device_id", 64).nullable()
     val userAgent = varchar("user_agent", 500).nullable()
     val ipAddress = varchar("ip_address", 64).nullable()
     val lastUsedAt = timestamp("last_used_at").nullable()

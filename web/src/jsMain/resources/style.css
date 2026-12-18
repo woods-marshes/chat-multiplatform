@@ -1006,25 +1006,303 @@ body:has(.layout-with-sidebar) .app-main {
     padding: 16px 0;
 }
 
+.settings-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+    max-width: 680px;
+}
+
+.settings-title {
+    margin: 0 0 4px;
+    text-align: left;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--color-text);
+}
+
 .settings-card {
     background: var(--color-surface);
     border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    padding: 60px 40px;
+    border-radius: 16px;
+    padding: 40px;
     width: 100%;
-    max-width: 520px;
     text-align: center;
-}
-
-.settings-card h1 {
-    font-size: 24px;
-    font-weight: 700;
-    margin-bottom: 16px;
+    box-shadow: 0 4px 16px #102c2310;
 }
 
 .settings-placeholder {
+    margin: 0;
     color: var(--color-text-secondary);
     font-size: 15px;
+}
+
+.device-sessions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 100%;
+}
+
+.device-sessions-card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 16px;
+    box-shadow: 0 4px 16px #102c2310;
+    overflow: hidden;
+    color: var(--color-text);
+}
+
+.device-sessions-action-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+}
+
+.device-sessions-description {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    color: var(--color-text-secondary);
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.device-sessions-divider {
+    height: 1px;
+    background: var(--color-border);
+    margin: 0 16px;
+}
+
+.device-sessions-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+}
+
+.device-sessions-actions .btn {
+    flex: 1;
+    min-width: 0;
+    padding: 9px 12px;
+    font-size: 13px;
+}
+
+.device-sessions-actions .btn-secondary {
+    background: color-mix(in srgb, var(--color-primary) 8%, var(--color-surface));
+    border-color: color-mix(in srgb, var(--color-primary) 24%, var(--color-border));
+    color: var(--color-primary);
+}
+
+.device-sessions-actions .btn-secondary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-primary) 14%, var(--color-surface));
+}
+
+.device-sessions-actions .btn:disabled,
+.device-session-revoke:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+}
+
+.device-sessions-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 48px 0;
+    color: var(--color-text-secondary);
+    font-size: 14px;
+}
+
+.device-sessions-state p,
+.device-sessions-empty p {
+    margin: 0;
+}
+
+.device-sessions-state .loading-spinner {
+    width: 28px;
+    height: 28px;
+}
+
+.device-sessions-error {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 16px;
+}
+
+.device-sessions-error p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    color: var(--color-danger);
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.device-sessions-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 40px 0;
+    color: var(--color-text-secondary);
+    font-size: 14px;
+}
+
+.device-sessions-section-title {
+    margin: 6px 0 0;
+    padding: 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-secondary);
+    text-align: left;
+}
+
+.device-session-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+}
+
+.device-session-row-other {
+    padding: 12px 8px 12px 14px;
+}
+
+.device-session-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex: 1;
+    min-width: 0;
+}
+
+.device-session-name-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.device-session-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.device-session-badge {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+    color: var(--color-primary);
+    font-size: 11px;
+    line-height: 1.4;
+}
+
+.device-session-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.device-session-meta p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.device-session-revoke {
+    flex: none;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-danger);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 8px 10px;
+    cursor: pointer;
+}
+
+.device-session-revoke:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+}
+
+.device-icon-tile {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 42px;
+    height: 42px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+    color: var(--color-primary);
+}
+
+.device-sessions-action-head .device-icon-tile {
+    width: 40px;
+    height: 40px;
+}
+
+.device-icon-tile-lg {
+    width: 48px;
+    height: 48px;
+    border-radius: 16px;
+}
+
+.device-icon-tile-lg::before {
+    width: 24px;
+    height: 24px;
+}
+
+.device-icon-tile-error {
+    background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+    color: var(--color-danger);
+}
+
+.device-icon-tile::before {
+    content: "";
+    width: 22px;
+    height: 22px;
+    background: currentColor;
+    -webkit-mask-image: var(--device-icon);
+    mask-image: var(--device-icon);
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+}
+
+.device-icon-tile-devices {
+    --device-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='4' width='13' height='10' rx='1.5'/%3E%3Cpath d='M1.5 17.5h14'/%3E%3Crect x='15' y='9' width='6.5' height='11' rx='1.5'/%3E%3C/svg%3E");
+}
+
+.device-icon-tile-web {
+    --device-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18M12 3c2.7 2.6 4 5.6 4 9s-1.3 6.4-4 9c-2.7-2.6-4-5.6-4-9s1.3-6.4 4-9z'/%3E%3C/svg%3E");
+}
+
+.device-icon-tile-phone {
+    --device-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6.5' y='2.5' width='11' height='19' rx='2.2'/%3E%3Cpath d='M10 18.5h4'/%3E%3C/svg%3E");
+}
+
+.device-icon-tile-desktop {
+    --device-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='12' rx='2'/%3E%3Cpath d='M8 20h8M12 16v4'/%3E%3C/svg%3E");
+}
+
+.device-icon-tile-error {
+    --device-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5v5.5M12 16.2v.3'/%3E%3C/svg%3E");
 }
 
 /* === 移动端编辑器外壳与操作按钮优化 === */
@@ -1101,18 +1379,6 @@ body:has(.layout-with-sidebar) .app-main {
 .admin-message-sender { font-weight: 600; color: var(--color-text-primary); }
 .admin-message-time { color: var(--color-text-secondary); font-size: 12px; }
 .admin-message-body { color: var(--color-text-primary); font-size: 14px; white-space: pre-wrap; word-break: break-word; }
-
-.device-sessions-list {
-    list-style: none;
-    padding: 0;
-    margin: 1rem 0 0;
-}
-
-.device-sessions-list li {
-    border-top: 1px solid var(--color-border, #8b8b8b55);
-    padding: 0.75rem 0;
-    overflow-wrap: anywhere;
-}
 
 .feed-filter, .feed-tags { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
 .feed-filter { margin: 1rem 0; }

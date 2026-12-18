@@ -27,7 +27,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator as MiuixInfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
-enum class ButtonStyle { PRIMARY, SECONDARY, TEXT, DANGER }
+enum class ButtonStyle { PRIMARY, SECONDARY, TEXT, TEXT_DANGER, DANGER }
 
 enum class ButtonSize(
     val height: Dp,
@@ -68,7 +68,7 @@ fun ChatAppButton(
                     MiuixButtonDefaults.buttonColors()
                 }
 
-                ButtonStyle.TEXT -> {
+                ButtonStyle.TEXT, ButtonStyle.TEXT_DANGER -> {
                     MiuixButtonDefaults.buttonColors(color = Color.Transparent)
                 }
 
@@ -83,6 +83,7 @@ fun ChatAppButton(
                 ButtonStyle.PRIMARY -> MiuixTheme.colorScheme.onPrimary
                 ButtonStyle.SECONDARY -> MiuixTheme.colorScheme.onSecondaryVariant
                 ButtonStyle.TEXT -> MiuixTheme.colorScheme.primary
+                ButtonStyle.TEXT_DANGER -> MiuixTheme.colorScheme.error
                 ButtonStyle.DANGER -> MiuixTheme.colorScheme.onError
             }
         MiuixButton(
@@ -159,6 +160,18 @@ fun ChatAppButton(
                 onClick = onClick,
                 modifier = effectiveModifier,
                 enabled = enabled && !isLoading,
+                contentPadding = size.padding,
+            ) {
+                Text(label, fontSize = size.fontSize.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+
+        ButtonStyle.TEXT_DANGER -> {
+            TextButton(
+                onClick = onClick,
+                modifier = effectiveModifier,
+                enabled = enabled && !isLoading,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 contentPadding = size.padding,
             ) {
                 Text(label, fontSize = size.fontSize.sp, fontWeight = FontWeight.Medium)

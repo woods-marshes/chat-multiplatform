@@ -50,6 +50,7 @@ fun ArticleEditorScreen(
     val currentOnPublished by rememberUpdatedState(onPublished)
 
     val canSave = uiState.canSave && !uiState.isSaving
+    val imageUploadUrl = uiState.serverInstance?.trimEnd('/')?.let { "$it/v1/files/article-image" }
 
     Scaffold(
         modifier = modifier,
@@ -119,6 +120,7 @@ fun ArticleEditorScreen(
                         collabUrl = uiState.collabUrl,
                         roomId = uiState.roomId,
                         token = uiState.token,
+                        imageUploadUrl = imageUploadUrl,
                         userInfoName = uiState.userInfoName,
                         userInfoColor = uiState.userInfoColor,
                         modifier = Modifier.fillMaxSize(),

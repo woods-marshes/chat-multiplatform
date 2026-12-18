@@ -53,6 +53,7 @@ interface AuthSessionRepository {
         deviceName: String? = null,
         userAgent: String? = null,
         ipAddress: String? = null,
+        deviceId: String? = null,
     ): Uuid?
 
     /** The live session for [tokenHash] — revoked and expired rows never match. */
@@ -106,22 +107,33 @@ class AuthSessionSourceImpl : AuthSessionRepository {
         deviceName: String?,
         userAgent: String?,
         ipAddress: String?,
+        deviceId: String?,
     ): Uuid? =
         dbQuery {
-            // A web browser is one logical device for this list: signing in
-            // again from the same browser replaces its previous live session
-            // instead of leaving a trail of rows. Desktop and mobile devices are
-            // left alone because their user agents are shared across machines.
+            // Signing in again from the same logical device replaces its previous
+            // live session instead of leaving a trail of rows. Clients provide a
+            // stable hashed deviceId; older or storage-less web clients fall back
+            // to the browser user agent because it identifies a browser profile.
             val agent = userAgent
-            if (deviceName == "Web" && !agent.isNullOrBlank()) {
-                val now = Clock.System.now()
-                AuthSessions.update({
+            val normalizedDeviceId = deviceId?.trim()?.takeIf(String::isNotEmpty)
+            val now = Clock.System.now()
+            val oldSessionFilter =
+                if (normalizedDeviceId != null) {
+                    (AuthSessions.userId eq userId) and
+                        (AuthSessions.deviceId eq normalizedDeviceId) and
+                        AuthSessions.revokedAt.isNull() and
+                        (AuthSessions.expiresAt greater now)
+                } else if (deviceName == "Web" && !agent.isNullOrBlank()) {
                     (AuthSessions.userId eq userId) and
                         (AuthSessions.deviceName eq "Web") and
                         (AuthSessions.userAgent eq agent) and
                         AuthSessions.revokedAt.isNull() and
                         (AuthSessions.expiresAt greater now)
-                }) {
+                } else {
+                    null
+                }
+            if (oldSessionFilter != null) {
+                AuthSessions.update({ oldSessionFilter }) {
                     it[AuthSessions.revokedAt] = now
                 }
             }
@@ -134,6 +146,7 @@ class AuthSessionSourceImpl : AuthSessionRepository {
                         it[this.tokenHash] = tokenHash
                         it[this.expiresAt] = expiresAt
                         it[this.deviceName] = deviceName
+                        it[AuthSessions.deviceId] = normalizedDeviceId
                         it[this.userAgent] = userAgent
                         it[this.ipAddress] = ipAddress
                         it[lastUsedAt] = Clock.System.now()

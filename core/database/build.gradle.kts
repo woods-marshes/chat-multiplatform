@@ -54,9 +54,9 @@ kotlin {
         webMain {
             dependencies {
                 implementation(libs.sqldelight.web.driver)
-                implementation(npm("@cashapp/sqldelight-sqljs-worker", libs.versions.sqlDelight.get()))
-                implementation(npm("sql.js", libs.versions.sqlJs.get()))
-                implementation(devNpm("copy-webpack-plugin", "9.1.0"))
+                npm("@cashapp/sqldelight-sqljs-worker", libs.versions.sqlDelight.get())
+                npm("sql.js", libs.versions.sqlJs.get())
+                npmDev("copy-webpack-plugin", "9.1.0") /* must not be passed to the implementation(...) or api(...) calls */
 
                 implementation(libs.kotlinx.browser)
             }

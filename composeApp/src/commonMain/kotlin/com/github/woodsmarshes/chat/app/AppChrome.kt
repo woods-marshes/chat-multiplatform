@@ -51,6 +51,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -58,7 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavEntry
@@ -120,6 +120,9 @@ import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationRail as MiuixNavigationRail
 import top.yukonga.miuix.kmp.basic.NavigationRailItem as MiuixNavigationRailItem
 
+/** Measured compact bottom-bar height; entries read this as composition state. */
+internal val LocalCompactNavigationBarHeight = compositionLocalOf { 0.dp }
+
 @Composable
 internal fun AppNavigationChrome(
     isMediumOrLarger: Boolean,
@@ -129,7 +132,7 @@ internal fun AppNavigationChrome(
     scaffoldState: NavigationSuiteScaffoldState,
     currentTopLevelKey: NavKey?,
     selectTopLevelItem: (NavKey) -> Unit,
-    sceneContent: @Composable (Modifier, Dp) -> Unit,
+    sceneContent: @Composable (Modifier) -> Unit,
     accountAffordance: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -175,7 +178,9 @@ internal fun AppNavigationChrome(
                         }
                     },
                 ) { bottomBarHeight ->
-                    sceneContent(Modifier.fillMaxSize(), bottomBarHeight)
+                    CompositionLocalProvider(LocalCompactNavigationBarHeight provides bottomBarHeight) {
+                        sceneContent(Modifier.fillMaxSize())
+                    }
                 }
             } else if (isMiuix) {
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -194,7 +199,7 @@ internal fun AppNavigationChrome(
                             }
                         }
                     }
-                    sceneContent(Modifier.weight(1f).fillMaxSize(), 0.dp)
+                    sceneContent(Modifier.weight(1f).fillMaxSize())
                 }
             } else {
                 NavigationSuiteScaffold(
@@ -224,7 +229,7 @@ internal fun AppNavigationChrome(
                     layoutType = navigationSuiteLayout,
                     state = scaffoldState,
                 ) {
-                    sceneContent(Modifier.fillMaxSize(), 0.dp)
+                    sceneContent(Modifier.fillMaxSize())
                 }
             }
         }

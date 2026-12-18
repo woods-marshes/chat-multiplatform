@@ -149,6 +149,7 @@ class SchemaDiffTest {
                 Messages.clientRequestId,
                 Users.bannedAt,
                 AuthSessions.deviceName,
+                AuthSessions.deviceId,
                 AuthSessions.userAgent,
                 AuthSessions.ipAddress,
                 AuthSessions.lastUsedAt,

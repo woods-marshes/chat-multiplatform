@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
@@ -70,7 +71,9 @@ internal class DeviceSessionsViewModel(
         generation: Long,
         action: DeviceRevocation?,
     ) {
-        _state.value = _state.value.copy(busy = true, error = null)
+        _state.update { current ->
+            if (current.generation == generation) current.copy(busy = true, error = null) else current
+        }
         operation =
             viewModelScope.launch {
                 if (action != null) {
@@ -82,25 +85,25 @@ internal class DeviceSessionsViewModel(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        finish(generation, DeviceSessionsState(generation, busy = false, error = DeviceSessionsError.REVOKE))
+                        finish(generation) { it.copy(busy = false, error = DeviceSessionsError.REVOKE) }
                         return@launch
                     }
                 }
                 try {
                     val sessions = repository.list(generation)
-                    finish(generation, DeviceSessionsState(generation, sessions, busy = false))
+                    finish(generation) { it.copy(sessions = sessions, busy = false, error = null) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    finish(generation, DeviceSessionsState(generation, busy = false, error = DeviceSessionsError.LOAD))
+                    finish(generation) { it.copy(busy = false, error = DeviceSessionsError.LOAD) }
                 }
             }
     }
 
     private fun finish(
         generation: Long,
-        result: DeviceSessionsState,
+        transform: (DeviceSessionsState) -> DeviceSessionsState,
     ) {
-        if (_state.value.generation == generation) _state.value = result
+        _state.update { current -> if (current.generation == generation) transform(current) else current }
     }
 }

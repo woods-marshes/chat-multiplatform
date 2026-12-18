@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.core.network.di
 
+import com.github.woodsmarshes.chat.core.common.di.PlatformContext
 import com.github.woodsmarshes.chat.core.network.api.rest.AdminApi
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleAnnotationApi
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
@@ -42,7 +43,13 @@ val networkModule =
                 httpEventBus = get(),
             )
         }
-        single { AuthApi(get(), platformDeviceName()) }
+        single {
+            val platformContext = get<PlatformContext>()
+            AuthApi(
+                client = get(),
+                deviceIdentityProvider = { platformDeviceIdentity(platformContext) },
+            )
+        }
         singleOf(::AdminApi)
         singleOf(::ContactApi)
         singleOf(::ConversationApi)
@@ -53,5 +60,3 @@ val networkModule =
         singleOf(::ArticleSpaceApi)
         singleOf(::RealtimeApi)
     }
-
-internal expect fun platformDeviceName(): String

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +46,7 @@ fun MediaActionPanel(
     val actions =
         listOf(
             MediaAction(strings.mediaImage, Icons.Default.Image, InputSelector.IMAGE),
+            MediaAction(strings.mediaVideo, Icons.Default.Videocam, InputSelector.VIDEO),
             MediaAction(strings.mediaFile, Icons.AutoMirrored.Filled.InsertDriveFile, InputSelector.FILE),
             MediaAction(strings.mediaVoice, Icons.Default.Mic, InputSelector.AUDIO),
         )

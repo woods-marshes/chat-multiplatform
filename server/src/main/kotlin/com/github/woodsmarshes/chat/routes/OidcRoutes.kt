@@ -90,7 +90,14 @@ internal fun Route.oidcRoutes(service: OidcService?) {
             post("/redeem") {
                 call.preventCaching()
                 val request = call.receive<OidcRedeemRequest>()
-                call.respond(service.redeem(request.attemptId, request.verifier, request.completion, call.deviceInfo(request.deviceName)))
+                call.respond(
+                    service.redeem(
+                        request.attemptId,
+                        request.verifier,
+                        request.completion,
+                        call.deviceInfo(request.deviceName, request.deviceId),
+                    ),
+                )
             }
         }
     }

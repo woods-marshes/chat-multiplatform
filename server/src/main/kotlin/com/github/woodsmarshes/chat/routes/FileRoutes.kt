@@ -15,7 +15,9 @@ import com.github.woodsmarshes.chat.core.contract.dto.conversation.UpdateConvers
 import com.github.woodsmarshes.chat.core.contract.dto.user.UpdateProfileRequest
 import com.github.woodsmarshes.chat.core.model.FileContent
 import com.github.woodsmarshes.chat.core.model.FileType
+import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.model.MediaContent
+import com.github.woodsmarshes.chat.publicOriginHost
 import com.github.woodsmarshes.chat.core.model.error.FileError
 import com.github.woodsmarshes.chat.exceptions.getOrThrow
 import com.github.woodsmarshes.chat.repository.AuthSessionRepository
@@ -28,10 +30,15 @@ import com.github.woodsmarshes.chat.utils.extractUserId
 import com.github.woodsmarshes.chat.utils.toHttpStatusCode
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.PartData
 import io.ktor.http.content.forEachPart
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.install
+import io.ktor.server.auth.authenticate
+import io.ktor.server.plugins.cors.routing.CORS
+import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.receiveMultipart
@@ -40,6 +47,7 @@ import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.route
 import io.ktor.util.logging.Logger
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readRemaining
@@ -321,6 +329,124 @@ fun Route.fileRoutes() {
             call.respondText(ticket, ContentType.Text.Plain)
         }
     }
+}
+
+fun Route.articleImageUploadRoutes() {
+    val fileService by inject<FileService>()
+    route("/v1/files/article-image") {
+        // Native WebViews load the editor from file/data origins, so this
+        // bearer-authenticated upload endpoint allows cross-origin browser
+        // requests. No cookies are used; the token must be sent explicitly.
+        install(CORS) {
+            anyHost()
+            allowHeader(HttpHeaders.Authorization)
+            allowHeader(HttpHeaders.ContentType)
+            allowMethod(HttpMethod.Post)
+            allowMethod(HttpMethod.Options)
+        }
+        authenticate {
+            rateLimit(RateLimitName("uploads")) {
+                routingPost {
+                    val maxBytes = maxBytesFor(FileType.IMAGE)
+                    val multipartData = call.receiveMultipart()
+                    var result: ImageContent? = null
+                    var error: FileError? = null
+                    var staged: FileService.StagedArticleImage? = null
+
+                    multipartData.forEachPart { part ->
+                        try {
+                            if (error != null) return@forEachPart
+                            if (part is PartData.FileItem) {
+                                if (staged != null) {
+                                    error = FileError.MultipleFiles
+                                    return@forEachPart
+                                }
+                                val stagedResult =
+                                    fileService.stageArticleImage(
+                                        rawFileName = part.originalFileName ?: "image.jpg",
+                                        mimeType = part.contentType?.toString(),
+                                    )
+                                val s = stagedResult.get()
+                                if (s == null) {
+                                    error = stagedResult.getError()
+                                    return@forEachPart
+                                }
+                                var finalizeSucceeded = false
+                                try {
+                                    val written = part.provider().copyToFileWithCap(s.file, maxBytes)
+                                    if (written == null) {
+                                        logger.warn("Article image upload rejected: exceeds cap of {} bytes", maxBytes)
+                                        error = FileError.FileTooLarge
+                                        return@forEachPart
+                                    }
+                                    staged = s
+                                    val media =
+                                        fileService.finalizeArticleImage(
+                                            staged = s,
+                                            mimeType = articleImageMimeType(part.contentType?.toString(), s.uniqueName),
+                                            byteSize = written,
+                                        )
+                                    if (media.isOk) finalizeSucceeded = true
+                                    result = media.getOrThrow()
+                                } finally {
+                                    if (!finalizeSucceeded) s.file.delete()
+                                }
+                            }
+                        } finally {
+                            part.dispose()
+                        }
+                    }
+
+                    val failure = error
+                    val success = result
+                    val outcome: Result<ImageContent, FileError> =
+                        when {
+                            failure != null -> Err(failure)
+                            success != null -> Ok(success)
+                            else -> Err(FileError.NoFileProvided)
+                        }
+                    outcome.mapBoth(
+                        success = { media ->
+                            call.respond(media.copy(url = call.resolveArticleImageUrl(media.url)))
+                        },
+                        failure = { call.respond(it.toHttpStatusCode(), it) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun articleImageMimeType(
+    contentType: String?,
+    uniqueName: String,
+): String =
+    contentType?.substringBefore(';')?.trim()?.takeIf { it.startsWith("image/", ignoreCase = true) }
+        ?: when (uniqueName.substringAfterLast('.', "").lowercase()) {
+            "png" -> "image/png"
+            "gif" -> "image/gif"
+            "webp" -> "image/webp"
+            "avif" -> "image/avif"
+            "heic" -> "image/heic"
+            "heif" -> "image/heif"
+            else -> "image/jpeg"
+        }
+
+private fun ApplicationCall.resolveArticleImageUrl(path: String): String {
+    if (path.startsWith("http://") || path.startsWith("https://")) return path
+    val configured =
+        application.environment.config
+            .propertyOrNull("article.publicOrigin")
+            ?.getString()
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    if (configured != null && publicOriginHost(configured) != null) return configured.trimEnd('/') + path
+    val origin = request.origin
+    if (origin.serverHost in setOf("localhost", "127.0.0.1", "::1", "[::1]")) {
+        val host = if (origin.serverHost == "::1") "[::1]" else origin.serverHost
+        return "${origin.scheme}://$host:${origin.serverPort}$path"
+    }
+    return path
 }
 
 fun Route.mediaPlaybackRoutes() {

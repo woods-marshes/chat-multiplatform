@@ -223,6 +223,7 @@ val ArticleEditorPage =
                 className = ClassName("editor-page")
                 error?.let { message -> p { +message } }
                 val token = session.jwtToken
+                val imageUploadUrl = "${network.baseUrl.trimEnd('/')}/v1/files/article-image"
                 if (token == null && article != null) p { +articleText("Waiting for an authenticated connection…") }
                 if (review != null && token != null) {
                     TiptapEditorBridge {
@@ -230,6 +231,7 @@ val ArticleEditorPage =
                         collabUrl = resolveCollabUrl(network)
                         roomId = if (invitation == "proposal") "draft:$review" else "review:$review"
                         this.token = token
+                        this.imageUploadUrl = imageUploadUrl
                         recoveryActor = session.user?.id?.toString()
                         recoveryInstance = network.baseUrl
                     }
@@ -260,6 +262,7 @@ val ArticleEditorPage =
                         collabUrl = resolveCollabUrl(network)
                         roomId = own?.let { "draft:${it.draftRoomId ?: it.id}" } ?: offlineRoom
                         this.token = token
+                        this.imageUploadUrl = imageUploadUrl
                         recoveryActor = session.user?.id?.toString()
                         recoveryInstance = network.baseUrl
                         val info = js("{}")

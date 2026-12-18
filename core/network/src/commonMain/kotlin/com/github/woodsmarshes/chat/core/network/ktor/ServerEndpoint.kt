@@ -3,6 +3,8 @@ package com.github.woodsmarshes.chat.core.network.ktor
 import com.github.woodsmarshes.chat.core.datastore.ServerConfigStore
 import io.ktor.util.sha256
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -117,6 +119,7 @@ class ServerEndpointProvider(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
+                    currentCoroutineContext().ensureActive()
                     null
                 }
             stored?.let { parseServerAddress(it).getOrNull() }?.let(::applyCommitted)

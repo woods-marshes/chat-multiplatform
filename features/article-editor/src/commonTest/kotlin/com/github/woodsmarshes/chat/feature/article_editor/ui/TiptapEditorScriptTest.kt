@@ -46,6 +46,7 @@ class TiptapEditorScriptTest {
                 collabUrl = "ws://127.0.0.1:1234",
                 roomId = "room-123",
                 token = "jwt.token.value",
+                imageUploadUrl = "http://127.0.0.1:9051/v1/files/article-image",
                 userInfoName = userName,
                 userInfoColor = "#34d399",
             )
@@ -62,6 +63,7 @@ class TiptapEditorScriptTest {
         assertEquals("ws://127.0.0.1:1234", parsedCollab.collabUrl)
         assertEquals("room-123", parsedCollab.roomId)
         assertEquals("jwt.token.value", parsedCollab.token)
+        assertEquals("http://127.0.0.1:9051/v1/files/article-image", parsedCollab.imageUploadUrl)
         assertNotNull(parsedCollab.userInfo)
         assertEquals(userName, parsedCollab.userInfo.name)
         assertEquals("#34d399", parsedCollab.userInfo.color)

@@ -63,7 +63,7 @@ function EditorApp() {
     window.__editorShell = {
       initialize: (_title, _content, options) => setConfig(current => current ?? JSON.parse(options ?? 'null')),
       updateToken: token => setConfig(current => current?.token === token || !current ? current : { ...current, token }),
-      command: action => command.current?.(action),
+      command: (action, payload) => command.current?.(action, payload),
       recoveryResult: (id, ok, data, version) => {
         const reply = storage.current.get(id);
         storage.current.delete(id);

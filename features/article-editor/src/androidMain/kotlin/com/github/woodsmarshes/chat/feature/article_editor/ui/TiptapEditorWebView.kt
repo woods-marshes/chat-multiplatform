@@ -1,5 +1,11 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import com.github.michaelbull.result.get
+import com.github.michaelbull.result.getError
+import com.github.woodsmarshes.chat.core.model.error.FileError
+import com.github.woodsmarshes.chat.core.network.api.rest.FileApi
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.theme.webViewThemeScript
 import com.github.woodsmarshes.chat.features.articleeditor.resources.Res
@@ -36,17 +46,22 @@ import dev.nucleusframework.webview.web.rememberWebViewNavigator
 import dev.nucleusframework.webview.web.rememberWebViewStateWithHTMLData
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.koin.compose.koinInject
+import java.net.URI
 
 private val json = Json { ignoreUnknownKeys = true }
 private val log = KotlinLogging.logger {}
 private const val EDITOR_READY_TIMEOUT_MS = 10_000L
+private const val PICKED_NAME_LIMIT = 512
 
 @Composable
 actual fun TiptapEditorWebView(
@@ -59,6 +74,7 @@ actual fun TiptapEditorWebView(
     collabUrl: String?,
     roomId: String?,
     token: String?,
+    imageUploadUrl: String?,
     userInfoName: String?,
     userInfoColor: String?,
     modifier: Modifier,
@@ -66,7 +82,9 @@ actual fun TiptapEditorWebView(
     recoveryInstance: String?,
     offlineEntry: Boolean,
 ) {
-    val recoveryDirectory = LocalContext.current.noBackupFilesDir.resolve("article-recovery")
+    val context = LocalContext.current
+    val fileApi = koinInject<FileApi>()
+    val recoveryDirectory = context.noBackupFilesDir.resolve("article-recovery")
     var attempt by remember { mutableStateOf(0) }
     var htmlContent by remember(attempt) { mutableStateOf<String?>(null) }
     var preparationFailed by remember(attempt) { mutableStateOf(false) }
@@ -113,6 +131,36 @@ actual fun TiptapEditorWebView(
         val state = rememberWebViewStateWithHTMLData(data = content)
         val navigator = rememberWebViewNavigator()
         val jsBridge = rememberWebViewJsBridge(navigator)
+        val imagePicker =
+            rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                recoveryScope.launch {
+                    val picked = withContext(Dispatchers.IO) { readPickedArticleImage(context, uri) }
+                    val script =
+                        when (picked) {
+                            is PickedImageResult.Failed -> buildEditorImageErrorScript(picked.errorKey)
+                            is PickedImageResult.Ready -> {
+                                val image = picked.image
+                                val upload =
+                                    fileApi.uploadArticleImage(
+                                        fileName = image.name,
+                                        mimeType = image.mime,
+                                        fileData = image.bytes,
+                                    ) { _, _ -> }
+                                val media = upload.get()
+                                if (media != null) {
+                                    buildEditorInsertImageScript(
+                                        resolveArticleImageUrl(media.url, imageUploadUrl),
+                                        image.name,
+                                    )
+                                } else {
+                                    buildEditorImageErrorScript(articleImageErrorKey(upload.getError()))
+                                }
+                            }
+                        }
+                    navigator.evaluateJavaScript(script)
+                }
+            }
 
         var writable by remember { mutableStateOf(false) }
         var isJsReady by remember { mutableStateOf(false) }
@@ -264,6 +312,7 @@ actual fun TiptapEditorWebView(
                         collabUrl = collabUrl,
                         roomId = roomId,
                         token = token,
+                        imageUploadUrl = imageUploadUrl,
                         userInfoName = userInfoName,
                         userInfoColor = userInfoColor,
                         recoveryActor = recoveryActor,
@@ -311,7 +360,11 @@ actual fun TiptapEditorWebView(
                         val actions = editorToolbarActions(LocalStrings.current)
                         actions.filter { writable || it.second == "history" }.forEach { (label, action) ->
                             TextButton(onClick = {
-                                navigator.evaluateJavaScript("window.__editorShell.command('$action');")
+                                if (action == "image") {
+                                    imagePicker.launch("image/*")
+                                } else {
+                                    navigator.evaluateJavaScript("window.__editorShell.command('$action');")
+                                }
                             }) {
                                 Text(label)
                             }
@@ -338,3 +391,96 @@ private fun editorToolbarActions(strings: com.github.woodsmarshes.chat.lyricist.
         strings.articleToolImage to "image",
         strings.articleHistory to "history",
     )
+
+internal data class PickedArticleImage(
+    val bytes: ByteArray,
+    val mime: String,
+    val name: String,
+)
+
+internal sealed interface PickedImageResult {
+    data class Ready(
+        val image: PickedArticleImage,
+    ) : PickedImageResult
+
+    data class Failed(
+        val errorKey: String,
+    ) : PickedImageResult
+}
+
+private fun readPickedArticleImage(
+    context: Context,
+    uri: Uri,
+): PickedImageResult {
+    val resolver = context.contentResolver
+    val name =
+        resolver
+            .queryDisplayName(uri)
+            ?.takeIf { it.isNotBlank() }
+            ?.take(PICKED_NAME_LIMIT)
+            ?: "image"
+    val mime = resolver.resolveImageMime(uri, name)
+    val bytes =
+        try {
+            resolver.openInputStream(uri)?.use { input -> input.readBytes() }
+        } catch (_: Exception) {
+            null
+        }
+    if (bytes == null || bytes.isEmpty()) return PickedImageResult.Failed("Could not process this image.")
+    return PickedImageResult.Ready(PickedArticleImage(bytes, mime, name))
+}
+
+private fun articleImageErrorKey(error: FileError?): String =
+    when (error) {
+        FileError.FileTooLarge -> "The image exceeds the server size limit."
+        FileError.UnsupportedFormat -> "Unsupported image format."
+        FileError.ProcessingFailed, FileError.NoFileProvided, FileError.MultipleFiles -> "Could not process this image."
+        FileError.UploadFailed, FileError.IoError, is FileError.Unknown, null ->
+            "Image upload failed. Check your connection and try again."
+    }
+
+private fun ContentResolver.queryDisplayName(uri: Uri): String? =
+    runCatching {
+        query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull()
+
+private fun ContentResolver.resolveImageMime(
+    uri: Uri,
+    name: String,
+): String {
+    val type = getType(uri)?.substringBefore(';')?.trim()?.lowercase()
+    if (!type.isNullOrEmpty() && type !in setOf("image/*", "*/*", "application/octet-stream")) return type
+    return when (name.substringAfterLast('.', "").lowercase()) {
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        else -> type ?: "application/octet-stream"
+    }
+}
+
+internal fun resolveArticleImageUrl(
+    url: String,
+    imageUploadUrl: String?,
+): String {
+    if (url.startsWith("http://") || url.startsWith("https://")) return url
+    if (imageUploadUrl.isNullOrBlank()) return url
+    return runCatching { URI(imageUploadUrl).resolve(url).toString() }.getOrDefault(url)
+}
+
+internal fun buildEditorInsertImageScript(
+    url: String,
+    name: String,
+): String {
+    val urlLiteral = json.encodeToString(String.serializer(), url)
+    val nameLiteral = json.encodeToString(String.serializer(), name)
+    return "window.__editorShell && window.__editorShell.command('insert-image', " +
+        "{ url: $urlLiteral, name: $nameLiteral });"
+}
+
+internal fun buildEditorImageErrorScript(errorKey: String): String {
+    val key = json.encodeToString(String.serializer(), errorKey)
+    return "window.__editorShell && window.__editorShell.command('image-error', { key: $key });"
+}

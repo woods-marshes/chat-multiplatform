@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.core.ui.components.item
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
@@ -17,11 +19,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.ui.theme.isMiuixTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -29,7 +36,9 @@ import top.yukonga.miuix.kmp.basic.BasicComponentColors
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.Next
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
@@ -99,12 +108,7 @@ fun SettingsItem(
                         if (trailing != null) {
                             trailing()
                         } else if (onClick != null) {
-                            MiuixIcon(
-                                imageVector = MiuixIcons.Basic.ArrowRight,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                            )
+                            MiuixNextArrow()
                         }
                     }
                 } else {
@@ -155,6 +159,30 @@ fun SettingsItem(
             }
         }
     }
+}
+
+@Composable
+private fun MiuixNextArrow() {
+    val tint = MiuixTheme.colorScheme.onSurfaceVariantActions
+    val tintFilter = remember(tint) { ColorFilter.tint(tint) }
+    val layoutDirection = LocalLayoutDirection.current
+    val flipModifier =
+        if (layoutDirection == LayoutDirection.Rtl) {
+            Modifier.graphicsLayer { scaleX = -1f }
+        } else {
+            Modifier
+        }
+    Image(
+        modifier =
+            Modifier
+                .size(width = 10.dp, height = 16.dp)
+                .wrapContentSize(unbounded = true)
+                .size(width = 12.dp, height = 32.dp)
+                .then(flipModifier),
+        painter = rememberSymbolPainter(MiuixIcons.Symbol.Next, weight = SymbolWeights.Light),
+        contentDescription = null,
+        colorFilter = tintFilter,
+    )
 }
 
 @Composable

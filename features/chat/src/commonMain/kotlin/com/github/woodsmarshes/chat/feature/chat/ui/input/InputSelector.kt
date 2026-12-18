@@ -4,6 +4,7 @@ enum class InputSelector {
     NONE,
     EMOJI,
     IMAGE,
+    VIDEO,
     FILE,
     AUDIO,
 }

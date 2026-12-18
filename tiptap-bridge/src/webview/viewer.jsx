@@ -97,11 +97,11 @@ function ViewerApp() {
   const shellPadding = 'clamp(16px, 3vw, 40px)';
   const style = {
     padding: shellPadding,
+    paddingBottom: `calc(${shellPadding} + ${marks ? '72px' : '0px'} + var(--viewer-safe-bottom, 0px))`,
     maxWidth: '72rem',
     margin: '0 auto',
     boxSizing: 'border-box',
   };
-  if (marks) style.paddingBottom = `calc(${shellPadding} + 72px)`;
 
   return (
     <div className="article-view" style={style}>

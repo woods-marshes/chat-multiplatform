@@ -8,6 +8,7 @@ import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.model.error.FileError
 import com.github.woodsmarshes.chat.repository.ConversationParticipantRepository
 import com.github.woodsmarshes.chat.repository.PrivateFileRepository
+import com.github.woodsmarshes.chat.utils.FfmpegImageDecoder
 import com.github.woodsmarshes.chat.utils.MediaProbe
 import com.github.woodsmarshes.chat.utils.WaveformGenerator
 import com.github.woodsmarshes.chat.utils.isPrivateAttachmentKey
@@ -16,6 +17,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -26,6 +28,7 @@ import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -194,6 +197,201 @@ class FileServiceUploadTest {
             assertTrue(thumbFile.isFile, "the thumbnail must be on disk")
             stored += File("private-uploads/file", key)
             coVerify(exactly = 1) { privateFileRepository.registerUpload(any(), any(), any()) }
+        }
+
+    @Test
+    fun articleImagesAreStoredPubliclyWithoutReEncoding() =
+        runBlocking {
+            val bytes = pngBytes(640, 480)
+            val staged = assertNotNull(service.stageArticleImage("photo.png", "image/png").get())
+            stored += staged.file
+            staged.file.writeBytes(bytes)
+
+            val media = assertNotNull(service.finalizeArticleImage(staged, "image/png", bytes.size.toLong()).get())
+
+            assertTrue(media.url.startsWith("/uploads/article/"), "article images must use a public upload URL")
+            assertTrue(media.url.endsWith(".png"))
+            assertEquals(640, media.width)
+            assertEquals(480, media.height)
+            assertEquals(bytes.size.toLong(), media.size)
+            assertContentEquals(bytes, staged.file.readBytes())
+        }
+
+    @Test
+    fun invalidArticleImagesAreRejectedAndRemoved() =
+        runBlocking {
+            assertEquals(FileError.UnsupportedFormat, service.stageArticleImage("diagram.svg", "image/svg+xml").getError())
+
+            val staged = assertNotNull(service.stageArticleImage("broken.png", "image/png").get())
+            val result = service.finalizeArticleImage(staged, "image/png", 9)
+            assertEquals(FileError.UnsupportedFormat, result.getError())
+            assertFalse(staged.file.exists(), "rejected article images must be deleted")
+        }
+
+    @Test
+    fun imageWithUnsupportedImageIoBytesFallsBackToManagedFfmpegDecode() =
+        runBlocking {
+            var decodedTemp: File? = null
+            mockkObject(FfmpegImageDecoder)
+            try {
+                every { FfmpegImageDecoder.probe(any(), any()) } returns
+                    FfmpegImageDecoder.ProbeResult.Dimensions(640, 480)
+                every { FfmpegImageDecoder.decode(any(), any(), any()) } answers {
+                    val output = arg<File>(1)
+                    decodedTemp = output
+                    output.writeBytes(pngBytes(640, 480))
+                    true
+                }
+
+                val media =
+                    service
+                        .uploadFile(
+                            fileType = FileType.IMAGE,
+                            fileName = "mislabeled-heic.png",
+                            fileData = "not a format ImageIO can decode".toByteArray(),
+                            mimeType = "image/png",
+                            uploaderId = Uuid.random(),
+                        ).get()
+
+                val image = assertNotNull(media) as ImageContent
+                assertEquals(640, image.width)
+                assertEquals(480, image.height)
+                assertNotNull(image.blurHash)
+                val thumbnailUrl = assertNotNull(image.thumbnailUrl)
+                assertEquals("${image.url}?variant=preview", thumbnailUrl)
+                val key = image.url.substringAfterLast('/')
+                val originalFile = File("private-uploads/file", key)
+                val thumbFile = File("private-uploads/file", "thumb_$key")
+                stored += originalFile
+                stored += thumbFile
+                assertTrue(originalFile.isFile, "the staged original stays in place")
+                assertTrue(thumbFile.isFile, "the thumbnail must be generated from the decoded image")
+                assertFalse(assertNotNull(decodedTemp).exists(), "the temporary decoded image must be removed")
+                coVerify(exactly = 1) { privateFileRepository.registerUpload(any(), any(), any()) }
+            } finally {
+                unmockkObject(FfmpegImageDecoder)
+            }
+        }
+
+    @Test
+    fun ffmpegImageFallbackRejectsOversizedDimensionsBeforeDecode() =
+        runBlocking {
+            val smallBudget =
+                FileService(
+                    privateFileRepository = privateFileRepository,
+                    maxImagePixels = 1_000_000L,
+                )
+            smallBudget.ensureUploadDirectories()
+            mockkObject(FfmpegImageDecoder)
+            try {
+                every { FfmpegImageDecoder.probe(any(), any()) } returns
+                    FfmpegImageDecoder.ProbeResult.Dimensions(1200, 1200)
+                every { FfmpegImageDecoder.decode(any(), any(), any()) } throws AssertionError("decode must not run")
+                val before = File("private-uploads/file").listFiles()?.size ?: 0
+
+                val result =
+                    smallBudget.uploadFile(
+                        FileType.IMAGE,
+                        "mislabeled-heic.png",
+                        "not a format ImageIO can decode".toByteArray(),
+                        "image/png",
+                    )
+
+                assertEquals(FileError.FileTooLarge, result.getError())
+                verify(exactly = 0) { FfmpegImageDecoder.decode(any(), any(), any()) }
+                assertEquals(before, File("private-uploads/file").listFiles()?.size ?: 0)
+            } finally {
+                unmockkObject(FfmpegImageDecoder)
+            }
+        }
+
+    @Test
+    fun ffmpegImageProbeTimeoutFailsUpload() =
+        runBlocking {
+            mockkObject(FfmpegImageDecoder)
+            try {
+                every { FfmpegImageDecoder.probe(any(), any()) } returns
+                    FfmpegImageDecoder.ProbeResult.Failure(FfmpegImageDecoder.FailureReason.TIMED_OUT)
+                every { FfmpegImageDecoder.decode(any(), any(), any()) } throws AssertionError("decode must not run")
+                val before = File("private-uploads/file").listFiles()?.size ?: 0
+
+                val result =
+                    service.uploadFile(
+                        FileType.IMAGE,
+                        "mislabeled-heic.png",
+                        "not a format ImageIO can decode".toByteArray(),
+                        "image/png",
+                    )
+
+                assertEquals(FileError.ProcessingFailed, result.getError())
+                verify(exactly = 0) { FfmpegImageDecoder.decode(any(), any(), any()) }
+                assertEquals(before, File("private-uploads/file").listFiles()?.size ?: 0)
+            } finally {
+                unmockkObject(FfmpegImageDecoder)
+            }
+        }
+
+    @Test
+    fun ffmpegImageDecodeFailureRemovesTemporaryOutput() =
+        runBlocking {
+            var decodedTemp: File? = null
+            mockkObject(FfmpegImageDecoder)
+            try {
+                every { FfmpegImageDecoder.probe(any(), any()) } returns
+                    FfmpegImageDecoder.ProbeResult.Dimensions(320, 240)
+                every { FfmpegImageDecoder.decode(any(), any(), any()) } answers {
+                    decodedTemp = arg<File>(1)
+                    false
+                }
+
+                val result =
+                    service.uploadFile(
+                        FileType.IMAGE,
+                        "mislabeled-heic.png",
+                        "not a format ImageIO can decode".toByteArray(),
+                        "image/png",
+                    )
+
+                assertEquals(FileError.ProcessingFailed, result.getError())
+                assertFalse(assertNotNull(decodedTemp).exists(), "temporary decode output must be removed after failure")
+            } finally {
+                unmockkObject(FfmpegImageDecoder)
+            }
+        }
+
+    @Test
+    fun avatarWithUnsupportedImageIoBytesFallsBackToManagedFfmpegDecode() =
+        runBlocking {
+            mockkObject(FfmpegImageDecoder)
+            try {
+                every { FfmpegImageDecoder.probe(any(), any()) } returns
+                    FfmpegImageDecoder.ProbeResult.Dimensions(640, 480)
+                every { FfmpegImageDecoder.decode(any(), any(), any()) } answers {
+                    arg<File>(1).writeBytes(pngBytes(640, 480))
+                    true
+                }
+
+                val media =
+                    service
+                        .uploadFile(
+                            fileType = FileType.AVATAR,
+                            fileName = "avatar.heic",
+                            fileData = "not a format ImageIO can decode".toByteArray(),
+                            mimeType = "image/heic",
+                        ).get()
+
+                val image = assertNotNull(media) as ImageContent
+                val originalFile = File(image.url.removePrefix("/"))
+                stored += originalFile
+                assertEquals(400, image.width)
+                assertEquals(400, image.height)
+                assertEquals("image/jpeg", image.mimeType)
+                val processed = assertNotNull(ImageIO.read(originalFile))
+                assertEquals(400, processed.width)
+                assertEquals(400, processed.height)
+            } finally {
+                unmockkObject(FfmpegImageDecoder)
+            }
         }
 
     @Test

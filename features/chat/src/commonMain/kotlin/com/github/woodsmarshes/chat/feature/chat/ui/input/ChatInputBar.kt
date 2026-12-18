@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -66,9 +67,10 @@ import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleColors
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.AddCircle
-import top.yukonga.miuix.kmp.icon.extended.Mic
-import top.yukonga.miuix.kmp.icon.extended.Send
+import top.yukonga.miuix.kmp.icon.symbol.AddCircle
+import top.yukonga.miuix.kmp.icon.symbol.Mic
+import top.yukonga.miuix.kmp.icon.symbol.Send
+import top.yukonga.miuix.kmp.symbol.Symbol
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Total window allowed for the platform IME to *start* after a handoff request. */
@@ -89,6 +91,7 @@ fun ChatInputBar(
     replyTo: MessageUiModel? = null,
     onClearReply: (() -> Unit)? = null,
     onImageClick: (() -> Unit)? = null,
+    onVideoClick: (() -> Unit)? = null,
     onFileClick: (() -> Unit)? = null,
     onVoiceClick: (() -> Unit)? = null,
     enabled: Boolean = true,
@@ -249,9 +252,10 @@ fun ChatInputBar(
                 },
                 enabled = enabled,
             ) {
-                Icon(
-                    imageVector = MiuixIcons.AddCircle,
+                Symbol(
+                    symbol = MiuixIcons.Symbol.AddCircle,
                     contentDescription = strings.attachmentCd,
+                    modifier = Modifier.size(24.dp),
                     tint =
                         if (currentSelector == InputSelector.IMAGE) {
                             bubbleColors.inputSendIconTint
@@ -332,9 +336,10 @@ fun ChatInputBar(
                 },
                 enabled = enabled && !isSending,
             ) {
-                Icon(
-                    imageVector = if (hasText) MiuixIcons.Send else MiuixIcons.Mic,
+                Symbol(
+                    symbol = if (hasText) MiuixIcons.Symbol.Send else MiuixIcons.Symbol.Mic,
                     contentDescription = if (hasText) strings.sendCd else strings.voiceCd,
+                    modifier = Modifier.size(24.dp),
                     tint =
                         if (hasText) {
                             bubbleColors.inputSendIconTint
@@ -379,6 +384,7 @@ fun ChatInputBar(
                             panelState.close()
                             when (selector) {
                                 InputSelector.IMAGE -> onImageClick?.invoke()
+                                InputSelector.VIDEO -> onVideoClick?.invoke()
                                 InputSelector.FILE -> onFileClick?.invoke()
                                 InputSelector.AUDIO -> onVoiceClick?.invoke()
                                 else -> Unit

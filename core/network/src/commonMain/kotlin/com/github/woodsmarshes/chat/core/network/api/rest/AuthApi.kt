@@ -11,6 +11,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.auth.OidcRedeemResponse
 import com.github.woodsmarshes.chat.core.contract.dto.auth.OidcStartRequest
 import com.github.woodsmarshes.chat.core.contract.dto.auth.OidcStartResponse
 import com.github.woodsmarshes.chat.core.contract.dto.auth.RegisterRequest
+import com.github.woodsmarshes.chat.core.network.di.DeviceIdentity
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.chat.core.network.ktor.bindEndpoint
 import com.github.woodsmarshes.chat.core.network.ktor.requireCredentialGeneration
@@ -28,6 +29,8 @@ import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import io.ktor.http.encodedPath
 import io.ktor.util.sha256
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -36,7 +39,17 @@ import kotlin.uuid.Uuid
 class AuthApi(
     private val client: HttpClient,
     private val deviceName: String? = null,
+    private val deviceId: String? = null,
+    private val deviceIdentityProvider: (() -> DeviceIdentity)? = null,
 ) {
+    private val deferredIdentity: Lazy<DeviceIdentity>? =
+        deviceIdentityProvider?.let { provider -> lazy { provider() } }
+
+    private suspend fun resolveDeviceIdentity(): DeviceIdentity {
+        val deferred = deferredIdentity ?: return DeviceIdentity(deviceName, deviceId)
+        return withContext(Dispatchers.Default) { deferred.value }
+    }
+
     suspend fun listSessions(generation: Long): AuthSessionListResponse =
         client.get(V1.Users.Me.Sessions()) { requireCredentialGeneration(generation) }.body()
 
@@ -93,11 +106,20 @@ class AuthApi(
     ): AuthResponse {
         require(isOidcCompletionCode(completion))
         if (handoff.isExpired()) throw OidcRedeemException(expired = true)
+        val identity = resolveDeviceIdentity()
         val result =
             client
                 .post("/v1/auth/oidc/redeem") {
                     bindEndpoint(handoff.endpoint)
-                    setBody(OidcRedeemRequest(handoff.attemptId, handoff.verifier, completion, deviceName))
+                    setBody(
+                        OidcRedeemRequest(
+                            handoff.attemptId,
+                            handoff.verifier,
+                            completion,
+                            identity.deviceName,
+                            identity.deviceId,
+                        ),
+                    )
                 }.body<OidcRedeemResponse>()
         return result.session?.takeIf { result.status == "complete" }
             ?: throw OidcRedeemException(expired = handoff.isExpired())
@@ -108,8 +130,9 @@ class AuthApi(
         email: String,
         password: String,
         endpoint: NetworkConfig,
-    ): AuthResponse =
-        client
+    ): AuthResponse {
+        val identity = resolveDeviceIdentity()
+        return client
             .post(V1.Auth.Register()) {
                 bindEndpoint(endpoint)
                 setBody(
@@ -117,27 +140,32 @@ class AuthApi(
                         username = username,
                         email = email,
                         password = password,
-                        deviceName = deviceName,
+                        deviceName = identity.deviceName,
+                        deviceId = identity.deviceId,
                     ),
                 )
             }.body()
+    }
 
     suspend fun login(
         email: String,
         password: String,
         endpoint: NetworkConfig,
-    ): AuthResponse =
-        client
+    ): AuthResponse {
+        val identity = resolveDeviceIdentity()
+        return client
             .post(V1.Auth.Login()) {
                 bindEndpoint(endpoint)
                 setBody(
                     LoginRequest(
                         email = email,
                         password = password,
-                        deviceName = deviceName,
+                        deviceName = identity.deviceName,
+                        deviceId = identity.deviceId,
                     ),
                 )
             }.body()
+    }
 
     suspend fun refreshToken(
         refreshToken: String,

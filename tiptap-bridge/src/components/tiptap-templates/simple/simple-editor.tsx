@@ -70,7 +70,7 @@ import { useIsBreakpoint } from "@/hooks/use-is-breakpoint"
 import { ThemeToggle } from "@/components/tiptap-templates/simple/theme-toggle"
 
 // --- Lib ---
-import { handleImageUpload, MAX_FILE_SIZE } from "@/lib/tiptap-utils"
+import { articleImageErrorKey, uploadArticleImage } from "@/article-image.js"
 
 // --- Styles ---
 import "@/components/tiptap-templates/simple/simple-editor.scss"
@@ -238,10 +238,11 @@ interface SimpleEditorProps {
   shellPhase?: (phase: string) => void
   nativeToolbar?: boolean
   offlineEntry?: boolean
-  nativeCommands?: (run: ((action: string) => void) | null) => void
+  nativeCommands?: (run: ((action: string, payload?: any) => void) | null) => void
   collabUrl?: string
   roomId?: string
   token?: string
+  imageUploadUrl?: string
   userInfo?: { name: string; color: string }
 }
 
@@ -257,6 +258,7 @@ function RoomEditor({
   collabUrl, 
   roomId, 
   token, 
+  imageUploadUrl,
   userInfo
  }: SimpleEditorProps & { changeRoom: (id: string, main?: boolean) => void; hostRoom: boolean; isolatedEntry: boolean }) {
   const isMobile = useIsBreakpoint()
@@ -454,10 +456,17 @@ function RoomEditor({
       Selection,
       ImageUploadNode.configure({
         accept: "image/*",
-        maxSize: MAX_FILE_SIZE,
+        maxSize: 0,
         limit: 3,
-        upload: handleImageUpload,
-        onError: (error) => console.error("Upload failed:", error),
+        upload: (file, onProgress, abortSignal) =>
+          uploadArticleImage(file, {
+            uploadUrl: imageUploadUrl,
+            token,
+            onProgress,
+            signal: abortSignal,
+          }),
+        onSuccess: () => setNotice(''),
+        onError: (error) => setNotice(articleText(articleImageErrorKey(error))),
       }),
       ...(provider ? [
         Collaboration.configure({
@@ -498,6 +507,22 @@ function RoomEditor({
       setMobileView("main")
     }
   }, [isMobile, mobileView])
+
+  const insertImageFile = useCallback((file: File) => {
+    if (!editor?.isEditable) return
+    const anchor = editor.state.selection.getBookmark()
+    const before = editor.state.doc
+    setNotice('')
+    void uploadArticleImage(file, { uploadUrl: imageUploadUrl, token }).then(src => {
+      if (editor.isDestroyed || !editor.isEditable || editor.state.doc !== before) return
+      const { from, to } = anchor.resolve(editor.state.doc)
+      editor.chain().focus().setTextSelection({ from, to }).setImage({ src, alt: file.name }).run()
+      setNotice('')
+    }).catch(error => {
+      const key = articleImageErrorKey(error)
+      if (key) setNotice(articleText(key))
+    })
+  }, [editor, imageUploadUrl, token])
 
   function assignBlockIds() {
     if (!editor) return
@@ -620,9 +645,24 @@ function RoomEditor({
 
   useEffect(() => {
     if (!editor || !nativeCommands) return
-    nativeCommands(action => {
+    nativeCommands((action, payload) => {
       if (action === 'history') { root.current?.querySelector<HTMLButtonElement>('.article-history-entry')?.click(); return }
       if (action === 'title') { titleInput.current?.focus(); return }
+      if (action === 'image-error') {
+        if (payload && typeof payload.key === 'string' && payload.key) setNotice(articleText(payload.key))
+        return
+      }
+      if (action === 'insert-image') {
+        const src = payload && typeof payload.url === 'string' ? payload.url : ''
+        const alt = payload && typeof payload.name === 'string' && payload.name ? payload.name : 'image'
+        if (!src || !editor.isEditable) {
+          setNotice(articleText('Could not process this image.'))
+          return
+        }
+        editor.chain().focus().setImage({ src, alt }).run()
+        setNotice('')
+        return
+      }
       if (!editor.isEditable || editor.view.composing) return
       const chain = editor.chain().focus()
       if (action === 'bold') chain.toggleBold().run()
@@ -633,7 +673,7 @@ function RoomEditor({
       }
     })
     return () => nativeCommands(null)
-  }, [editor, nativeCommands])
+  }, [editor, nativeCommands, insertImageFile])
 
   const status = revoked ? 'revoked'
     : readOnly ? 'readonly'
@@ -736,17 +776,7 @@ function RoomEditor({
           {nativeToolbar && <input ref={uploadInput} type="file" accept="image/*" hidden onChange={event => {
             const file = event.target.files?.[0]
             event.target.value = ''
-            if (!file || !editor?.isEditable) return
-            if (file.size > 512 * 1024 || !/^image\/(?:png|jpeg|gif|webp)$/.test(file.type)) { setNotice(articleText("Choose a PNG, JPEG, GIF or WebP up to 512 KB")); return }
-            const anchor = editor.state.selection.getBookmark()
-            const before = editor.state.doc
-            const reader = new FileReader()
-            reader.onload = () => {
-              if (editor.isDestroyed || !editor.isEditable || editor.state.doc !== before || typeof reader.result !== 'string') return
-              const { from, to } = anchor.resolve(editor.state.doc)
-              editor.chain().focus().setTextSelection({ from, to }).setImage({ src: reader.result, alt: file.name }).run()
-            }
-            reader.readAsDataURL(file)
+            if (file) insertImageFile(file)
           }} />}
           <EditorContent
             editor={editor}

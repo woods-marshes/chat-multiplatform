@@ -33,7 +33,7 @@ import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleColors
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleShapes
 import com.github.woodsmarshes.chat.core.ui.utils.formatDuration
 import com.github.woodsmarshes.chat.core.ui.utils.formatFileSize
-import com.github.woodsmarshes.chat.feature.chat.ui.rememberChatImageRequest
+import com.github.woodsmarshes.chat.feature.chat.ui.rememberCachedChatImageRequest
 import com.github.woodsmarshes.chat.feature.chat.ui.rememberChatMediaSource
 
 @Composable
@@ -49,7 +49,7 @@ fun VideoBubble(
     val bubbleColors = LocalBubbleColors.current
     val bubbleShapes = LocalBubbleShapes.current
     val shape = bubbleShapes.mediaBubble
-    val cover = rememberChatImageRequest(rememberChatMediaSource(content.coverUrl))
+    val cover = rememberCachedChatImageRequest(rememberChatMediaSource(content.coverUrl, loadImmediately = false))
     val bgColor = if (isOwnMessage) bubbleColors.ownBackground.copy(alpha = 0.85f) else bubbleColors.otherBackground
 
     Column(
@@ -89,19 +89,18 @@ fun VideoBubble(
                     )
                 }
             } else {
-                if (cover != null) {
-                    SubcomposeAsyncImage(
-                        model = cover,
-                        contentDescription = content.fileName,
-                        modifier = Modifier.fillMaxWidth().height(180.dp),
-                        contentScale = ContentScale.Crop,
-                        error = {
-                            VideoPlaceholder(bubbleColors.iconTint, size = 40.dp)
-                        },
-                    )
-                } else {
-                    VideoPlaceholder(bubbleColors.iconTint, size = 48.dp)
-                }
+                SubcomposeAsyncImage(
+                    model = cover,
+                    contentDescription = content.fileName,
+                    modifier = Modifier.fillMaxWidth().height(180.dp),
+                    contentScale = ContentScale.Crop,
+                    loading = {
+                        VideoPlaceholder(bubbleColors.iconTint, size = 48.dp)
+                    },
+                    error = {
+                        VideoPlaceholder(bubbleColors.iconTint, size = 40.dp)
+                    },
+                )
 
                 // Centered play button overlay
                 Box(

@@ -100,12 +100,14 @@ kotlin {
             dependencies {
                 implementation(ktorLibs.client.cio)
                 implementation(ktorLibs.client.okhttp)
+                implementation(libs.nucleus.system.info)
             }
         }
 
         webMain {
             dependencies {
                 implementation(ktorLibs.client.js)
+                implementation(libs.kotlinx.browser)
             }
         }
     }

@@ -35,7 +35,12 @@ kotlin {
             }
         }
         jvmMain.dependencies { implementation(libs.nucleus.webview) }
-        matching { it.name == "androidMain" }.configureEach { dependencies { implementation(libs.nucleus.webview) } }
+        matching { it.name == "androidMain" }.configureEach {
+            dependencies {
+                implementation(libs.nucleus.webview)
+                implementation(libs.androidx.activity.compose)
+            }
+        }
         wasmJsMain.dependencies { implementation(libs.nucleus.webview) }
     }
 }

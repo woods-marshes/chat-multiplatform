@@ -18,6 +18,7 @@ actual fun TiptapEditorWebView(
     collabUrl: String?,
     roomId: String?,
     token: String?,
+    imageUploadUrl: String?,
     userInfoName: String?,
     userInfoColor: String?,
     modifier: Modifier,

@@ -6,6 +6,7 @@ import com.github.michaelbull.result.Err
 import com.github.woodsmarshes.chat.base.jwt.TokenClaim
 import com.github.woodsmarshes.chat.base.jwt.TokenConfig
 import com.github.woodsmarshes.chat.base.jwt.TokenServiceImpl
+import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.model.MessageCategory
 import com.github.woodsmarshes.chat.core.model.MessageRenderType
@@ -31,6 +32,7 @@ import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
 import io.ktor.client.request.head
 import io.ktor.client.request.header
+import io.ktor.client.request.options
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -410,6 +412,105 @@ class FileRoutesTest {
 
             assertEquals(HttpStatusCode.InternalServerError, response.status)
             assertEquals(before + 1, avatarDir.listFiles()?.size ?: 0)
+        }
+
+    @Test
+    fun articleImageUploadUsesImageLimitServesPublicUrlAndAllowsWebViewOrigins() =
+        testApplication {
+            environment { config = ApplicationConfig("application-test.conf") }
+            startApplication()
+            val token = tokenFor()
+            val articleDir = File("uploads/article").apply { mkdirs() }
+            val before = articleDir.listFiles()?.size ?: 0
+            val png = smallPng()
+
+            val preflight =
+                client.options("/v1/files/article-image") {
+                    header("Origin", "null")
+                    header("Access-Control-Request-Method", "POST")
+                    header("Access-Control-Request-Headers", "authorization")
+                }
+            assertEquals(HttpStatusCode.OK, preflight.status)
+            assertEquals("*", preflight.headers["Access-Control-Allow-Origin"])
+
+            val response =
+                client.post("/v1/files/article-image") {
+                    header("Origin", "null")
+                    header(HttpHeaders.Accept, ContentType.Application.Json.toString())
+                    bearerAuth(token)
+                    setBody(
+                        MultiPartFormDataContent(
+                            formData {
+                                append(
+                                    "file",
+                                    png,
+                                    Headers.build {
+                                        append(HttpHeaders.ContentType, ContentType.Image.PNG.toString())
+                                        append(HttpHeaders.ContentDisposition, "filename=\"article.png\"")
+                                    },
+                                )
+                            },
+                        ),
+                    )
+                }
+            assertEquals(HttpStatusCode.OK, response.status)
+            val image = ProjectJson.decodeFromString(ImageContent.serializer(), response.bodyAsText())
+            assertTrue(image.url.endsWith(".png"), "upload should return the public image URL")
+            val servedPath =
+                if (image.url.startsWith("http://") || image.url.startsWith("https://")) {
+                    java.net.URI(image.url).path
+                } else {
+                    image.url
+                }
+            val served = client.get(servedPath)
+            assertEquals(HttpStatusCode.OK, served.status)
+            assertContentEquals(png, served.body<ByteArray>())
+            val uploadedName = servedPath.substringAfterLast('/')
+            val uploadedFile = File("uploads/article", uploadedName)
+            assertTrue(uploadedFile.isFile)
+            uploadedFile.delete()
+
+            val oversized =
+                client.post("/v1/files/article-image") {
+                    bearerAuth(token)
+                    setBody(
+                        MultiPartFormDataContent(
+                            formData {
+                                append(
+                                    "file",
+                                    ByteArray(5 * 1024 * 1024 + 1),
+                                    Headers.build {
+                                        append(HttpHeaders.ContentType, ContentType.Image.PNG.toString())
+                                        append(HttpHeaders.ContentDisposition, "filename=\"huge.png\"")
+                                    },
+                                )
+                            },
+                        ),
+                    )
+                }
+            assertEquals(HttpStatusCode.PayloadTooLarge, oversized.status, oversized.bodyAsText())
+
+            val invalid =
+                client.post("/v1/files/article-image") {
+                    bearerAuth(token)
+                    setBody(
+                        MultiPartFormDataContent(
+                            formData {
+                                append(
+                                    "file",
+                                    "not an image".toByteArray(),
+                                    Headers.build {
+                                        append(HttpHeaders.ContentType, ContentType.Image.PNG.toString())
+                                        append(HttpHeaders.ContentDisposition, "filename=\"broken.png\"")
+                                    },
+                                )
+                            },
+                        ),
+                    )
+                }
+            assertEquals(HttpStatusCode.UnsupportedMediaType, invalid.status, invalid.bodyAsText())
+
+            assertEquals(before, articleDir.listFiles()?.size ?: 0)
         }
 
     @Test

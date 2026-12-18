@@ -35,6 +35,7 @@ data class DeviceInfo(
     val deviceName: String? = null,
     val userAgent: String? = null,
     val ipAddress: String? = null,
+    val deviceId: String? = null,
 )
 
 class AuthService(
@@ -204,6 +205,7 @@ class AuthService(
                 deviceName = deviceInfo.deviceName,
                 userAgent = deviceInfo.userAgent,
                 ipAddress = deviceInfo.ipAddress,
+                deviceId = deviceInfo.deviceId,
             ) ?: return null
         return raw to sessionId
     }

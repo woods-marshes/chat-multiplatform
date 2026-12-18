@@ -50,7 +50,7 @@ kotlin {
 
                 // Miuix design system
                 api(libs.miuix.ui)
-                api(libs.miuix.icons)
+                api(libs.miuix.icons.symbol)
 
                 // Coil 3 — KMP image loading
                 api(libs.coil.compose)

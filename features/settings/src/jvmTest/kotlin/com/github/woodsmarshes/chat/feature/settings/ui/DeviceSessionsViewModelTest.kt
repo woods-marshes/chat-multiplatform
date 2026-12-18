@@ -16,6 +16,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -90,16 +92,67 @@ class DeviceSessionsViewModelTest {
             }
         }
 
+    @Test
+    fun refreshKeepsExistingSessionsWhileBusyAndPreservesThemOnFailure() =
+        runTest {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val repo = FakeRepository()
+            val vm = DeviceSessionsViewModel(repo)
+            try {
+                runCurrent()
+                val loaded = assertNotNull(vm.state.value.sessions)
+                repo.listGate = CompletableDeferred()
+                vm.refresh()
+                runCurrent()
+                assertTrue(vm.state.value.busy)
+                assertEquals(loaded, vm.state.value.sessions)
+
+                repo.listError = IllegalStateException("refresh failed")
+                repo.listGate?.complete(Unit)
+                runCurrent()
+                assertFalse(vm.state.value.busy)
+                assertEquals(DeviceSessionsError.LOAD, vm.state.value.error)
+                assertEquals(loaded, vm.state.value.sessions)
+            } finally {
+                vm.viewModelScope.cancel()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun revokeFailurePreservesExistingSessions() =
+        runTest {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val repo = FakeRepository()
+            val vm = DeviceSessionsViewModel(repo)
+            try {
+                runCurrent()
+                val loaded = assertNotNull(vm.state.value.sessions)
+                repo.revokeError = IllegalStateException("revoke failed")
+                vm.confirm(1, DeviceRevocation.One(repo.other))
+                runCurrent()
+                assertFalse(vm.state.value.busy)
+                assertEquals(DeviceSessionsError.REVOKE, vm.state.value.error)
+                assertEquals(loaded, vm.state.value.sessions)
+            } finally {
+                vm.viewModelScope.cancel()
+                Dispatchers.resetMain()
+            }
+        }
+
     private class FakeRepository : DeviceSessionsRepository {
         override val activeGeneration = MutableStateFlow<Long?>(1)
         val current = Uuid.random()
         val other = Uuid.random()
         var hasOther = true
         var listGate: CompletableDeferred<Unit>? = null
+        var listError: Exception? = null
+        var revokeError: Exception? = null
         val revocations = mutableListOf<DeviceRevocation>()
 
         override suspend fun list(generation: Long): AuthSessionListResponse {
             listGate?.await()
+            listError?.let { throw it }
             val items =
                 buildList {
                     add(session(current, isCurrent = false))
@@ -112,11 +165,13 @@ class DeviceSessionsViewModelTest {
             generation: Long,
             sessionId: Uuid,
         ) {
+            revokeError?.let { throw it }
             revocations += DeviceRevocation.One(sessionId)
             hasOther = false
         }
 
         override suspend fun revokeOthers(generation: Long) {
+            revokeError?.let { throw it }
             revocations += DeviceRevocation.Others
             hasOther = false
         }

@@ -247,6 +247,8 @@ body,
 .simple-editor-wrapper:has(.branch-label) .article-history-slot { max-width: 60%; overflow: auto; }
 .simple-editor-wrapper[data-native-toolbar] .article-history-entry { display: none; }
 .simple-editor-wrapper[data-native-toolbar] .article-history-actions:empty { display: none; }
+/* The portal mounts the history section at the wrapper edge when no in-page toolbar exists. */
+.simple-editor-wrapper[data-native-toolbar] .article-history { border: 0; padding: 0; }
 
 .article-history-panel {
   position: fixed;

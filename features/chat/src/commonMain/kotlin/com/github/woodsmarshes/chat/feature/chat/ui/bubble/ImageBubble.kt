@@ -4,11 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,11 +29,8 @@ import com.github.woodsmarshes.chat.core.ui.components.BlurHashPlaceholder
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleColors
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleShapes
-import com.github.woodsmarshes.chat.feature.chat.ui.rememberChatImageRequest
+import com.github.woodsmarshes.chat.feature.chat.ui.rememberCachedChatImageRequest
 import com.github.woodsmarshes.chat.feature.chat.ui.rememberChatMediaSource
-
-private val MAX_IMAGE_WIDTH_FRACTION = 0.7f
-private val MAX_IMAGE_DP = 260.dp
 
 @Composable
 fun ImageBubble(
@@ -46,8 +43,8 @@ fun ImageBubble(
 
     val bubbleColors = LocalBubbleColors.current
     val bubbleShapes = LocalBubbleShapes.current
-    val media = rememberChatMediaSource(content.thumbnailUrl ?: content.url)
-    val image = rememberChatImageRequest(media)
+    val media = rememberChatMediaSource(content.thumbnailUrl ?: content.url, loadImmediately = false)
+    val image = rememberCachedChatImageRequest(media)
 
     val shape = bubbleShapes.mediaBubble
 
@@ -70,15 +67,13 @@ fun ImageBubble(
             aspectRatio < 0.8f -> 160.dp
             else -> 200.dp
         }
-    val bgColor = if (isOwnMessage) bubbleColors.ownBackground.copy(alpha = 0.85f) else bubbleColors.otherBackground
-
     Box(
         modifier =
             modifier
-                .fillMaxWidth(MAX_IMAGE_WIDTH_FRACTION)
-                .widthIn(max = MAX_IMAGE_DP)
+                .widthIn(max = imageWidth)
+                .height(imageHeight)
                 .clip(shape)
-                .background(bgColor)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 .then(
                     if (onImageClick != null) {
                         Modifier.clickable { onImageClick(content) }
@@ -90,47 +85,43 @@ fun ImageBubble(
     ) {
         // State-driven AsyncImage instead of SubcomposeAsyncImage: same loading/error
         // visuals without subcomposition cost in the chat list.
-        // Keyed on the URL so a recycled row does not keep the previous image's state.
+        // Keyed on the request so a recycled row does not keep the previous image's state.
         var imageState by remember(image) {
             mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
         }
-        Box(
-            modifier =
-                Modifier
-                    .widthIn(max = imageWidth)
-                    .height(imageHeight),
-            contentAlignment = Alignment.Center,
-        ) {
-            BlurHashPlaceholder(
-                blurHash = content.blurHash,
-                modifier = Modifier.fillMaxSize(),
-            )
-            AsyncImage(
-                model = image,
-                contentDescription = content.fileName,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                onState = { imageState = it },
-            )
-            when {
-                // Empty and Loading both need feedback; only Success draws clean.
-                imageState is AsyncImagePainter.State.Error || (!media.isLoading && image == null) -> {
-                    Text(
-                        text = LocalStrings.current.imageLoadFailed,
-                        color = bubbleColors.errorColor,
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-
-                imageState !is AsyncImagePainter.State.Success -> {
+        val hasBlurHash = !content.blurHash.isNullOrBlank()
+        BlurHashPlaceholder(
+            blurHash = content.blurHash,
+            modifier = Modifier.fillMaxSize(),
+        )
+        AsyncImage(
+            model = image,
+            contentDescription = content.fileName,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            onState = { imageState = it },
+        )
+        when (imageState) {
+            is AsyncImagePainter.State.Success -> {}
+            is AsyncImagePainter.State.Error -> ImageLoadError(bubbleColors.errorColor)
+            else ->
+                if (!hasBlurHash) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
                         color = bubbleColors.iconTint,
                         strokeWidth = 2.dp,
                     )
                 }
-            }
         }
     }
+}
+
+@Composable
+private fun ImageLoadError(color: androidx.compose.ui.graphics.Color) {
+    Text(
+        text = LocalStrings.current.imageLoadFailed,
+        color = color,
+        fontSize = 12.sp,
+        textAlign = TextAlign.Center,
+    )
 }

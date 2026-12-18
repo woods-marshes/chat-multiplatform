@@ -1,15 +1,21 @@
 package com.github.woodsmarshes.chat.core.network.api.rest
 
+import com.github.michaelbull.result.Ok
+import com.github.michaelbull.result.Result
 import com.github.woodsmarshes.chat.core.contract.api.V1
 import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
 import com.github.woodsmarshes.chat.core.model.FileType
+import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.model.MediaContent
+import com.github.woodsmarshes.chat.core.model.error.FileError
 import com.github.woodsmarshes.chat.core.network.ktor.requireCredentialGeneration
+import com.github.woodsmarshes.chat.core.network.ktor.toDomainError
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.plugins.onUpload
 import io.ktor.client.plugins.resources.post
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.forms.InputProvider
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
@@ -25,6 +31,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.http.contentType
 import io.ktor.http.encodedPath
+import kotlinx.coroutines.CancellationException
+import kotlinx.io.Buffer
 import kotlinx.io.Source
 import kotlinx.io.buffered
 import kotlinx.serialization.json.Json
@@ -36,6 +44,8 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+
+private const val MEDIA_UPLOAD_REQUEST_TIMEOUT_MS = 10 * 60 * 1000L
 
 class FileApi(
     private val client: HttpClient,
@@ -49,6 +59,12 @@ class FileApi(
     ): MediaContent =
         client
             .post(V1.Files.Upload(type = fileType)) {
+                // Media files can be large and the server probes/transcodes them
+                // before responding; the default 10s request timeout is too short.
+                timeout {
+                    requestTimeoutMillis = MEDIA_UPLOAD_REQUEST_TIMEOUT_MS
+                    socketTimeoutMillis = MEDIA_UPLOAD_REQUEST_TIMEOUT_MS
+                }
                 headers.remove(HttpHeaders.ContentType)
                 // 设置多部分表单内容
                 setBody(
@@ -73,6 +89,52 @@ class FileApi(
                     onProgress(bytesSentTotal, contentLength)
                 }
             }.body()
+
+    /**
+     * Uploads a public article image to the Ktor server's shared image upload
+     * endpoint, which enforces the server's image byte and pixel limits.
+     */
+    suspend fun uploadArticleImage(
+        fileName: String,
+        mimeType: String,
+        fileData: ByteArray,
+        onProgress: suspend (bytesSent: Long, total: Long?) -> Unit,
+    ): Result<ImageContent, FileError> =
+        try {
+            val source: Source = Buffer().apply { write(fileData) }
+            val safeName = fileName.replace("\"", "'").replace("\r", "").replace("\n", "")
+            val media =
+                client
+                    .post(V1.Files.ArticleImage()) {
+                        timeout {
+                            requestTimeoutMillis = MEDIA_UPLOAD_REQUEST_TIMEOUT_MS
+                            socketTimeoutMillis = MEDIA_UPLOAD_REQUEST_TIMEOUT_MS
+                        }
+                        headers.remove(HttpHeaders.ContentType)
+                        setBody(
+                            MultiPartFormDataContent(
+                                formData {
+                                    append(
+                                        "file",
+                                        InputProvider { source.buffered() },
+                                        Headers.build {
+                                            append(HttpHeaders.ContentType, mimeType)
+                                            append(HttpHeaders.ContentDisposition, "filename=\"$safeName\"")
+                                        },
+                                    )
+                                },
+                            ),
+                        )
+                        onUpload { bytesSent, contentLength ->
+                            onProgress(bytesSent, contentLength)
+                        }
+                    }.body<ImageContent>()
+            Ok(media)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.toDomainError { FileError.Unknown(it) }
+        }
 
     /**
      * Downloads a private chat attachment. [path] must be the server-issued

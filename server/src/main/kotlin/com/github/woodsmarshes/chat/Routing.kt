@@ -4,6 +4,7 @@ import com.github.woodsmarshes.chat.exceptions.AppException
 import com.github.woodsmarshes.chat.exceptions.AuthenticationException
 import com.github.woodsmarshes.chat.routes.adminRoutes
 import com.github.woodsmarshes.chat.routes.articleAnnotationRoutes
+import com.github.woodsmarshes.chat.routes.articleImageUploadRoutes
 import com.github.woodsmarshes.chat.routes.articleRoutes
 import com.github.woodsmarshes.chat.routes.articleSpaceRoutes
 import com.github.woodsmarshes.chat.routes.authRoutes
@@ -18,6 +19,8 @@ import com.github.woodsmarshes.chat.routes.syncRoutes
 import com.github.woodsmarshes.chat.routes.userRoutes
 import com.github.woodsmarshes.chat.service.OidcService
 import com.github.woodsmarshes.chat.utils.toHttpStatusCode
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.createApplicationPlugin
@@ -27,6 +30,7 @@ import io.ktor.server.http.content.singlePageApplication
 import io.ktor.server.http.content.staticFiles
 import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.autohead.AutoHeadResponse
+import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.path
 import io.ktor.server.resources.Resources
@@ -95,6 +99,30 @@ internal fun Application.configureRouting(oidc: OidcService?) {
     )
 
     routing {
+        val isDev = environment.config.propertyOrNull("ktor.development")?.getString() == "true"
+        val allowedPublicOrigin =
+            if (isDev) {
+                null
+            } else {
+                environment.config
+                    .propertyOrNull("article.publicOrigin")
+                    ?.getString()
+                    ?.let(::publicOriginHost)
+            }
+        install(CORS) {
+            if (isDev) {
+                anyHost()
+            } else {
+                allowHost("localhost")
+                // The SPA shares this origin, but browsers still send Origin on same-origin non-GET requests.
+                allowedPublicOrigin?.let { (host, scheme) -> allowHost(host, schemes = listOf(scheme)) }
+            }
+            allowHeader(HttpHeaders.ContentType)
+            allowHeader(HttpHeaders.Authorization)
+            allowMethod(HttpMethod.Options)
+            allowMethod(HttpMethod.Delete)
+        }
+
         authRoutes()
         oidcRoutes(oidc)
         articleRoutes()
@@ -110,8 +138,10 @@ internal fun Application.configureRouting(oidc: OidcService?) {
             realtimeRoutes()
             sessionRoutes()
         }
+        articleImageUploadRoutes()
         mediaPlaybackRoutes()
         staticFiles("/uploads/avatar", File("uploads/avatar"))
+        staticFiles("/uploads/article", File("uploads/article"))
 
         // Serve web module SPA from classpath resources (packaged into the shadow jar)
         singlePageApplication {

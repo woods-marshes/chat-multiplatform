@@ -9,4 +9,5 @@ data class RegisterRequest(
     @ProtoNumber(2) val email: String,
     @ProtoNumber(3) val password: String,
     @ProtoNumber(4) val deviceName: String? = null,
+    @ProtoNumber(5) val deviceId: String? = null,
 )

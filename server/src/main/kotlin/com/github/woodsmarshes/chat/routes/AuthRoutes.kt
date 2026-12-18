@@ -33,13 +33,13 @@ fun Route.authRoutes() {
     rateLimit(RateLimitName("auth")) {
         post<V1.Auth.Register> {
             val req = call.receive<RegisterRequest>()
-            val res = authService.register(req, call.deviceInfo(req.deviceName)).getOrThrow()
+            val res = authService.register(req, call.deviceInfo(req.deviceName, req.deviceId)).getOrThrow()
             call.respond(res)
         }
 
         post<V1.Auth.Login> {
             val req = call.receive<LoginRequest>()
-            val res = authService.login(req, call.deviceInfo(req.deviceName)).getOrThrow()
+            val res = authService.login(req, call.deviceInfo(req.deviceName, req.deviceId)).getOrThrow()
             call.respond(res)
         }
 
@@ -86,9 +86,13 @@ fun Route.authRoutes() {
  * truncated to the column width; the IP comes from request.origin, which
  * already honors forwarded-header plugins when a reverse proxy is present.
  */
-internal fun ApplicationCall.deviceInfo(deviceName: String?): DeviceInfo =
+internal fun ApplicationCall.deviceInfo(
+    deviceName: String?,
+    deviceId: String?,
+): DeviceInfo =
     DeviceInfo(
         deviceName = deviceName?.take(100),
         userAgent = request.header(HttpHeaders.UserAgent)?.take(500),
         ipAddress = request.origin.remoteHost.take(64),
+        deviceId = deviceId?.trim()?.takeIf(String::isNotEmpty)?.take(64),
     )

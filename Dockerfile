@@ -44,6 +44,8 @@ USER appuser
 
 EXPOSE 9051
 
+# Use the system ffmpeg; the JAVE2 bundled glibc binary cannot run on Alpine/musl.
+ENV FFMPEG_EXEC_PATH=/usr/bin/ffmpeg
 ENV JDK_JAVA_OPTIONS="-Xmx512m -Xms256m"
 
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 \

@@ -15,10 +15,8 @@ import react.dom.html.ReactHTML.button
 import react.dom.html.ReactHTML.div
 import react.dom.html.ReactHTML.h1
 import react.dom.html.ReactHTML.h2
-import react.dom.html.ReactHTML.li
 import react.dom.html.ReactHTML.p
-import react.dom.html.ReactHTML.strong
-import react.dom.html.ReactHTML.ul
+import react.dom.html.ReactHTML.span
 import react.useEffect
 import react.useState
 import web.cssom.ClassName
@@ -26,7 +24,7 @@ import kotlin.js.Date
 import kotlin.uuid.Uuid
 
 private sealed interface DeviceAction {
-    data object List : DeviceAction
+    data object Load : DeviceAction
 
     data object Others : DeviceAction
 
@@ -34,6 +32,8 @@ private sealed interface DeviceAction {
         val id: Uuid,
     ) : DeviceAction
 }
+
+private enum class DeviceSessionsError { LOAD, REVOKE }
 
 private external interface DeviceSessionsProps : Props {
     var generation: Long
@@ -45,18 +45,30 @@ val SettingsPage =
         div {
             className = ClassName("settings-page")
             div {
-                className = ClassName("settings-card")
-                h1 { +"账号与安全" }
+                className = ClassName("settings-shell")
+                h1 {
+                    className = ClassName("settings-title")
+                    +"登录设备"
+                }
                 when {
                     !status.initialized -> {
-                        p { +"正在读取登录状态…" }
+                        div {
+                            className = ClassName("settings-card")
+                            p {
+                                className = ClassName("settings-placeholder")
+                                +"正在读取登录状态…"
+                            }
+                        }
                     }
 
                     !status.isLoggedIn -> {
-                        button {
-                            className = ClassName("btn btn-primary")
-                            onClick = { Router.navigate("/login?returnUrl=/settings") }
-                            +"登录后管理设备"
+                        div {
+                            className = ClassName("settings-card")
+                            button {
+                                className = ClassName("btn btn-primary")
+                                onClick = { Router.navigate("/login?returnUrl=/settings") }
+                                +"登录后管理设备"
+                            }
                         }
                     }
 
@@ -76,27 +88,34 @@ private val DeviceSessions =
         val generation = props.generation
         val api = koinInject<AuthApi>()
         var sessions by useState<AuthSessionListResponse?>(null)
-        var action by useState<DeviceAction?>(DeviceAction.List)
-        var error by useState<String?>(null)
+        var action by useState<DeviceAction?>(DeviceAction.Load)
+        var error by useState<DeviceSessionsError?>(null)
 
         useEffect(action) {
             val request = action ?: return@useEffect
             error = null
-            var updating = request != DeviceAction.List
-            try {
-                when (request) {
-                    DeviceAction.List -> Unit
-                    DeviceAction.Others -> api.revokeOtherSessions(generation)
-                    is DeviceAction.One -> api.revokeSession(generation, request.id)
+            if (request != DeviceAction.Load) {
+                try {
+                    when (request) {
+                        DeviceAction.Load -> Unit
+                        DeviceAction.Others -> api.revokeOtherSessions(generation)
+                        is DeviceAction.One -> api.revokeSession(generation, request.id)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    error = DeviceSessionsError.REVOKE
+                    action = null
+                    return@useEffect
                 }
-                updating = false
+            }
+            try {
                 sessions = api.listSessions(generation)
                 action = null
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                sessions = null
-                error = if (updating) "未能确认设备已退出，请刷新列表后核对。" else "无法加载登录设备，请重试。"
+                error = DeviceSessionsError.LOAD
                 action = null
             }
         }
@@ -104,58 +123,154 @@ private val DeviceSessions =
         val list = sessions
         val currentId = list?.currentSessionId
         val busy = action != null
-        h2 { +"登录设备" }
-        p { +"退出其他设备不会影响当前设备。" }
-        if (busy) p { +"正在更新登录设备…" }
-        error?.let { message -> p { +message } }
-        button {
-            className = ClassName("btn btn-secondary")
-            disabled = busy
-            onClick = { action = DeviceAction.List }
-            +if (error == null) "刷新列表" else "重试"
-        }
         val devices =
             list?.items.orEmpty().sortedWith(
                 compareByDescending<AuthSessionInfo> { it.isCurrent || it.id == currentId }
                     .thenByDescending { it.lastUsedAt ?: it.createdAt },
             )
-        if (currentId != null && devices.any { !it.isCurrent && it.id != currentId }) {
-            button {
-                className = ClassName("btn btn-secondary")
-                disabled = busy
-                onClick = {
-                    if (window.confirm("除当前设备外，其他设备都需要重新登录。确定要退出吗？")) action = DeviceAction.Others
+        val currentDevice = devices.firstOrNull { it.isCurrent || it.id == currentId }
+        val otherDevices = devices.filterNot { it.isCurrent || it.id == currentId }
+        val canManage = !busy && error == null && currentId != null
+        val canRevokeOthers = canManage && otherDevices.isNotEmpty()
+        val refreshLabel = if (error == null) "刷新列表" else "重试"
+
+        div {
+            className = ClassName("device-sessions")
+            div {
+                className = ClassName("device-sessions-card")
+                div {
+                    className = ClassName("device-sessions-action-head")
+                    div { className = ClassName("device-icon-tile device-icon-tile-devices") }
+                    p {
+                        className = ClassName("device-sessions-description")
+                        +"查看仍在登录的设备。退出其他设备不会影响当前设备。"
+                    }
                 }
-                +"退出所有其他设备"
+                div { className = ClassName("device-sessions-divider") }
+                div {
+                    className = ClassName("device-sessions-actions")
+                    button {
+                        className = ClassName("btn btn-secondary")
+                        disabled = busy
+                        onClick = { action = DeviceAction.Load }
+                        +refreshLabel
+                    }
+                    button {
+                        className = ClassName("btn btn-danger")
+                        disabled = !canRevokeOthers
+                        onClick = {
+                            if (window.confirm("除当前设备外，其他设备都需要重新登录。确定要退出吗？")) {
+                                action = DeviceAction.Others
+                            }
+                        }
+                        +"退出所有其他设备"
+                    }
+                }
             }
-        }
-        if (list != null && devices.isEmpty()) p { +"没有活动的登录设备" }
-        if (devices.isNotEmpty()) {
-            ul {
-                className = ClassName("device-sessions-list")
-                devices.forEach { device ->
-                    val current = device.isCurrent || device.id == currentId
-                    li {
-                        key = Key(device.id.toString())
-                        val name =
-                            device.deviceName?.takeIf(String::isNotBlank)
-                                ?: device.ipAddress?.takeIf(String::isNotBlank)
-                                ?: "未命名设备"
-                        strong { +name }
-                        if (current) p { +"当前设备" }
-                        device.ipAddress?.takeIf(String::isNotBlank)?.let { ip -> p { +"IP：$ip" } }
-                        val time = Date((device.lastUsedAt ?: device.createdAt).toEpochMilliseconds().toDouble()).toLocaleString()
-                        p { +(if (device.lastUsedAt != null) "最近活动：$time" else "登录时间：$time") }
-                        if (!current && currentId != null) {
-                            button {
-                                className = ClassName("btn btn-secondary")
-                                disabled = busy
-                                onClick = {
-                                    if (window.confirm("退出「$name」？此设备需要重新登录才能继续使用。")) {
-                                        action = DeviceAction.One(device.id)
+            if (busy) {
+                div {
+                    className = ClassName("device-sessions-state")
+                    div { className = ClassName("loading-spinner") }
+                    p { +"正在加载登录设备…" }
+                }
+            } else {
+                error?.let { currentError ->
+                    div {
+                        className = ClassName("device-sessions-card device-sessions-error")
+                        div { className = ClassName("device-icon-tile device-icon-tile-error") }
+                        p {
+                            +if (currentError == DeviceSessionsError.LOAD) {
+                                "无法加载登录设备，请重试。"
+                            } else {
+                                "未能确认设备已退出，请刷新列表后核对。"
+                            }
+                        }
+                    }
+                }
+                if (list != null) {
+                    if (devices.isEmpty()) {
+                        div {
+                            className = ClassName("device-sessions-empty")
+                            div { className = ClassName("device-icon-tile device-icon-tile-lg device-icon-tile-devices") }
+                            p { +"没有活动的登录设备" }
+                        }
+                    } else {
+                        currentDevice?.let { device ->
+                            h2 {
+                                className = ClassName("device-sessions-section-title")
+                                +"当前设备"
+                            }
+                            div {
+                                className = ClassName("device-sessions-card")
+                                div {
+                                    className = ClassName("device-session-row")
+                                    div { className = ClassName("device-icon-tile ${deviceIconClass(device)}") }
+                                    div {
+                                        className = ClassName("device-session-info")
+                                        div {
+                                            className = ClassName("device-session-name-row")
+                                            span {
+                                                className = ClassName("device-session-name")
+                                                +deviceName(device)
+                                            }
+                                            span {
+                                                className = ClassName("device-session-badge")
+                                                +"当前设备"
+                                            }
+                                        }
+                                        div {
+                                            className = ClassName("device-session-meta")
+                                            device.ipAddress?.takeIf(String::isNotBlank)?.let { ip ->
+                                                p { +"IP：$ip" }
+                                            }
+                                            p { +deviceMetadataText(device) }
+                                        }
                                     }
                                 }
-                                +"退出此设备"
+                            }
+                        }
+                        if (otherDevices.isNotEmpty()) {
+                            h2 {
+                                className = ClassName("device-sessions-section-title")
+                                +"其他设备（${otherDevices.size}）"
+                            }
+                            div {
+                                className = ClassName("device-sessions-card")
+                                otherDevices.forEachIndexed { index, device ->
+                                    val name = deviceName(device)
+                                    div {
+                                        key = Key(device.id.toString())
+                                        className = ClassName("device-session-row device-session-row-other")
+                                        div { className = ClassName("device-icon-tile ${deviceIconClass(device)}") }
+                                        div {
+                                            className = ClassName("device-session-info")
+                                            span {
+                                                className = ClassName("device-session-name")
+                                                +name
+                                            }
+                                            div {
+                                                className = ClassName("device-session-meta")
+                                                device.ipAddress?.takeIf(String::isNotBlank)?.let { ip ->
+                                                    p { +"IP：$ip" }
+                                                }
+                                                p { +deviceMetadataText(device) }
+                                            }
+                                        }
+                                        button {
+                                            className = ClassName("device-session-revoke")
+                                            disabled = !canManage
+                                            onClick = {
+                                                if (window.confirm("退出「$name」？\n\n此设备需要重新登录才能继续使用。确定要退出吗？")) {
+                                                    action = DeviceAction.One(device.id)
+                                                }
+                                            }
+                                            +"退出"
+                                        }
+                                    }
+                                    if (index != otherDevices.lastIndex) {
+                                        div { className = ClassName("device-sessions-divider") }
+                                    }
+                                }
                             }
                         }
                     }
@@ -163,3 +278,45 @@ private val DeviceSessions =
             }
         }
     }
+
+private fun deviceName(device: AuthSessionInfo): String =
+    device.deviceName?.takeIf(String::isNotBlank) ?: "未命名设备"
+
+private fun deviceTime(device: AuthSessionInfo): String =
+    Date((device.lastUsedAt ?: device.createdAt).toEpochMilliseconds().toDouble()).toLocaleString()
+
+private fun deviceMetadataText(device: AuthSessionInfo): String {
+    val time = deviceTime(device)
+    return if (device.lastUsedAt != null) "最近活动：$time" else "登录时间：$time"
+}
+
+private fun deviceIconClass(device: AuthSessionInfo): String {
+    val name = device.deviceName.orEmpty().lowercase()
+    val agent = device.userAgent.orEmpty().lowercase()
+    return when {
+        name == "web" || name.startsWith("web ") -> "device-icon-tile-web"
+
+        name.contains("android") ||
+            name.contains("iphone") ||
+            name.contains("ipad") ||
+            agent.contains("android") ||
+            agent.contains("iphone") ||
+            agent.contains("ipad") -> "device-icon-tile-phone"
+
+        name.startsWith("desktop") ||
+            name.contains("windows") ||
+            name.contains("macos") ||
+            name.contains("mac os") ||
+            name.contains("linux") ||
+            agent.contains("windows") ||
+            agent.contains("macintosh") ||
+            agent.contains("linux") -> "device-icon-tile-desktop"
+
+        agent.contains("mozilla") ||
+            agent.contains("chrome") ||
+            agent.contains("safari") ||
+            agent.contains("firefox") -> "device-icon-tile-web"
+
+        else -> "device-icon-tile-devices"
+    }
+}

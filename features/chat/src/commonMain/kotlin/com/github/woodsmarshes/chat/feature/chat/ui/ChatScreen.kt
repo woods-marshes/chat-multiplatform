@@ -96,7 +96,9 @@ import com.github.woodsmarshes.chat.core.ui.components.state.LoadingContent
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
 import com.github.woodsmarshes.chat.feature.chat.file.rememberDownloadedFileSaver
+import com.github.woodsmarshes.chat.feature.chat.model.PendingMediaUpload
 import com.github.woodsmarshes.chat.feature.chat.ui.bubble.MessageFormatter
+import com.github.woodsmarshes.chat.feature.chat.ui.bubble.PendingMediaBubble
 import com.github.woodsmarshes.chat.feature.chat.ui.bubble.messageItems
 import com.github.woodsmarshes.chat.feature.chat.ui.input.ChatInputBar
 import com.github.woodsmarshes.chat.feature.chat.ui.player.ImageViewerOverlay
@@ -110,6 +112,7 @@ import io.github.vinceglb.filekit.readBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -148,6 +151,7 @@ private fun ChatScreenContent(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val conversationHeader by viewModel.chatHeader.collectAsStateWithLifecycle()
     val isArchived = conversationHeader?.isArchived == true
+    val pendingMediaUploads by viewModel.pendingMediaUploads.collectAsStateWithLifecycle()
     val lazyMessages = viewModel.messages.collectAsLazyPagingItems()
     val listState = viewModel.messageListState
     val uriHandler = LocalUriHandler.current
@@ -211,6 +215,14 @@ private fun ChatScreenContent(
     fun animateScrollToLatest() {
         scrollToTopJob?.cancel()
         scrollToTopJob = coroutineScope.launch { listState.animateScrollToItem(0) }
+    }
+
+    // Own uploads insert a local placeholder at index 0; bring it into view.
+    LaunchedEffect(pendingMediaUploads.map { it.id }) {
+        if (pendingMediaUploads.isNotEmpty()) {
+            animateScrollToLatest()
+            unreadCount.value = 0
+        }
     }
 
     // Entry restoration belongs to LazyListState; only arrivals observed while resumed may follow.
@@ -359,6 +371,13 @@ private fun ChatScreenContent(
     val filePickerLauncher =
         rememberFilePickerLauncher(
             type = FileKitType.File(),
+            mode = FileKitMode.Single,
+            onError = { showUploadFailed() },
+            onResult = ::onPickedFile,
+        )
+    val videoPickerLauncher =
+        rememberFilePickerLauncher(
+            type = FileKitType.Video,
             mode = FileKitMode.Single,
             onError = { showUploadFailed() },
             onResult = ::onPickedFile,
@@ -522,6 +541,7 @@ private fun ChatScreenContent(
                         replyTo = uiState.replyToMessage,
                         onClearReply = viewModel::clearReplyTo,
                         onImageClick = { imagePickerLauncher.launch() },
+                        onVideoClick = { videoPickerLauncher.launch() },
                         onFileClick = { filePickerLauncher.launch() },
                         onVoiceClick = { audioPickerLauncher.launch() },
                         isSending = uiState.isSending,
@@ -545,7 +565,13 @@ private fun ChatScreenContent(
                     showInitialLoading = true
                 }
             }
-            when (initialContent) {
+            val displayedContent =
+                if (pendingMediaUploads.isNotEmpty()) {
+                    ChatInitialContent.Messages
+                } else {
+                    initialContent
+                }
+            when (displayedContent) {
                 ChatInitialContent.Loading -> {
                     if (showInitialLoading) {
                         LoadingContent(
@@ -583,6 +609,18 @@ private fun ChatScreenContent(
                         reverseLayout = true,
                         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
                     ) {
+                        items(
+                            items = pendingMediaUploads.asReversed(),
+                            key = { "pending_media_${it.id}" },
+                            contentType = { "own_pending_media" },
+                        ) { upload ->
+                            PendingMediaUploadMessage(
+                                upload = upload,
+                                progressFlow = viewModel.mediaUploadProgress,
+                                onRetry = viewModel::retryMediaUpload,
+                            )
+                        }
+
                         messageItems(
                             connectionState = connectionState,
                             itemCount = lazyMessages.itemCount,
@@ -873,6 +911,20 @@ private fun ForwardDialog(
             }
         }
     }
+}
+
+@Composable
+private fun PendingMediaUploadMessage(
+    upload: PendingMediaUpload,
+    progressFlow: StateFlow<Map<Uuid, Float?>>,
+    onRetry: (Uuid) -> Unit,
+) {
+    val progressMap by progressFlow.collectAsStateWithLifecycle()
+    PendingMediaBubble(
+        upload = upload,
+        progress = progressMap[upload.id],
+        onRetry = onRetry,
+    )
 }
 
 /** Reading history, even inside the first bubble, must never be interrupted by an arrival. */

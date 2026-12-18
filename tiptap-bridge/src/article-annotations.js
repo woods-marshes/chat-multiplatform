@@ -81,7 +81,7 @@ export function bindArticleAnnotations(root, model, emit) {
   const groups = groupsFor(model.annotations ?? []);
   const placements = groups.map(g=>({g, range:annotationRange(root,g.selection)})).filter(e=>e.range);
   const markers = [], splits = [];
-  const showGroup = (g, rect, x) => emit({tool:payload(g.selection,g,rect,x,true)});
+  const showGroup = (g, rect, x) => { shown = true; emit({tool:payload(g.selection,g,rect,x,true)}); };
   function payload(selection,group,rect,x,existing) {
     const clamp = n => Math.max(0,Math.min(1,n));
     return {selection,group,existing,valid:(selection.endBlock ?? selection.block) === selection.block && selection.quote.length<=1000,
@@ -101,8 +101,9 @@ export function bindArticleAnnotations(root, model, emit) {
   const overlay=highlight ? null : document.createElement('div');
   const paint=()=>{if(!overlay)return;overlay.replaceChildren(...ranges.flatMap(({range})=>Array.from(range.getClientRects()).map(r=>{const el=document.createElement('span');Object.assign(el.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});return el})));};
   if(highlight)window.CSS.highlights.set(name,highlight);else{overlay.className='annotation-overlay';overlay.setAttribute('aria-hidden','true');document.body.append(overlay);paint();}
-  let dragging=false, moved=false, startX=0,startY=0,frame=0;
-  const outside=e=>{if(!root.contains(e.target)&&!e.target.closest?.('.passage-menu'))emit({tool:null});};
+  let dragging=false, moved=false, startX=0,startY=0,frame=0,shown=false;
+  const hideTool=()=>{if(shown){shown=false;emit({tool:null});}};
+  const outside=e=>{if(!root.contains(e.target)&&!e.target.closest?.('.passage-menu'))hideTool();};
   document.addEventListener('pointerdown',outside);
   const onDown=e=>{if(e.button!==0)return;dragging=true;moved=false;startX=e.clientX;startY=e.clientY;};
   const onMove=e=>{if(dragging && Math.hypot(e.clientX-startX,e.clientY-startY)>3)moved=true;};
@@ -116,15 +117,17 @@ export function bindArticleAnnotations(root, model, emit) {
     tool.valid=!!exact && tool.valid && !!paragraph(r.startContainer) && paragraph(r.startContainer)===paragraph(r.endContainer);
     // A drag never shows counts, but toggling still uses exact ownership.
     tool.mine=(model.annotations??[]).find(i=>!i.hidden && i.canDelete && i.position?.block===selection.block && i.position.start===selection.start && i.position.end===selection.end)?.id ?? null;
-    emit({tool});return true;
+    shown=true;emit({tool});return true;
   }
-  const onUp=()=>{if(dragging){dragging=false;if(moved)showSelection();}};
+  const onUp=()=>{if(dragging){dragging=false;showSelection();}};
+  // A cancelled pointer that moved was a scroll, not the long-press selection that opened it.
+  const onCancel=()=>{if(dragging){dragging=false;if(!moved)showSelection();}};
   const onKey=()=>showSelection();
   const onClick=e=>{if(moved){moved=false;return;}if(!window.getSelection()?.isCollapsed||e.target.closest?.('a,button'))return;
-    for(const {g,range} of ranges){const rect=Array.from(range.getClientRects()).find(r=>e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom);if(rect){showGroup(g,rect,e.clientX);return;}}emit({tool:null});};
-  const invalidate=()=>{if(!frame)frame=window.requestAnimationFrame(()=>{frame=0;paint();emit({tool:null});});};
-  const selectionChange=()=>{if(!dragging && window.getSelection()?.type==='Range')showSelection();};
-  root.addEventListener('pointerdown',onDown);document.addEventListener('pointermove',onMove);document.addEventListener('pointerup',onUp);root.addEventListener('keyup',onKey);document.addEventListener('selectionchange',selectionChange);root.addEventListener('click',onClick);
+    for(const {g,range} of ranges){const rect=Array.from(range.getClientRects()).find(r=>e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom);if(rect){showGroup(g,rect,e.clientX);return;}}hideTool();};
+  const invalidate=()=>{if(!shown&&!overlay)return;if(!frame)frame=window.requestAnimationFrame(()=>{frame=0;paint();hideTool();});};
+  const selectionChange=()=>{if(!dragging && !showSelection())hideTool();};
+  root.addEventListener('pointerdown',onDown);document.addEventListener('pointermove',onMove);document.addEventListener('pointerup',onUp);document.addEventListener('pointercancel',onCancel);root.addEventListener('keyup',onKey);document.addEventListener('selectionchange',selectionChange);root.addEventListener('click',onClick);
   window.addEventListener('resize',invalidate);window.addEventListener('scroll',invalidate,true);
-  return ()=>{document.removeEventListener('pointerdown',outside);root.removeEventListener('pointerdown',onDown);document.removeEventListener('pointermove',onMove);document.removeEventListener('pointerup',onUp);root.removeEventListener('keyup',onKey);document.removeEventListener('selectionchange',selectionChange);root.removeEventListener('click',onClick);window.removeEventListener('resize',invalidate);window.removeEventListener('scroll',invalidate,true);if(frame)window.cancelAnimationFrame(frame);markers.forEach(b=>b.remove());for(const [head,tail] of splits.reverse())if(head.nextSibling===tail){head.appendData(tail.data);tail.remove();}overlay?.remove();if(highlight && window.CSS.highlights.get(name)===highlight)window.CSS.highlights.delete(name);};
+  return ()=>{document.removeEventListener('pointerdown',outside);root.removeEventListener('pointerdown',onDown);document.removeEventListener('pointermove',onMove);document.removeEventListener('pointerup',onUp);document.removeEventListener('pointercancel',onCancel);root.removeEventListener('keyup',onKey);document.removeEventListener('selectionchange',selectionChange);root.removeEventListener('click',onClick);window.removeEventListener('resize',invalidate);window.removeEventListener('scroll',invalidate,true);if(frame)window.cancelAnimationFrame(frame);markers.forEach(b=>b.remove());for(const [head,tail] of splits.reverse())if(head.nextSibling===tail){head.appendData(tail.data);tail.remove();}overlay?.remove();if(highlight && window.CSS.highlights.get(name)===highlight)window.CSS.highlights.delete(name);};
 }

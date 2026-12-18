@@ -23,7 +23,9 @@ import com.github.woodsmarshes.chat.core.model.presentation.LastMessageInfo
 import com.github.woodsmarshes.chat.core.model.presentation.MessageState
 import com.github.woodsmarshes.chat.core.model.presentation.MessageUiModel
 import com.github.woodsmarshes.chat.core.model.presentation.SenderUser
+import com.github.woodsmarshes.chat.core.model.FileContent
 import com.github.woodsmarshes.chat.core.network.api.rest.FileApi
+import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +73,7 @@ class ChatViewModelTest {
     private fun withViewModel(
         conversationFlow: Flow<List<ConversationUiModel>> = emptyFlow(),
         header: Flow<ConversationHeader?> = MutableStateFlow(null),
+        fileApi: FileApi = mockk(relaxed = true),
         block: (ChatViewModel) -> Unit,
     ) {
         val messageRepository =
@@ -99,7 +102,7 @@ class ChatViewModelTest {
                 messageRepository = messageRepository,
                 userRepository = userRepository,
                 conversationRepository = conversationRepository,
-                fileApi = mockk(relaxed = true),
+                fileApi = fileApi,
             )
         block(vm)
     }
@@ -400,6 +403,91 @@ class ChatViewModelTest {
                 )
                 assertEquals(emptyList(), sentMessages, "a retry must not create a new message")
                 assertEquals("unrelated draft", vm.input.value.text, "a retry must not consume the draft")
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mediaUploadAppearsOptimisticallyTracksProgressAndHandsOffToRepository() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val gate = CompletableDeferred<Unit>()
+            val fileApi = mockk<FileApi>()
+            var reportedProgress = false
+            coEvery { fileApi.uploadFile(any(), any(), any(), any()) } coAnswers {
+                val onProgress: suspend (Long, Long?) -> Unit = arg(3)
+                onProgress(50L, 100L)
+                reportedProgress = true
+                gate.await()
+                FileContent(
+                    url = "/v1/files/content/uploaded.txt",
+                    fileName = "notes.txt",
+                    mimeType = "text/plain",
+                    size = 5,
+                )
+            }
+
+            withViewModel(fileApi = fileApi) { vm ->
+                vm.sendMediaFile("notes.txt", byteArrayOf(1, 25, 6599.toByte(), 3, 62))
+
+                val pending = vm.pendingMediaUploads.value.single()
+                assertTrue(reportedProgress)
+                assertEquals("notes.txt", pending.fileName)
+                assertEquals(com.github.woodsmarshes.chat.core.model.FileType.FILE, pending.fileType)
+                assertFalse(pending.failed)
+                assertEquals(0.5f, vm.mediaUploadProgress.value[pending.id])
+                assertTrue(vm.uiState.value.isSending)
+                assertTrue(sentMessages.isEmpty())
+
+                gate.complete(Unit)
+
+                assertTrue(vm.pendingMediaUploads.value.isEmpty())
+                assertTrue(vm.mediaUploadProgress.value.isEmpty())
+                val (targetConversation, content) = sentMessages.single()
+                assertEquals(conversationId, targetConversation)
+                assertEquals("/v1/files/content/uploaded.txt", (content as FileContent).url)
+                assertFalse(vm.uiState.value.isSending)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun failedMediaUploadStaysRetryableAndRetryReusesTheBubble() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val fileApi = mockk<FileApi>()
+            var uploadCalls = 0
+            coEvery { fileApi.uploadFile(any(), any(), any(), any()) } coAnswers {
+                uploadCalls++
+                if (uploadCalls == 1) error("simulated upload failure")
+                FileContent(
+                    url = "/v1/files/content/retried.txt",
+                    fileName = "retry.txt",
+                    mimeType = "text/plain",
+                    size = 5,
+                )
+            }
+
+            withViewModel(fileApi = fileApi) { vm ->
+                vm.sendMediaFile("retry.txt", byteArrayOf(1, 2, 3, 4, 5))
+
+                val failed = vm.pendingMediaUploads.value.single()
+                assertTrue(failed.failed)
+                assertFalse(vm.uiState.value.isSending)
+                assertTrue(sentMessages.isEmpty())
+
+                vm.retryMediaUpload(failed.id)
+
+                assertEquals(2, uploadCalls)
+                assertTrue(vm.pendingMediaUploads.value.isEmpty())
+                assertTrue(vm.mediaUploadProgress.value.isEmpty())
+                assertEquals(1, sentMessages.size)
+                assertEquals("/v1/files/content/retried.txt", (sentMessages.single().second as FileContent).url)
+                assertFalse(vm.uiState.value.isSending)
             }
         } finally {
             Dispatchers.resetMain()

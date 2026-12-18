@@ -33,6 +33,7 @@ data class OidcRedeemRequest(
     @ProtoNumber(2) val verifier: String,
     @ProtoNumber(3) val completion: String,
     @ProtoNumber(4) val deviceName: String? = null,
+    @ProtoNumber(5) val deviceId: String? = null,
 )
 
 @Serializable

@@ -81,6 +81,15 @@ class AuthFlowDatabaseTest {
                 RegisterRequest(name, "$name@test.local", "longenough1"),
             ).get()!!
 
+    private suspend fun registerWithDevice(
+        name: String,
+        device: DeviceInfo,
+    ) = service
+        .register(
+            RegisterRequest(name, "$name@test.local", "longenough1"),
+            device,
+        ).get()!!
+
     private fun sha256(value: String): String =
         java.security.MessageDigest
             .getInstance("SHA-256")
@@ -129,6 +138,7 @@ class AuthFlowDatabaseTest {
             deviceName: String?,
             userAgent: String?,
             ipAddress: String?,
+            deviceId: String?,
         ): Uuid? = null
     }
 
@@ -218,6 +228,57 @@ class AuthFlowDatabaseTest {
                 2,
                 authSessionRepository.listByUser(register.user.id).count { it.revokedAt == null },
             )
+        }
+
+    @Test
+    fun nativeDeviceIdReplacesPreviousSessionForSameDeviceOnly(): Unit =
+        runBlocking {
+            val firstDevice =
+                DeviceInfo(
+                    deviceName = "Windows 11 · ThinkPad X1 · DESKTOP-ONE",
+                    userAgent = "ChatDesktop/1",
+                    ipAddress = "203.0.113.10",
+                    deviceId = "a".repeat(64),
+                )
+            val register =
+                service
+                    .register(RegisterRequest("desktop-user", "desktop-user@test.local", "longenough1"), firstDevice)
+                    .get()!!
+            val firstRefresh = assertNotNull(register.refreshToken)
+
+            // Re-signing in on the same device replaces the previous session even
+            // if its display name, network address, and user agent changed.
+            val renamedDevice =
+                firstDevice.copy(
+                    deviceName = "Windows 11 · ThinkPad X1 · DESKTOP-ONE-NEW",
+                    userAgent = "ChatDesktop/2",
+                    ipAddress = "198.51.100.20",
+                )
+            val secondRefresh =
+                assertNotNull(
+                    service.login(LoginRequest("desktop-user@test.local", "longenough1"), renamedDevice).get()!!.refreshToken,
+                )
+            assertNull(authSessionRepository.findActiveSession(sha256(firstRefresh)))
+            assertNotNull(authSessionRepository.findActiveSession(sha256(secondRefresh)))
+
+            // A different physical device keeps its own live session even when
+            // the display name happens to match.
+            val otherDevice = renamedDevice.copy(deviceId = "b".repeat(64))
+            val thirdRefresh =
+                assertNotNull(
+                    service.login(LoginRequest("desktop-user@test.local", "longenough1"), otherDevice).get()!!.refreshToken,
+                )
+            assertNotNull(authSessionRepository.findActiveSession(sha256(secondRefresh)))
+            assertNotNull(authSessionRepository.findActiveSession(sha256(thirdRefresh)))
+            assertEquals(
+                2,
+                authSessionRepository.listByUser(register.user.id).count { it.revokedAt == null },
+            )
+
+            // Device ids are scoped per user account.
+            val otherUser = registerWithDevice("desktop-user-2", firstDevice)
+            assertNotNull(authSessionRepository.findActiveSession(sha256(otherUser.refreshToken!!)))
+            assertNotNull(authSessionRepository.findActiveSession(sha256(secondRefresh)))
         }
 
     @Test

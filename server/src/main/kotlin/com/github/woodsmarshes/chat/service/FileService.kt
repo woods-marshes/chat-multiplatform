@@ -24,6 +24,7 @@ import com.github.woodsmarshes.chat.storage.AttachmentStorage
 import com.github.woodsmarshes.chat.storage.LocalAttachmentStorage
 import com.github.woodsmarshes.chat.utils.BlurHashEncoder
 import com.github.woodsmarshes.chat.utils.FfmpegExecutableResolver
+import com.github.woodsmarshes.chat.utils.FfmpegImageDecoder
 import com.github.woodsmarshes.chat.utils.FileUploadConfig
 import com.github.woodsmarshes.chat.utils.MediaProbe
 import com.github.woodsmarshes.chat.utils.PRIVATE_FILE_URL_PREFIX
@@ -46,7 +47,9 @@ import kotlinx.io.IOException
 import net.coobird.thumbnailator.Thumbnails
 import net.coobird.thumbnailator.geometry.Positions
 import org.slf4j.LoggerFactory
+import java.awt.image.BufferedImage
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import kotlin.time.Duration
@@ -63,6 +66,12 @@ private const val MEDIA_PROCESSING_CONCURRENCY = 2
 
 /** Hard wall-clock limit for one ffmpeg cover extraction before the process is killed. */
 private const val FFMPEG_COVER_TIMEOUT_MS = 10_000L
+
+/** Per-stage caps for the managed ffmpeg image fallback (probe then decode). */
+private const val FFMPEG_IMAGE_PROBE_TIMEOUT_MS = 10_000L
+private const val FFMPEG_IMAGE_DECODE_TIMEOUT_MS = 30_000L
+
+private val ARTICLE_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "heif")
 
 /** Per-stage cap for the managed metadata probe. */
 private const val PROBE_STAGE_CAP_MS = 10_000L
@@ -149,6 +158,7 @@ class FileService(
         val dirs = FileType.entries.map { it.name.lowercase() }.toMutableList()
         dirs.add("thumbnails")
         dirs.add("covers")
+        dirs.add("article")
 
         dirs.forEach {
             val dir = File("$uploadDir/$it")
@@ -329,6 +339,13 @@ class FileService(
         return cleaned.isNotEmpty() && cleaned != "."
     }
 
+    /** A public article image validated and staged on disk at its final path. */
+    data class StagedArticleImage(
+        val file: File,
+        val fileName: String,
+        val uniqueName: String,
+    )
+
     /** A validated upload staged on disk at its final path. */
     data class StagedUpload(
         val file: File,
@@ -337,6 +354,110 @@ class FileService(
         val fileName: String,
         val uniqueName: String,
     )
+
+    /**
+     * Validates article image metadata and reserves a public file under
+     * `uploads/article`. The route streams bytes into [StagedArticleImage.file]
+     * under the shared image byte limit, then [finalizeArticleImage] validates
+     * the decoded image before it becomes publicly readable.
+     */
+    fun stageArticleImage(
+        rawFileName: String,
+        mimeType: String?,
+    ): Result<StagedArticleImage, FileError> {
+        val sanitized =
+            sanitizeFileName(rawFileName)
+                ?: return Err(FileError.NoFileProvided)
+        val extension = articleImageExtension(sanitized, mimeType) ?: return Err(FileError.UnsupportedFormat)
+        val uniqueName = "${Uuid.random()}.$extension"
+        return Ok(
+            StagedArticleImage(
+                file = File("$uploadDir/article", uniqueName),
+                fileName = sanitized,
+                uniqueName = uniqueName,
+            ),
+        )
+    }
+
+    /**
+     * Validates and publishes a staged article image. The original bytes are
+     * kept without re-encoding so quality and animation survive; decoding still
+     * enforces the shared pixel budget and format support before the file is
+     * exposed at `/uploads/article/{name}`.
+     */
+    suspend fun finalizeArticleImage(
+        staged: StagedArticleImage,
+        mimeType: String,
+        byteSize: Long,
+    ): Result<ImageContent, FileError> =
+        withContext(Dispatchers.IO) {
+            val result =
+                try {
+                    validateArticleImage(staged, mimeType, byteSize)
+                } catch (e: CancellationException) {
+                    staged.file.delete()
+                    throw e
+                } catch (e: Exception) {
+                    logger.warn("Failed to process article image {}", staged.fileName, e)
+                    Err(FileError.ProcessingFailed)
+                }
+            if (result.getError() != null) staged.file.delete()
+            result
+        }
+
+    private suspend fun validateArticleImage(
+        staged: StagedArticleImage,
+        mimeType: String,
+        byteSize: Long,
+    ): Result<ImageContent, FileError> {
+        try {
+            withTimeout(MEDIA_QUEUE_TIMEOUT) { mediaProcessingSlots.acquire() }
+        } catch (_: TimeoutCancellationException) {
+            logger.warn("Media processing queue saturated; rejecting article image {}", staged.fileName)
+            return Err(FileError.ProcessingFailed)
+        }
+        return try {
+            withTimeout(MEDIA_PROCESSING_TIMEOUT) {
+                val deadlineNanos = System.nanoTime() + MEDIA_PROCESSING_TIMEOUT.inWholeNanoseconds
+                val decoded = decodeImage(staged.file, staged.fileName, deadlineNanos)
+                val image =
+                    decoded.get()
+                        ?: return@withTimeout Err(decoded.getError() ?: FileError.UnsupportedFormat)
+                Ok(
+                    ImageContent(
+                        url = "${PUBLIC_UPLOAD_URL_PREFIX}article/${staged.uniqueName}",
+                        fileName = staged.fileName,
+                        width = image.width,
+                        height = image.height,
+                        size = byteSize,
+                        mimeType = mimeType,
+                    ),
+                )
+            }
+        } catch (_: TimeoutCancellationException) {
+            Err(FileError.ProcessingFailed)
+        } finally {
+            mediaProcessingSlots.release()
+        }
+    }
+
+    private fun articleImageExtension(
+        fileName: String,
+        mimeType: String?,
+    ): String? {
+        val fromName = fileName.substringAfterLast('.', "").lowercase()
+        if (fromName in ARTICLE_IMAGE_EXTENSIONS) return fromName
+        return when (mimeType?.substringBefore(';')?.trim()?.lowercase()) {
+            "image/png" -> "png"
+            "image/jpeg", "image/jpg" -> "jpg"
+            "image/gif" -> "gif"
+            "image/webp" -> "webp"
+            "image/avif" -> "avif"
+            "image/heic" -> "heic"
+            "image/heif" -> "heif"
+            else -> null
+        }
+    }
 
     /**
      * Validates the upload metadata and reserves the final on-disk path, so
@@ -426,6 +547,7 @@ class FileService(
                                                             staged.uniqueName,
                                                             byteSize,
                                                             mimeType,
+                                                            deadlineNanos,
                                                         ).bind()
                                                     }
 
@@ -445,7 +567,7 @@ class FileService(
                                                     }
 
                                                     AVATAR -> {
-                                                        processAvatar(staged.file, staged.fileName).bind()
+                                                        processAvatar(staged.file, staged.fileName, deadlineNanos).bind()
                                                         ImageContent(
                                                             url = url,
                                                             fileName = staged.fileName,
@@ -545,19 +667,28 @@ class FileService(
     private suspend fun processAvatar(
         file: File,
         fileName: String,
+        deadlineNanos: Long,
     ): Result<Unit, FileError> =
         withContext(Dispatchers.IO) {
             // Avatars feed the same image decoder as photos: the 400x400 output
             // size does not bound the decode, so the pixel budget applies here too.
-            checkImagePixelBudget(file, fileName)?.let { return@withContext Err(it) }
+            val decoded = decodeImage(file, fileName, deadlineNanos)
+            val image =
+                decoded.get()
+                    ?: return@withContext Err(decoded.getError() ?: FileError.ProcessingFailed)
             try {
-                Thumbnails
-                    .of(file)
-                    .size(400, 400)
-                    .crop(Positions.CENTER)
-                    .outputFormat("jpg")
-                    .outputQuality(1.0)
-                    .toFile(file)
+                // Write the JPEG through a stream so an avatar with a non-.jpg
+                // extension is replaced in place instead of getting a second
+                // "<name>.jpg" file while the original stays unprocessed.
+                file.outputStream().use { output ->
+                    Thumbnails
+                        .of(image)
+                        .size(400, 400)
+                        .crop(Positions.CENTER)
+                        .outputFormat("jpg")
+                        .outputQuality(1.0)
+                        .toOutputStream(output)
+                }
                 Ok(Unit)
             } catch (e: CancellationException) {
                 throw e
@@ -568,18 +699,15 @@ class FileService(
         }
 
     /**
-     * Header-dimension precheck shared by every path that feeds an image
-     * decoder — photos and avatars alike. A small compressed file can still
-     * decode into a huge pixel buffer, so the byte cap alone does not bound
-     * the decode cost. Returns the error to fail with, or null when the image
-     * may be decoded.
+     * Pixel-budget check shared by every image path (photos and avatars, both
+     * ImageIO and ffmpeg fallback). A small compressed file can still decode
+     * into a huge pixel buffer, so the byte cap alone does not bound cost.
      */
-    private fun checkImagePixelBudget(
-        file: File,
+    private fun validateImageDimensions(
+        width: Int,
+        height: Int,
         fileName: String,
     ): FileError? {
-        val dimensions = readImageDimensions(file) ?: return FileError.UnsupportedFormat
-        val (width, height) = dimensions
         if (width <= 0 || height <= 0) return FileError.UnsupportedFormat
         if (width.toLong() * height > maxImagePixels) {
             logger.warn(
@@ -592,6 +720,99 @@ class FileService(
             return FileError.FileTooLarge
         }
         return null
+    }
+
+    /**
+     * Decodes [file] into a BufferedImage. Keeps the ImageIO fast path when it
+     * can read the header and pixels; otherwise falls back to the managed
+     * ffmpeg decoder so HEIC/HEIF, AVIF and WebP work even with a wrong
+     * extension such as `.png`.
+     */
+    private suspend fun decodeImage(
+        file: File,
+        fileName: String,
+        deadlineNanos: Long,
+    ): Result<BufferedImage, FileError> =
+        withContext(Dispatchers.IO) {
+            val headerDimensions = readImageDimensions(file)
+            if (headerDimensions != null && headerDimensions.first > 0 && headerDimensions.second > 0) {
+                validateImageDimensions(headerDimensions.first, headerDimensions.second, fileName)?.let {
+                    return@withContext Err(it)
+                }
+                val decoded =
+                    try {
+                        ImageIO.read(file)
+                    } catch (e: Exception) {
+                        logger.debug("ImageIO decode failed for {}; trying ffmpeg fallback", fileName, e)
+                        null
+                    }
+                if (decoded != null) return@withContext Ok(decoded)
+            }
+            decodeWithFfmpeg(file, fileName, deadlineNanos)
+        }
+
+    private fun decodeWithFfmpeg(
+        file: File,
+        fileName: String,
+        deadlineNanos: Long,
+    ): Result<BufferedImage, FileError> {
+        val probeTimeoutMs = stageTimeoutMs(deadlineNanos, FFMPEG_IMAGE_PROBE_TIMEOUT_MS)
+        if (probeTimeoutMs == null) {
+            logger.warn("Failing image upload for {}: media budget exhausted before ffmpeg probe", fileName)
+            return Err(FileError.ProcessingFailed)
+        }
+        val dimensions =
+            when (val probe = FfmpegImageDecoder.probe(file, probeTimeoutMs)) {
+                is FfmpegImageDecoder.ProbeResult.Dimensions -> probe.width to probe.height
+
+                is FfmpegImageDecoder.ProbeResult.Failure -> {
+                    logger.warn("FFmpeg image probe failed for {}: {}", fileName, probe.reason)
+                    return Err(
+                        if (probe.reason == FfmpegImageDecoder.FailureReason.UNSUPPORTED) {
+                            FileError.UnsupportedFormat
+                        } else {
+                            FileError.ProcessingFailed
+                        },
+                    )
+                }
+            }
+        validateImageDimensions(dimensions.first, dimensions.second, fileName)?.let { return Err(it) }
+
+        val decodeTimeoutMs = stageTimeoutMs(deadlineNanos, FFMPEG_IMAGE_DECODE_TIMEOUT_MS)
+        if (decodeTimeoutMs == null) {
+            logger.warn("Failing image upload for {}: media budget exhausted before ffmpeg decode", fileName)
+            return Err(FileError.ProcessingFailed)
+        }
+        val tempFile =
+            try {
+                Files.createTempFile("chat-image-decode-", ".jpg").toFile()
+            } catch (e: Exception) {
+                logger.warn("Failed to create temporary image file for {}", fileName, e)
+                return Err(FileError.ProcessingFailed)
+            }
+        return try {
+            if (!FfmpegImageDecoder.decode(file, tempFile, decodeTimeoutMs)) {
+                logger.warn("FFmpeg image decode failed for {}", fileName)
+                Err(FileError.ProcessingFailed)
+            } else {
+                val image =
+                    try {
+                        ImageIO.read(tempFile)
+                    } catch (e: Exception) {
+                        logger.warn("Failed to read ffmpeg-decoded image for {}", fileName, e)
+                        null
+                    }
+                if (image == null) {
+                    logger.warn("FFmpeg produced no readable image for {}", fileName)
+                    Err(FileError.ProcessingFailed)
+                } else {
+                    val dimensionError = validateImageDimensions(image.width, image.height, fileName)
+                    if (dimensionError != null) Err(dimensionError) else Ok(image)
+                }
+            }
+        } finally {
+            tempFile.delete()
+        }
     }
 
     /**
@@ -623,19 +844,13 @@ class FileService(
         uniqueName: String,
         size: Long,
         mimeType: String,
+        deadlineNanos: Long,
     ): Result<ImageContent, FileError> =
         coroutineScope {
-            // Guard the decode before any pixel data is read (shared with avatars).
-            checkImagePixelBudget(file, fileName)?.let { return@coroutineScope Err(it) }
-
+            val decoded = decodeImage(file, fileName, deadlineNanos)
             val img =
-                withContext(Dispatchers.IO) {
-                    try {
-                        ImageIO.read(file)
-                    } catch (e: Exception) {
-                        null
-                    }
-                } ?: return@coroutineScope Err(FileError.UnsupportedFormat)
+                decoded.get()
+                    ?: return@coroutineScope Err(decoded.getError() ?: FileError.UnsupportedFormat)
 
             val width = img.width
             val height = img.height

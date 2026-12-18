@@ -34,8 +34,8 @@ kotlin {
             implementation(libs.compose.ui)
             implementation(libs.koin.core)
 
-            implementation(npm("@cashapp/sqldelight-sqljs-worker", libs.versions.sqlDelight.get()))
-            implementation(npm("sql.js", libs.versions.sqlJs.get()))
+            npm("@cashapp/sqldelight-sqljs-worker", libs.versions.sqlDelight.get())
+            npm("sql.js", libs.versions.sqlJs.get())
         }
     }
 }

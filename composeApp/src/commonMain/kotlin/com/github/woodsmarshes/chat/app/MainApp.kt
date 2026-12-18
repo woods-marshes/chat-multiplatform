@@ -57,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavEntry
@@ -471,10 +470,7 @@ private fun MainContent(
         }
 
     val isMiuix = isMiuixTheme()
-    val useCompactNavigation =
-        !isMediumOrLarger ||
-            (isMiuix && navigationSuiteLayout != NavigationSuiteType.NavigationRail)
-    val sceneContent: @Composable (Modifier, Dp) -> Unit = { sceneModifier, compactBarHeight ->
+    val sceneContent: @Composable (Modifier) -> Unit = { sceneModifier ->
         Scaffold(
             modifier = sceneModifier,
             containerColor = Color.Transparent,
@@ -535,8 +531,9 @@ private fun MainContent(
                     val currentEntries =
                         navigationState.toEntries { key ->
                             val entry = entryProvider(key)
-                            if (useCompactNavigation && key in navigationState.topLevelKeys) {
+                            if (key in navigationState.topLevelKeys) {
                                 NavEntry(navEntry = entry) {
+                                    val compactBarHeight = LocalCompactNavigationBarHeight.current
                                     val entryPadding = PaddingValues(bottom = compactBarHeight)
                                     Box(Modifier.fillMaxSize().padding(entryPadding).consumeWindowInsets(entryPadding)) {
                                         entry.Content()

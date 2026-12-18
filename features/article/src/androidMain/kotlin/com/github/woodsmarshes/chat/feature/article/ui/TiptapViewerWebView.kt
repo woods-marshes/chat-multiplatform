@@ -2,12 +2,15 @@ package com.github.woodsmarshes.chat.feature.article.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,13 +22,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.theme.webViewThemeScript
 import com.github.woodsmarshes.chat.features.article.resources.Res
 import dev.nucleusframework.webview.jsbridge.IJsMessageHandler
 import dev.nucleusframework.webview.jsbridge.JsMessage
 import dev.nucleusframework.webview.jsbridge.rememberWebViewJsBridge
+import dev.nucleusframework.webview.web.LocalWebViewFactory
+import dev.nucleusframework.webview.web.NativeWebView
 import dev.nucleusframework.webview.web.WebView
+import dev.nucleusframework.webview.web.WebViewFactoryParam
 import dev.nucleusframework.webview.web.WebViewNavigator
 import dev.nucleusframework.webview.web.rememberWebViewNavigator
 import dev.nucleusframework.webview.web.rememberWebViewStateWithHTMLData
@@ -206,6 +213,15 @@ private fun TiptapViewerWebViewContent(
         }
     }
 
+    val density = LocalDensity.current
+    val navigationBarBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp().value }
+    LaunchedEffect(isJsReady, navigationBarBottom) {
+        if (isJsReady) {
+            navigator.evaluateJavaScript(
+                "document.documentElement.style.setProperty('--viewer-safe-bottom','${navigationBarBottom}px');",
+            )
+        }
+    }
     val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     LaunchedEffect(isJsReady, darkSurface) {
         if (isJsReady) navigator.evaluateJavaScript(webViewThemeScript(darkSurface))
@@ -252,12 +268,20 @@ private fun TiptapViewerWebViewContent(
         return
     }
 
-    WebView(
-        state = state,
-        navigator = navigator,
-        webViewJsBridge = jsBridge,
-        modifier = modifier,
-    )
+    val webViewFactory: (WebViewFactoryParam) -> NativeWebView =
+        remember { { param -> SelectionActionModeWebView(param.context) } }
+    CompositionLocalProvider(LocalWebViewFactory provides webViewFactory) {
+        WebView(
+            state = state,
+            navigator = navigator,
+            webViewJsBridge = jsBridge,
+            modifier = modifier,
+            onDispose = {
+                it.stopLoading()
+                it.destroy()
+            },
+        )
+    }
 }
 
 @Composable

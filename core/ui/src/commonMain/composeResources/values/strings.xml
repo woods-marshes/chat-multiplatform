@@ -101,8 +101,10 @@
 
     <!-- Media Actions -->
     <string name="media_image">图片</string>
+    <string name="media_video">视频</string>
     <string name="media_file">文件</string>
     <string name="media_voice">语音</string>
+    <string name="media_uploading">正在上传</string>
     <string name="media_upload_failed">文件上传失败</string>
     <string name="file_downloaded">文件已下载</string>
     <string name="file_download_failed">文件下载失败</string>
@@ -322,6 +324,8 @@
     <string name="group_leave_confirm_msg">退出后将不再接收此群聊的消息。</string>
     <string name="group_dissolve">归档群聊</string>
     <string name="archived_conversations">已归档会话</string>
+    <string name="archived_conversations_count_fmt">共 %s 个会话</string>
+    <string name="archived_conversations_empty">暂无已归档会话</string>
     <string name="active_conversations">返回活跃会话</string>
     <string name="archived_conversation_read_only">此会话已归档，仅可查看历史。</string>
     <string name="group_dissolve_confirm_title">确认归档群聊？</string>
@@ -388,12 +392,16 @@
     <string name="settings_category_account_security">账号与安全</string>
     <string name="device_sessions_title">登录设备</string>
     <string name="device_sessions_description">查看仍在登录的设备。退出其他设备不会影响当前设备。</string>
+    <string name="device_sessions_loading">正在加载登录设备…</string>
+    <string name="device_sessions_current_section">当前设备</string>
+    <string name="device_sessions_others_section_fmt">其他设备（%s）</string>
     <string name="device_sessions_unknown">未命名设备</string>
     <string name="device_sessions_current">当前设备</string>
     <string name="device_sessions_ip">IP：%1$s</string>
     <string name="device_sessions_last_active">最近活动：%1$s</string>
     <string name="device_sessions_signed_in">登录时间：%1$s</string>
     <string name="device_sessions_revoke">退出此设备</string>
+    <string name="device_sessions_revoke_action">退出</string>
     <string name="device_sessions_revoke_others">退出所有其他设备</string>
     <string name="device_sessions_confirm_one">此设备需要重新登录才能继续使用。确定要退出吗？</string>
     <string name="device_sessions_confirm_others">除当前设备外，其他设备都需要重新登录。确定要退出吗？</string>

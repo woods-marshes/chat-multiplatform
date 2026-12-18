@@ -170,6 +170,8 @@ code {
 @media(max-width:719px){.reader-comments-dialog{inset:auto 0 0;margin:0;width:100%;height:80dvh;border-radius:1.25rem 1.25rem 0 0}.reader-comments-dialog .article-annotations{padding-bottom:max(.75rem,env(safe-area-inset-bottom))}.reader-comments-dialog .article-annotations::before{content:'';display:block;align-self:center;width:2.3rem;height:4px;background:var(--line);margin-bottom:.6rem;border-radius:3px}}
 
 .reader-action-bar button,.reader-action-bar summary{display:inline-flex;align-items:center;gap:.35rem;min-height:44px}.reader-action-bar{justify-content:center}.reader-action-bar button[aria-pressed=true]{font-weight:650}.reader-action-bar .comment-trigger{order:0}.reader-comments-dialog .comment-scroll{scrollbar-gutter:stable}.reader-comments-dialog{overscroll-behavior:contain}body:has(.reader-comments-dialog[open]){overflow:hidden}
+/* Nucleus injects a global user-select: none on Android WebView; keep article text selectable. */
+.article-content, .article-content * {-webkit-user-select:text;user-select:text}
 /* Keep the focusable inline slot; only the painted glyph is punctuation-sized. */
 .article-content button.annotation-inline-marker {display:inline-block;position:relative;vertical-align:super;width:.63em;height:.63em;line-height:1;box-sizing:border-box;border:0;background:none;color:var(--muted);padding:0;margin:0 .06em;cursor:pointer;user-select:none}
 .annotation-inline-marker::before{content:'';position:absolute;inset:15% 8% 24%;border:1px solid currentColor;border-radius:32%}.annotation-inline-marker::after{content:'';position:absolute;left:24%;bottom:12%;height:20%;border-left:1px solid;transform:skew(-22deg)}.annotation-inline-marker:focus-visible{outline:2px solid var(--accent)}

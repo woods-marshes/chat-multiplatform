@@ -52,6 +52,8 @@ import io.ktor.serialization.kotlinx.json.json
 import io.ktor.serialization.kotlinx.protobuf.protobuf
 import io.ktor.util.AttributeKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.contracts.ExperimentalContracts
 import kotlin.contracts.InvocationKind
 import kotlin.contracts.contract
@@ -315,6 +317,9 @@ suspend inline fun <reified E : DomainError> Throwable.toDomainError(fallback: (
             val errorBody = response.body<E>()
             Err(errorBody)
         } catch (e: Exception) {
+            if (e is CancellationException) {
+                currentCoroutineContext().ensureActive()
+            }
             Err(fallback("Serialization Error: ${e.message}"))
         }
     } else {

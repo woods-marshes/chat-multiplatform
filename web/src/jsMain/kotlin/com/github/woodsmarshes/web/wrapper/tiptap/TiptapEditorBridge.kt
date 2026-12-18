@@ -20,6 +20,7 @@ external interface TiptapEditorBridgeProps : Props {
     var collabUrl: String?
     var roomId: String?
     var token: String?
+    var imageUploadUrl: String?
     var userInfo: dynamic // JS 动态对象，包含 name 和 color
 }
 

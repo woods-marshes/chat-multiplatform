@@ -467,6 +467,11 @@ class V1 {
             val type: FileType,
         )
 
+        @Resource("/article-image")
+        class ArticleImage(
+            val parent: Files = Files(),
+        )
+
         // POST /v1/files/avatar?target=USER
         // POST /v1/files/avatar?target=GROUP&targetId=xxx
         @Resource("/avatar")

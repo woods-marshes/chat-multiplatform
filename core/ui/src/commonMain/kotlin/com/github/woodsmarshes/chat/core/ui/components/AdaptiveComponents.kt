@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.OutputTransformation
@@ -528,8 +527,29 @@ fun AppTextField(
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    onKeyboardAction: KeyboardActionHandler? = null,
 ) {
+    val state = rememberTextFieldState(initialText = value)
+    val latestValue = rememberUpdatedState(value)
+    val latestOnValueChange = rememberUpdatedState(onValueChange)
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { text ->
+            if (text != latestValue.value) latestOnValueChange.value(text)
+        }
+    }
+    val lineLimits =
+        if (singleLine) {
+            TextFieldLineLimits.SingleLine
+        } else {
+            TextFieldLineLimits.MultiLine(
+                minHeightInLines = minLines.coerceAtLeast(1),
+                maxHeightInLines = maxLines.coerceAtLeast(minLines.coerceAtLeast(1)),
+            )
+        }
+
     if (isMiuixTheme()) {
         Column(modifier = modifier) {
             val borderColor =
@@ -539,8 +559,7 @@ fun AppTextField(
                     MiuixTheme.colorScheme.primary
                 }
             MiuixTextField(
-                value = value,
-                onValueChange = onValueChange,
+                state = state,
                 modifier = Modifier.fillMaxWidth(),
                 label = label,
                 useLabelAsPlaceholder = placeholder == null,
@@ -550,9 +569,6 @@ fun AppTextField(
                         borderColor = borderColor,
                     ),
                 enabled = enabled,
-                singleLine = singleLine,
-                minLines = minLines,
-                maxLines = maxLines,
                 leadingIcon =
                     leadingIcon?.let { icon ->
                         {
@@ -570,7 +586,8 @@ fun AppTextField(
                         }
                     },
                 keyboardOptions = keyboardOptions,
-                keyboardActions = keyboardActions,
+                onKeyboardAction = onKeyboardAction,
+                lineLimits = lineLimits,
             )
             if (isError && !errorText.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
@@ -584,8 +601,7 @@ fun AppTextField(
         }
     } else {
         OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
+            state = state,
             label = { M3Text(label) },
             placeholder = placeholder?.let { hint -> { M3Text(hint) } },
             modifier = modifier,
@@ -599,11 +615,9 @@ fun AppTextField(
                 },
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
-            singleLine = singleLine,
-            minLines = minLines,
-            maxLines = maxLines,
             keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
+            onKeyboardAction = onKeyboardAction,
+            lineLimits = lineLimits,
         )
     }
 }
