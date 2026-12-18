@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.github.panpf.zoomimage.util.setMainThreadChecker
 import com.github.woodsmarshes.chat.app.ChatApp
 import com.github.woodsmarshes.chat.app.di.initKoin
 import com.github.woodsmarshes.chat.core.common.di.DesktopContext
@@ -25,11 +26,17 @@ import dev.nucleusframework.window.styling.TitleBarMetrics
 import dev.nucleusframework.window.styling.TitleBarStyle
 import dev.nucleusframework.window.tao.v2.rememberWindowStateWithBounds
 import io.github.vinceglb.filekit.FileKit
+import kotlinx.coroutines.Dispatchers
 import org.jetbrains.compose.resources.painterResource
 import org.koin.dsl.module
+import kotlin.coroutines.EmptyCoroutineContext
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
+    // ZoomImage checks Swing EDT, while Nucleus runs Compose on its Tao main thread.
+    setMainThreadChecker {
+        !Dispatchers.Main.immediate.isDispatchNeeded(EmptyCoroutineContext)
+    }
     FileKit.init(appId = "com.github.woodsmarshes.chat")
     val platformContext = DesktopContext()
     nucleusApplication(args = args, initializeFileKit = false) {

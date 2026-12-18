@@ -33,6 +33,7 @@ dependencies {
     implementation(libs.logback.classic)
     implementation(libs.koin.core)
     implementation(libs.filekit.dialogs)
+    implementation(libs.zoomimage.coil3)
 
     implementation(libs.nucleus.application)
 }
