@@ -178,7 +178,8 @@ class DatabaseHolder(
     private var currentGeneration: Long = 0L
 
     val sessionGate: DatabaseSessionGate
-        field = ManagedDatabaseSessionGate(
+        field =
+        ManagedDatabaseSessionGate(
             dispatcher = dispatcher,
             activeDbProvider = { currentDb },
             activeGenerationProvider = { currentGeneration },
