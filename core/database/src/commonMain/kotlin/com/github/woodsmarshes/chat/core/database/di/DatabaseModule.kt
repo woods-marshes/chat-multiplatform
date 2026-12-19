@@ -29,7 +29,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.module
 import kotlin.concurrent.Volatile
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -178,15 +177,12 @@ class DatabaseHolder(
     @Volatile
     private var currentGeneration: Long = 0L
 
-    private val managedSessionGate =
-        ManagedDatabaseSessionGate(
+    val sessionGate: DatabaseSessionGate
+        field = ManagedDatabaseSessionGate(
             dispatcher = dispatcher,
             activeDbProvider = { currentDb },
             activeGenerationProvider = { currentGeneration },
         )
-
-    val sessionGate: DatabaseSessionGate
-        get() = managedSessionGate
 
     /**
      * serverKey namespaces the database file per server endpoint (see
@@ -201,14 +197,14 @@ class DatabaseHolder(
         mutex.withLock {
             if (currentUserId == userId && currentServerKey == serverKey && currentDb != null) {
                 if (generation != null) {
-                    if (generation != currentGeneration) managedSessionGate.stop()
+                    if (generation != currentGeneration) sessionGate.stop()
                     currentGeneration = generation
                 }
-                managedSessionGate.start()
+                sessionGate.start()
                 return@withLock currentDb!!
             }
 
-            managedSessionGate.stop()
+            sessionGate.stop()
             closeLocked()
 
             // shortcut: databases created before server namespacing
@@ -224,10 +220,10 @@ class DatabaseHolder(
                 currentUserId = userId
                 currentServerKey = serverKey
                 currentGeneration = if (generation != null && generation > 0L) generation else 1L
-                managedSessionGate.start()
+                sessionGate.start()
                 openedDb
             } catch (t: Throwable) {
-                managedSessionGate.stop()
+                sessionGate.stop()
                 closeLocked()
                 throw t
             }
@@ -238,7 +234,7 @@ class DatabaseHolder(
      * loads and suspends until they have exited.
      */
     suspend fun stopDatabaseSession() {
-        managedSessionGate.stop()
+        sessionGate.stop()
     }
 
     /**
@@ -254,7 +250,7 @@ class DatabaseHolder(
         if (currentUserId == userId && currentServerKey == serverKey &&
             (generation == null || currentGeneration == generation)
         ) {
-            managedSessionGate.stop()
+            sessionGate.stop()
             closeLocked()
         }
     }
