@@ -14,23 +14,25 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.plugins.onUpload
+import io.ktor.client.plugins.resources.get
 import io.ktor.client.plugins.resources.post
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.forms.InputProvider
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
-import io.ktor.client.request.get
 import io.ktor.client.request.parameter
-import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.http.contentType
-import io.ktor.http.encodedPath
+import io.ktor.http.quote
+import io.ktor.resources.href
+import io.ktor.resources.serialization.ResourcesFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.io.Buffer
 import kotlinx.io.Source
@@ -46,6 +48,64 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 private const val MEDIA_UPLOAD_REQUEST_TIMEOUT_MS = 10 * 60 * 1000L
+
+private const val MAX_UPLOAD_FILE_NAME_LENGTH = 200
+
+internal fun sanitizeUploadFileName(fileName: String): String {
+    val cleaned =
+        buildString(fileName.length) {
+            for (ch in fileName) {
+                when {
+                    ch == '"' -> append('\'')
+                    ch == '\\' || ch == '/' -> append('_')
+                    ch == '\r' || ch == '\n' || ch == '\t' || ch.isISOControl() -> Unit
+                    else -> append(ch)
+                }
+            }
+        }.trim().ifBlank { "upload" }
+    if (cleaned.length <= MAX_UPLOAD_FILE_NAME_LENGTH) return cleaned
+    val extension =
+        cleaned
+            .substringAfterLast('.', "")
+            .takeIf { it.isNotEmpty() && it.length <= 24 && it.all(Char::isLetterOrDigit) }
+            ?.let { ".$it" }
+            .orEmpty()
+    val base = cleaned.take((MAX_UPLOAD_FILE_NAME_LENGTH - extension.length).coerceAtLeast(1))
+    return base + extension
+}
+
+/** Builds a standard quoted-string Content-Disposition filename parameter fragment. */
+internal fun contentDispositionFileName(fileName: String): String =
+    "${ContentDisposition.Parameters.FileName}=${sanitizeUploadFileName(fileName).quote()}"
+
+/** Must stay aligned with the path of [V1.Files.Content]. */
+private const val PRIVATE_CONTENT_PATH_PREFIX = "/v1/files/content/"
+
+private val resourcesFormat = ResourcesFormat()
+
+private data class PrivateMediaPath(
+    val fileName: String,
+    val variant: String? = null,
+)
+
+private fun parsePrivateMediaPath(path: String): PrivateMediaPath? {
+    val rawPath = path.substringBefore('?')
+    val query = path.substringAfter('?', "")
+    if (!rawPath.startsWith(PRIVATE_CONTENT_PATH_PREFIX)) return null
+    val fileName = rawPath.removePrefix(PRIVATE_CONTENT_PATH_PREFIX)
+    if (fileName.length !in 1..80 || !fileName.first().isLetterOrDigit() ||
+        fileName.any { !it.isLetterOrDigit() && it !in "-_." } || ".." in fileName
+    ) {
+        return null
+    }
+    val variant =
+        when (query) {
+            "" -> null
+            "variant=preview" -> "preview"
+            else -> return null
+        }
+    return PrivateMediaPath(fileName = fileName, variant = variant)
+}
 
 class FileApi(
     private val client: HttpClient,
@@ -65,7 +125,6 @@ class FileApi(
                     requestTimeoutMillis = MEDIA_UPLOAD_REQUEST_TIMEOUT_MS
                     socketTimeoutMillis = MEDIA_UPLOAD_REQUEST_TIMEOUT_MS
                 }
-                headers.remove(HttpHeaders.ContentType)
                 // 设置多部分表单内容
                 setBody(
                     MultiPartFormDataContent(
@@ -77,8 +136,7 @@ class FileApi(
                                 },
                                 Headers.build {
                                     append(HttpHeaders.ContentType, fileType.toContentType().toString())
-                                    // 必须设置 filename 字段，否则服务端 part.originalFileName 为 null
-                                    append(HttpHeaders.ContentDisposition, "filename=\"$fileName\"")
+                                    append(HttpHeaders.ContentDisposition, contentDispositionFileName(fileName))
                                 },
                             )
                         },
@@ -102,7 +160,6 @@ class FileApi(
     ): Result<ImageContent, FileError> =
         try {
             val source: Source = Buffer().apply { write(fileData) }
-            val safeName = fileName.replace("\"", "'").replace("\r", "").replace("\n", "")
             val media =
                 client
                     .post(V1.Files.ArticleImage()) {
@@ -110,7 +167,6 @@ class FileApi(
                             requestTimeoutMillis = MEDIA_UPLOAD_REQUEST_TIMEOUT_MS
                             socketTimeoutMillis = MEDIA_UPLOAD_REQUEST_TIMEOUT_MS
                         }
-                        headers.remove(HttpHeaders.ContentType)
                         setBody(
                             MultiPartFormDataContent(
                                 formData {
@@ -119,7 +175,7 @@ class FileApi(
                                         InputProvider { source.buffered() },
                                         Headers.build {
                                             append(HttpHeaders.ContentType, mimeType)
-                                            append(HttpHeaders.ContentDisposition, "filename=\"$safeName\"")
+                                            append(HttpHeaders.ContentDisposition, contentDispositionFileName(fileName))
                                         },
                                     )
                                 },
@@ -144,21 +200,21 @@ class FileApi(
     suspend fun downloadFileContent(
         path: String,
         conversationId: Uuid,
-    ): ByteArray = client.get(path) { parameter("conversationId", conversationId.toString()) }.body<ByteArray>()
+    ): ByteArray {
+        val media = requireNotNull(parsePrivateMediaPath(path)) { "Invalid private media path" }
+        return client
+            .get(V1.Files.Content(fileName = media.fileName)) {
+                parameter("conversationId", conversationId.toString())
+                media.variant?.let { parameter("variant", it) }
+            }.body<ByteArray>()
+    }
 
     suspend fun playbackTicket(
         path: String,
         conversationId: Uuid,
         generation: Long? = null,
     ): MediaTicketResult {
-        val prefix = "/v1/files/content/"
-        val key = path.substringBefore('?').removePrefix(prefix)
-        val query = path.substringAfter('?', "")
-        if (!path.startsWith(prefix) || key.length !in 1..80 || !key.first().isLetterOrDigit() ||
-            key.any { !it.isLetterOrDigit() && it !in "-_." } || ".." in key || query !in setOf("", "variant=preview")
-        ) {
-            return MediaTicketResult.Unavailable
-        }
+        val media = parsePrivateMediaPath(path) ?: return MediaTicketResult.Unavailable
 
         val session = tokens.currentSnapshot()
         if (session.jwtToken.isNullOrBlank() || session.serverBaseUrl == null ||
@@ -169,10 +225,14 @@ class FileApi(
 
         val response =
             try {
-                client.post("$prefix$key/ticket") {
+                client.post(
+                    V1.Files.Content.Ticket(
+                        parent = V1.Files.Content(fileName = media.fileName),
+                        conversationId = conversationId,
+                        variant = media.variant,
+                    ),
+                ) {
                     requireCredentialGeneration(session.generation)
-                    parameter("conversationId", conversationId.toString())
-                    if (query.isNotEmpty()) parameter("variant", "preview")
                 }
             } catch (e: ClientRequestException) {
                 return when (e.response.status) {
@@ -183,11 +243,18 @@ class FileApi(
         val ticket = response.bodyAsText()
         if (tokens.currentSnapshot().generation != session.generation) return MediaTicketResult.Unavailable
         val expiresAt = mediaTicketExpiry(ticket) ?: return MediaTicketResult.Failed
+        val play =
+            V1.Files.Play(
+                fileName = media.fileName,
+                conversationId = conversationId,
+                variant = media.variant,
+                ticket = ticket,
+            )
         val url =
             URLBuilder(response.call.request.url)
                 .apply {
-                    encodedPath = "/v1/files/play/$key"
-                    parameters.append("ticket", ticket)
+                    parameters.clear()
+                    href(resourcesFormat, play, this)
                 }.buildString()
         return MediaTicketResult.Ready(MediaPlaybackSource(url, expiresAt, session.generation))
     }
@@ -200,7 +267,6 @@ class FileApi(
     ): String {
         val response =
             client.post(V1.Files.Avatar(isGroup = isGroup, targetId = targetId)) {
-                headers.remove(HttpHeaders.ContentType)
                 setBody(
                     MultiPartFormDataContent(
                         formData {
@@ -211,7 +277,7 @@ class FileApi(
                                 },
                                 Headers.build {
                                     append(HttpHeaders.ContentType, "image/jpeg")
-                                    append(HttpHeaders.ContentDisposition, "filename=\"avatar.jpg\"")
+                                    append(HttpHeaders.ContentDisposition, contentDispositionFileName("avatar.jpg"))
                                 },
                             )
                         },

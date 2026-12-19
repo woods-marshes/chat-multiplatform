@@ -10,6 +10,7 @@ import com.github.woodsmarshes.chat.exceptions.getOrThrow
 import com.github.woodsmarshes.chat.service.ArticleService
 import com.github.woodsmarshes.chat.utils.MAX_PAGE_SIZE
 import com.github.woodsmarshes.chat.utils.extractUserId
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.request.receive
 import io.ktor.server.resources.delete
@@ -87,7 +88,7 @@ fun Route.articleRoutes() {
         delete<V1.Articles.Id> { params ->
             val userId = call.extractUserId()
             articleService.deleteArticle(userId = userId, id = params.id).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
     }
 }

@@ -96,7 +96,7 @@ class ArticleRoutesTest {
             }
 
             client.delete("/v1/articles/${created.id}") { bearerAuth(token) }.apply {
-                assertEquals(HttpStatusCode.OK, status)
+                assertEquals(HttpStatusCode.NoContent, status)
             }
 
             client.get("/v1/articles/${created.id}").apply {

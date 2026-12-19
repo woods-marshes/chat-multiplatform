@@ -196,6 +196,25 @@ class AuthViewModelTest {
             runCurrent()
         }
 
+    @Test
+    fun savedEndpointLoadsIntoUiStateWhenProviderUpdatesAfterCreation() =
+        runTest {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val provider = testEndpointProvider()
+            val vm = AuthViewModel(FakeAuthRepository(), provider)
+            assertTrue(
+                vm.uiState.value.serverAddress
+                    .isEmpty(),
+            )
+
+            provider.applyCommitted(NetworkConfig("saved.example.test", 8443, useTls = true))
+            runCurrent()
+
+            assertEquals("saved.example.test:8443", vm.uiState.value.serverAddress)
+            assertTrue(vm.uiState.value.serverUseTls)
+            assertNull(vm.uiState.value.serverError)
+        }
+
     private fun testEndpointProvider() = ServerEndpointProvider(NetworkConfig.forDevelopment()) { null }
 
     private class FakeAuthRepository : AuthRepository {

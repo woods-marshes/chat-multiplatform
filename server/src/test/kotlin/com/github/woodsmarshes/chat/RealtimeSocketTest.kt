@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat
 
+import com.github.woodsmarshes.chat.core.contract.api.RealtimeProtocol
 import com.github.woodsmarshes.chat.core.contract.dto.admin.UpdateBanRequest
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthResponse
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthSessionListResponse
@@ -21,6 +22,7 @@ import com.github.woodsmarshes.chat.utils.connectToH2Database
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.receiveDeserialized
 import io.ktor.client.plugins.websocket.sendSerialized
@@ -32,6 +34,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
@@ -73,7 +76,7 @@ class RealtimeSocketTest {
             val client = wsClient()
             val (token, _) = registerUser(client, "hold")
 
-            client.webSocket("/ws?access_token=$token") {
+            client.webSocketAs(token) {
                 // A broken realtime graph tears the socket down within
                 // milliseconds of the upgrade. If it is still open after an
                 // idle 2s, the server-side read loop actually started; if not,
@@ -83,6 +86,25 @@ class RealtimeSocketTest {
                     fail("websocket closed within 2s of connecting: ${closeReason.getCompleted()}")
                 }
             }
+        }
+
+    @Test
+    fun websocketRejectsTokenInQueryString() =
+        testApplication {
+            environment {
+                config = ApplicationConfig("application-test.conf")
+            }
+            val client = wsClient()
+            val (token, _) = registerUser(client, "query-token")
+
+            val rejected =
+                try {
+                    client.webSocket("/ws?access_token=$token") {}
+                    false
+                } catch (_: Exception) {
+                    true
+                }
+            assertTrue(rejected, "query-string bearer tokens must no longer authenticate /ws")
         }
 
     @Test
@@ -127,7 +149,7 @@ class RealtimeSocketTest {
             coroutineScope {
                 val bobJob =
                     launch {
-                        client.webSocket("/ws?access_token=$tokenB") {
+                        client.webSocketAs(tokenB) {
                             while (true) {
                                 // withTimeoutOrNull instead of withTimeout: a plain
                                 // timeout exception would cancel this coroutine
@@ -142,7 +164,7 @@ class RealtimeSocketTest {
                                     received.completeExceptionally(
                                         AssertionError("no realtime frame within 15s"),
                                     )
-                                    return@webSocket
+                                    return@webSocketAs
                                 }
                                 when (event) {
                                     is SyncStateResponse.Heads -> {
@@ -151,7 +173,7 @@ class RealtimeSocketTest {
 
                                     is MessageEventResponse.UserTyping -> {
                                         received.complete(event)
-                                        return@webSocket
+                                        return@webSocketAs
                                     }
 
                                     else -> {
@@ -164,7 +186,7 @@ class RealtimeSocketTest {
 
                 bobRegistered.await()
 
-                client.webSocket("/ws?access_token=$tokenA") {
+                client.webSocketAs(tokenA) {
                     // Explicit sealed type: serializing the concrete Typing
                     // class would omit the polymorphic discriminator the
                     // server's MessageRequest decoder requires, and the frame
@@ -214,7 +236,7 @@ class RealtimeSocketTest {
             coroutineScope {
                 val aJob =
                     launch {
-                        client.webSocket("/ws?access_token=$tokenA") {
+                        client.webSocketAs(tokenA) {
                             // The first server frame is sent after the session is
                             // indexed — the deterministic registration signal.
                             withTimeoutOrNull(15.seconds) { receiveDeserialized<RealtimeEvent>() }
@@ -230,7 +252,7 @@ class RealtimeSocketTest {
                         contentType(ContentType.Application.Json)
                         setBody(UpdateBanRequest(banned = true))
                     }
-                assertEquals(HttpStatusCode.OK, banResponse.status)
+                assertEquals(HttpStatusCode.NoContent, banResponse.status)
 
                 // The ban must drop the live socket, not just future handshakes.
                 val reason = withTimeoutOrNull(10.seconds) { aClosed.await() }
@@ -240,7 +262,7 @@ class RealtimeSocketTest {
                 // ban state on every handshake.
                 val reconnectRejected =
                     try {
-                        client.webSocket("/ws?access_token=$tokenA") {
+                        client.webSocketAs(tokenA) {
                             withTimeoutOrNull(5.seconds) { closeReason.await() }
                             false
                         }
@@ -272,10 +294,10 @@ class RealtimeSocketTest {
                     .getClaim("sessionId")
                     .asString()
 
-            client.webSocket("/ws?access_token=$firstToken") {
+            client.webSocketAs(firstToken) {
                 receiveDeserialized<RealtimeEvent>()
                 val revoked = client.delete("/v1/users/me/sessions/$sid") { bearerAuth(secondToken) }
-                assertEquals(HttpStatusCode.OK, revoked.status)
+                assertEquals(HttpStatusCode.NoContent, revoked.status)
                 assertNotNull(withTimeoutOrNull(5.seconds) { closeReason.await() })
             }
 
@@ -300,13 +322,13 @@ class RealtimeSocketTest {
             assertEquals(currentId, before.items.single { it.isCurrent }.id)
             assertEquals("Test phone", before.items.single { !it.isCurrent }.deviceName)
 
-            client.webSocket("/ws?access_token=$currentToken") {
+            client.webSocketAs(currentToken) {
                 receiveDeserialized<RealtimeEvent>()
                 val currentSocket = this
-                client.webSocket("/ws?access_token=${other.accessToken}") {
+                client.webSocketAs(requireNotNull(other.accessToken)) {
                     receiveDeserialized<RealtimeEvent>()
                     val response = client.post("/v1/users/me/sessions/revoke-others") { bearerAuth(currentToken) }
-                    assertEquals(HttpStatusCode.OK, response.status)
+                    assertEquals(HttpStatusCode.NoContent, response.status)
                     assertNotNull(withTimeoutOrNull(5.seconds) { closeReason.await() })
                     assertTrue(!currentSocket.closeReason.isCompleted)
                 }
@@ -328,6 +350,20 @@ class RealtimeSocketTest {
                 contentConverter = KotlinxWebsocketSerializationConverter(ProjectProtobuf)
             }
         }
+
+    private suspend fun HttpClient.webSocketAs(
+        token: String,
+        block: suspend DefaultClientWebSocketSession.() -> Unit,
+    ) {
+        webSocket(
+            urlString = "/ws",
+            request = {
+                headers.append(HttpHeaders.SecWebSocketProtocol, RealtimeProtocol.SUBPROTOCOL)
+                headers.append(HttpHeaders.SecWebSocketProtocol, RealtimeProtocol.authProtocol(token))
+            },
+            block = block,
+        )
+    }
 
     private suspend fun registerUser(
         client: HttpClient,

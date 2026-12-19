@@ -107,8 +107,9 @@ class ServerEndpointProvider(
     val config: StateFlow<NetworkConfig> = _config.asStateFlow()
     val current: NetworkConfig get() = config.value
     val currentServerKey: String get() = serverKeyFor(current)
-    var hasSavedSelection: Boolean = false
-        private set
+
+    private val _hasSavedSelection = MutableStateFlow(false)
+    val hasSavedSelection: StateFlow<Boolean> = _hasSavedSelection.asStateFlow()
 
     suspend fun ensureLoaded() {
         mutex.withLock {
@@ -128,7 +129,7 @@ class ServerEndpointProvider(
     }
 
     fun applyCommitted(endpoint: NetworkConfig) {
-        hasSavedSelection = true
+        _hasSavedSelection.value = true
         _config.value = endpoint
     }
 }

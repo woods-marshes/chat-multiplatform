@@ -34,108 +34,88 @@ import kotlin.uuid.Uuid
 class ConversationApi(
     private val client: HttpClient,
 ) {
-    // 搜索群组
     suspend fun searchGroups(keyword: String): List<GroupProfile> = client.get(V1.Conversations.Search(keyword = keyword)).body()
 
-    // 检查群组handle是否存在
     suspend fun checkExists(handle: String): Boolean {
         val resp = client.get(V1.Conversations.Check(handle = handle)).body<Map<String, Boolean>>()
         return resp["exists"] ?: false
     }
 
-    // 创建会话 (单聊/群聊)
     suspend fun createConversation(req: CreateConversationRequest): Conversation =
         client
             .post(V1.Conversations()) {
                 setBody(req)
             }.body()
 
-    // 获取会话详情
     suspend fun getDetail(id: Uuid): ConversationResponse = client.get(V1.Conversations.Id(id = id)).body()
 
-    // 解散或删除会话
-    suspend fun deleteConversation(id: Uuid): Boolean = client.delete(V1.Conversations.Id(id = id)).status.value == 200
+    suspend fun deleteConversation(id: Uuid) {
+        client.delete(V1.Conversations.Id(id = id))
+    }
 
-    // 获取成员列表
     suspend fun getParticipants(id: Uuid): List<Pair<ConversationParticipant, User>> {
         val parent = V1.Conversations.Id(id = id)
         return client.get(V1.Conversations.Id.Participants(parent)).body()
     }
 
-    // 批量邀请用户入群
     suspend fun inviteUsers(
         conversationId: Uuid,
         userIds: List<Uuid>,
-    ): Boolean {
+    ) {
         val parent = V1.Conversations.Id(id = conversationId)
-        return client
-            .post(V1.Conversations.Id.InviteUsers(parent)) {
-                setBody(InviteUsersRequest(userIds))
-            }.status.value == 200
+        client.post(V1.Conversations.Id.InviteUsers(parent)) {
+            setBody(InviteUsersRequest(userIds))
+        }
     }
 
-    // 邀请单个用户入群
     suspend fun inviteUser(
         conversationId: Uuid,
         userId: Uuid,
-    ): Boolean = inviteUsers(conversationId, listOf(userId))
+    ) = inviteUsers(conversationId, listOf(userId))
 
-    // 主动申请加入群组
     suspend fun joinGroup(
         conversationId: Uuid,
         message: String? = null,
-    ): Boolean {
+    ) {
         val parent = V1.Conversations.Id(id = conversationId)
-        return client
-            .post(V1.Conversations.Id.Join(parent)) {
-                setBody(JoinGroupRequest(message))
-            }.status.value == 200
+        client.post(V1.Conversations.Id.Join(parent)) {
+            setBody(JoinGroupRequest(message))
+        }
     }
 
-    // 退出群组
-    suspend fun leaveGroup(
-        conversationId: Uuid,
-        message: String? = null,
-    ): Boolean {
+    suspend fun leaveGroup(conversationId: Uuid) {
         val parent = V1.Conversations.Id(id = conversationId)
-        return client
-            .post(V1.Conversations.Id.Leave(parent))
-            .status.value == 200
+        client.post(V1.Conversations.Id.Leave(parent))
     }
 
-    // 更新群组设置 (仅Owner)
     suspend fun updateGroupSettings(
         conversationId: Uuid,
         req: UpdateConversationSettingsRequest,
-    ): Boolean {
+    ) {
         val idResource = V1.Conversations.Id(id = conversationId)
         val settingsResource = V1.Conversations.Id.Settings(idResource)
-        return client
-            .put(
-                V1.Conversations.Id.Settings
-                    .Group(settingsResource),
-            ) {
-                setBody(req)
-            }.status.value == 200
+        client.put(
+            V1.Conversations.Id.Settings
+                .Group(settingsResource),
+        ) {
+            setBody(req)
+        }
     }
 
-    // 更新个人在该会话的设置 (置顶/免打扰/昵称)
     suspend fun updatePersonalSettings(
         conversationId: Uuid,
         req: ParticipantSettings,
-    ): Boolean {
+    ) {
         val idResource = V1.Conversations.Id(id = conversationId)
         val settingsResource = V1.Conversations.Id.Settings(idResource)
-        return client
-            .put(
-                V1.Conversations.Id.Settings
-                    .Personal(settingsResource),
-            ) {
-                setBody(req)
-            }.status.value == 200
+        client.put(
+            V1.Conversations.Id.Settings
+                .Personal(settingsResource),
+        ) {
+            setBody(req)
+        }
     }
 
-    // 获取历史消息
     suspend fun getMessages(
         conversationId: Uuid,
         limit: Int = 20,
@@ -145,7 +125,6 @@ class ConversationApi(
         return client.get(V1.Conversations.Id.Messages(parent, limit, beforeId)).body()
     }
 
-    // 搜索消息
     suspend fun searchMessages(
         conversationId: Uuid,
         keyword: String,
@@ -160,10 +139,8 @@ class ConversationApi(
         return client.get(searchRes).body()
     }
 
-    // Sync stream high-water marks for the authenticated user
     suspend fun getSyncHeads(): SyncStateResponse.Heads = client.get(V1.Sync.Heads()).body()
 
-    // Incremental delta batch for a single sync stream
     suspend fun getSyncChanges(
         scope: SyncScope,
         id: Uuid,
@@ -180,7 +157,6 @@ class ConversationApi(
                 ),
             ).body()
 
-    // Consistent point-in-time snapshot for a single sync stream
     suspend fun getSyncSnapshot(
         scope: SyncScope,
         id: Uuid,
@@ -195,22 +171,17 @@ class ConversationApi(
                 ),
             ).body()
 
-    // 上报已读
     suspend fun markAsRead(
         conversationId: Uuid,
         messageId: Uuid,
-    ): Boolean {
+    ) {
         val idRes = V1.Conversations.Id(id = conversationId)
         val readRes = V1.Conversations.Id.Read(parent = idRes)
-
-        val response =
-            client.post(readRes) {
-                setBody(ReadReportRequest(messageId = messageId))
-            }
-        return response.status.value in 200..299
+        client.post(readRes) {
+            setBody(ReadReportRequest(messageId = messageId))
+        }
     }
 
-    // 获取该群的申请列表 (管理员视角)
     suspend fun getGroupJoinRequests(
         conversationId: Uuid,
         status: RequestStatus = RequestStatus.PENDING,
@@ -221,18 +192,14 @@ class ConversationApi(
         return client.get(requestsRes).body()
     }
 
-    // 处理群申请 (审批/拒绝)
     suspend fun handleGroupRequests(
         conversationId: Uuid,
         requests: List<HandleGroupRequest>,
-    ): Boolean {
+    ) {
         val idRes = V1.Conversations.Id(id = conversationId)
         val requestsRes = V1.Conversations.Id.Requests(parent = idRes)
-
-        val response =
-            client.post(requestsRes) {
-                setBody(requests)
-            }
-        return response.status.value in 200..299
+        client.post(requestsRes) {
+            setBody(requests)
+        }
     }
 }

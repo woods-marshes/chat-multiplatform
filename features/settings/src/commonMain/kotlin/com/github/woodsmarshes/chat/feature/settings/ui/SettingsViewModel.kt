@@ -275,13 +275,8 @@ class SettingsViewModel(
                     val requested = privacy
                     userRepository
                         .updateGlobalSettings(privacy = requested)
-                        .onOk { success ->
-                            if (success) {
-                                confirmedPrivacy = requested
-                            } else if (revision == privacyRevision) {
-                                privacy = confirmedPrivacy
-                                renderPrivacy(privacy)
-                            }
+                        .onOk {
+                            confirmedPrivacy = requested
                         }.onErr { error ->
                             log.error { "[SettingsVM] privacy update failed: $error" }
                             if (revision == privacyRevision) {

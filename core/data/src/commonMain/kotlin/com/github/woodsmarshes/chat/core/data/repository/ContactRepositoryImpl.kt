@@ -283,20 +283,16 @@ class ContactRepositoryImpl(
     override suspend fun sendFriendRequest(
         targetId: Uuid,
         message: String?,
-    ): Result<Boolean, ContactError> =
+    ): Result<Unit, ContactError> =
         executeSessionOperation { session, _ ->
             coroutineBinding {
-                val result =
-                    bindApi(ContactError::Unknown) {
-                        contactApi.addContact(targetId, message)
-                    }
+                bindApi(ContactError::Unknown) {
+                    contactApi.addContact(targetId, message)
+                }
                 session.ensureCurrent()
                 // The response carries no request id; the ledger refreshes via
                 // the conflated sync and the FriendRequestSent event.
-                if (result) {
-                    requestSyncSignal.tryEmit(Unit)
-                }
-                result
+                requestSyncSignal.tryEmit(Unit)
             }
         }
 
@@ -355,47 +351,39 @@ class ContactRepositoryImpl(
         requestId: Uuid,
         accept: Boolean,
         remark: String?,
-    ): Result<Boolean, ContactError> =
+    ): Result<Unit, ContactError> =
         executeSessionOperation { session, resources ->
             coroutineBinding {
                 val action = if (accept) ContactRequestAction.APPROVE else ContactRequestAction.REJECT
-                val result =
-                    bindApi(ContactError::Unknown) {
-                        contactApi.handleRequest(requestId, action, remark)
-                    }
-                session.ensureCurrent()
-                if (result) {
-                    resources.contactRequestDao.updateContactRequestStatus(
-                        requestId,
-                        if (accept) RequestStatus.ACCEPTED else RequestStatus.REJECTED,
-                        Clock.System.now(),
-                    )
-                    if (accept) {
-                        friendsSyncSignal.tryEmit(Unit)
-                    }
-                    requestSyncSignal.tryEmit(Unit)
+                bindApi(ContactError::Unknown) {
+                    contactApi.handleRequest(requestId, action, remark)
                 }
-                result
+                session.ensureCurrent()
+                resources.contactRequestDao.updateContactRequestStatus(
+                    requestId,
+                    if (accept) RequestStatus.ACCEPTED else RequestStatus.REJECTED,
+                    Clock.System.now(),
+                )
+                if (accept) {
+                    friendsSyncSignal.tryEmit(Unit)
+                }
+                requestSyncSignal.tryEmit(Unit)
             }
         }
 
-    override suspend fun cancelFriendRequest(requestId: Uuid): Result<Boolean, ContactError> =
+    override suspend fun cancelFriendRequest(requestId: Uuid): Result<Unit, ContactError> =
         executeSessionOperation { session, resources ->
             coroutineBinding {
-                val result =
-                    bindApi(ContactError::Unknown) {
-                        contactApi.handleRequest(requestId, ContactRequestAction.CANCEL, null)
-                    }
-                session.ensureCurrent()
-                if (result) {
-                    resources.contactRequestDao.updateContactRequestStatus(
-                        requestId,
-                        RequestStatus.CANCELED,
-                        Clock.System.now(),
-                    )
-                    requestSyncSignal.tryEmit(Unit)
+                bindApi(ContactError::Unknown) {
+                    contactApi.handleRequest(requestId, ContactRequestAction.CANCEL, null)
                 }
-                result
+                session.ensureCurrent()
+                resources.contactRequestDao.updateContactRequestStatus(
+                    requestId,
+                    RequestStatus.CANCELED,
+                    Clock.System.now(),
+                )
+                requestSyncSignal.tryEmit(Unit)
             }
         }
 
@@ -403,98 +391,82 @@ class ContactRepositoryImpl(
         userId: Uuid,
         nickname: String?,
         alias: String?,
-    ): Result<Boolean, ContactError> =
+    ): Result<Unit, ContactError> =
         executeSessionOperation { session, resources ->
             coroutineBinding {
-                val result =
-                    bindApi(ContactError::Unknown) {
-                        contactApi.updateContactInfo(userId, nickname, alias)
-                    }
-                session.ensureCurrent()
-                if (result) {
-                    resources.contactDao.updateAlias(userId, alias, Clock.System.now())
+                bindApi(ContactError::Unknown) {
+                    contactApi.updateContactInfo(userId, nickname, alias)
                 }
-                result
+                session.ensureCurrent()
+                resources.contactDao.updateAlias(userId, alias, Clock.System.now())
             }
         }
 
-    override suspend fun blockUser(userId: Uuid): Result<Boolean, ContactError> =
+    override suspend fun blockUser(userId: Uuid): Result<Unit, ContactError> =
         executeSessionOperation { session, resources ->
             coroutineBinding {
-                val result =
-                    bindApi(ContactError::Unknown) {
-                        contactApi.blockUser(userId)
-                    }
-                session.ensureCurrent()
-                if (result) {
-                    val now = Clock.System.now()
-                    val existing = resources.contactDao.getContactById(userId).first()
-                    when {
-                        existing != null -> {
-                            resources.contactDao.updateStatus(userId, ContactStatus.BLOCKED, now)
-                        }
-
-                        // ProfileScreen always runs fetchUserDetail first, so the
-                        // UserEntity parent row is usually present and the mirror
-                        // insert is foreign-key safe.
-                        resources.userDao.getUserById(userId).first() != null -> {
-                            resources.contactDao.insertContact(
-                                io.github.woodsmarshes.chat.db.ContactEntity(
-                                    contact_id = userId,
-                                    status = ContactStatus.BLOCKED,
-                                    nickname = null,
-                                    alias = null,
-                                    created_at = now,
-                                    updated_at = now,
-                                ),
-                            )
-                        }
-
-                        // Truly unknown user: skip the mirror rather than violate
-                        // the foreign key and mask the successful server-side
-                        // block; the friends sync repairs the cache.
-                        else -> {
-                            log.warn { "[contacts] blocked user $userId has no local row; cache repairs via sync" }
-                        }
-                    }
-                    // Authoritative repair regardless of which mirror path ran.
-                    friendsSyncSignal.tryEmit(Unit)
+                bindApi(ContactError::Unknown) {
+                    contactApi.blockUser(userId)
                 }
-                result
+                session.ensureCurrent()
+                val now = Clock.System.now()
+                val existing = resources.contactDao.getContactById(userId).first()
+                when {
+                    existing != null -> {
+                        resources.contactDao.updateStatus(userId, ContactStatus.BLOCKED, now)
+                    }
+
+                    // ProfileScreen always runs fetchUserDetail first, so the
+                    // UserEntity parent row is usually present and the mirror
+                    // insert is foreign-key safe.
+                    resources.userDao.getUserById(userId).first() != null -> {
+                        resources.contactDao.insertContact(
+                            io.github.woodsmarshes.chat.db.ContactEntity(
+                                contact_id = userId,
+                                status = ContactStatus.BLOCKED,
+                                nickname = null,
+                                alias = null,
+                                created_at = now,
+                                updated_at = now,
+                            ),
+                        )
+                    }
+
+                    // Truly unknown user: skip the mirror rather than violate
+                    // the foreign key and mask the successful server-side
+                    // block; the friends sync repairs the cache.
+                    else -> {
+                        log.warn { "[contacts] blocked user $userId has no local row; cache repairs via sync" }
+                    }
+                }
+                // Authoritative repair regardless of which mirror path ran.
+                friendsSyncSignal.tryEmit(Unit)
             }
         }
 
-    override suspend fun unblockUser(userId: Uuid): Result<Boolean, ContactError> =
+    override suspend fun unblockUser(userId: Uuid): Result<Unit, ContactError> =
         executeSessionOperation { session, resources ->
             coroutineBinding {
-                val result =
-                    bindApi(ContactError::Unknown) {
-                        contactApi.unblockUser(userId)
-                    }
-                session.ensureCurrent()
-                if (result) {
-                    // Leave the blocked list immediately; the authoritative friend
-                    // state (conditionally restored to FRIEND or DELETED server-side)
-                    // arrives with the conflated friends sync.
-                    resources.contactDao.updateStatus(userId, ContactStatus.DELETED, Clock.System.now())
-                    friendsSyncSignal.tryEmit(Unit)
+                bindApi(ContactError::Unknown) {
+                    contactApi.unblockUser(userId)
                 }
-                result
+                session.ensureCurrent()
+                // Leave the blocked list immediately; the authoritative friend
+                // state (conditionally restored to FRIEND or DELETED server-side)
+                // arrives with the conflated friends sync.
+                resources.contactDao.updateStatus(userId, ContactStatus.DELETED, Clock.System.now())
+                friendsSyncSignal.tryEmit(Unit)
             }
         }
 
-    override suspend fun removeFriend(userId: Uuid): Result<Boolean, ContactError> =
+    override suspend fun removeFriend(userId: Uuid): Result<Unit, ContactError> =
         executeSessionOperation { session, resources ->
             coroutineBinding {
-                val result =
-                    bindApi(ContactError::Unknown) {
-                        contactApi.deleteContact(userId)
-                    }
-                session.ensureCurrent()
-                if (result) {
-                    resources.contactDao.updateStatus(userId, ContactStatus.DELETED, Clock.System.now())
+                bindApi(ContactError::Unknown) {
+                    contactApi.deleteContact(userId)
                 }
-                result
+                session.ensureCurrent()
+                resources.contactDao.updateStatus(userId, ContactStatus.DELETED, Clock.System.now())
             }
         }
 }

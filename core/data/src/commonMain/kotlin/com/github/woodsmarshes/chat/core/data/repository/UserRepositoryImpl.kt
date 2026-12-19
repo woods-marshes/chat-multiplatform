@@ -207,26 +207,22 @@ class UserRepositoryImpl(
     override suspend fun updateGlobalSettings(
         privacy: PrivacySetting?,
         preferences: UserPreference?,
-    ): Result<Boolean, UserError> =
+    ): Result<Unit, UserError> =
         executeSessionDbOperation { session, _, boundIdentity ->
             coroutineBinding {
-                val success =
-                    bindApi(UserError::Unknown) {
-                        userApi.updateSettings(UpdateUserSettingsRequest(privacy, preferences))
-                    }
-                session.ensureCurrent()
-                if (success) {
-                    if (!userSettingDataSource.updateGlobalSettingsIfCurrent(
-                            expected = boundIdentity,
-                            preference = preferences,
-                            privacy = privacy,
-                            updatedAt = Clock.System.now(),
-                        )
-                    ) {
-                        throw SessionStoppedException("Credential session changed while updateGlobalSettings was in flight")
-                    }
+                bindApi(UserError::Unknown) {
+                    userApi.updateSettings(UpdateUserSettingsRequest(privacy, preferences))
                 }
-                success
+                session.ensureCurrent()
+                if (!userSettingDataSource.updateGlobalSettingsIfCurrent(
+                        expected = boundIdentity,
+                        preference = preferences,
+                        privacy = privacy,
+                        updatedAt = Clock.System.now(),
+                    )
+                ) {
+                    throw SessionStoppedException("Credential session changed while updateGlobalSettings was in flight")
+                }
             }
         }
 

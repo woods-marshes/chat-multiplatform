@@ -22,7 +22,7 @@ Application.module()
 | `ContentNegotiation` | `Serialization.kt` | JSON (ProjectJson) + Protobuf (ProjectProtobuf) |
 | `CORS` | `Application.kt` | 开发模式 `anyHost()`，生产模式仅 localhost |
 | `WebSockets` | `Sockets.kt` | ping 15s，maxFrame 10MB，Protobuf 序列化 |
-| `Authentication` (JWT) | `Security.kt` | HMAC256，支持 query param 方式（WebSocket 用） |
+| `Authentication` (JWT) | `Security.kt` | HMAC256，REST 用 Bearer Header，WebSocket 用握手子协议 |
 | `CallLogging` | `HTTP.kt` | 仅记录 `/v1` 和 `/ws` 路径 |
 | `RateLimit` | `HTTP.kt` | api: 1000/60s，uploads: 60/60s |
 | `Compression` | `HTTP.kt` | Gzip for text content |
@@ -117,7 +117,7 @@ suspend fun <T> dbQuery(block: () -> T): T =
 - **算法**: HMAC256
 - **配置**: `application.conf` → `jwt.secret`, `jwt.issuer`, `jwt.audience`
 - **Token 有效期**: 默认 15 天
-- **WebSocket 兼容**: 支持 `?access_token=xxx` query param（因为浏览器 WebSocket 无法设置自定义 header）
+- **WebSocket 认证**: 握手时通过 `Sec-WebSocket-Protocol` 提供 `chat.v1` 与 `auth.<jwt>` 两个子协议；服务端只协商 `chat.v1`，不把 token 放在 URL query 中
 
 ```kotlin
 // 从已认证请求中提取 userId

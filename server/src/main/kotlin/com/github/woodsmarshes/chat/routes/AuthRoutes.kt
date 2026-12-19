@@ -68,7 +68,7 @@ fun Route.authRoutes() {
             if (authHeader != null) {
                 authService.logoutSession(authHeader).getOrThrow()?.let(realtimeService::disconnectDevice)
             }
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
     }
 

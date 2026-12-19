@@ -38,7 +38,7 @@ interface ContactRepository {
     suspend fun sendFriendRequest(
         targetId: Uuid,
         message: String? = null,
-    ): Result<Boolean, ContactError>
+    ): Result<Unit, ContactError>
 
     fun observeIncomingRequests(): Flow<List<ContactRequest>>
 
@@ -50,22 +50,22 @@ interface ContactRepository {
         requestId: Uuid,
         accept: Boolean,
         remark: String? = null,
-    ): Result<Boolean, ContactError>
+    ): Result<Unit, ContactError>
 
-    suspend fun cancelFriendRequest(requestId: Uuid): Result<Boolean, ContactError> =
+    suspend fun cancelFriendRequest(requestId: Uuid): Result<Unit, ContactError> =
         handleFriendRequest(requestId = requestId, accept = false)
 
     suspend fun updateContactInfo(
         userId: Uuid,
         nickname: String? = null,
         alias: String? = null,
-    ): Result<Boolean, ContactError> =
+    ): Result<Unit, ContactError> =
         com.github.michaelbull.result
             .Err(ContactError.PermissionDenied)
 
-    suspend fun blockUser(userId: Uuid): Result<Boolean, ContactError>
+    suspend fun blockUser(userId: Uuid): Result<Unit, ContactError>
 
-    suspend fun unblockUser(userId: Uuid): Result<Boolean, ContactError>
+    suspend fun unblockUser(userId: Uuid): Result<Unit, ContactError>
 
-    suspend fun removeFriend(userId: Uuid): Result<Boolean, ContactError>
+    suspend fun removeFriend(userId: Uuid): Result<Unit, ContactError>
 }

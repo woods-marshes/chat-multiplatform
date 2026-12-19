@@ -6,6 +6,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.user.ChangeRoleRequest
 import com.github.woodsmarshes.chat.exceptions.getOrThrow
 import com.github.woodsmarshes.chat.service.AdminService
 import com.github.woodsmarshes.chat.utils.extractUserId
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.request.receive
 import io.ktor.server.resources.delete
@@ -50,14 +51,14 @@ fun Route.adminRoutes() {
             val adminId = call.extractUserId()
             val req = call.receive<UpdateBanRequest>()
             adminService.setBanned(adminId, params.parent.id, req.banned).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         put<V1.Admin.Users.Id.Role> { params ->
             val adminId = call.extractUserId()
             val req = call.receive<ChangeRoleRequest>()
             adminService.changeRole(adminId, params.parent.id, req.newRole).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         get<V1.Admin.Users.Id.Sessions> { params ->
@@ -93,7 +94,7 @@ fun Route.adminRoutes() {
         delete<V1.Admin.Conversations.Id> { params ->
             val adminId = call.extractUserId()
             adminService.deleteConversation(adminId, params.id).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         get<V1.Admin.Conversations.Id.Messages> { params ->
@@ -105,7 +106,7 @@ fun Route.adminRoutes() {
         post<V1.Admin.Messages.Id.Revoke> { params ->
             val adminId = call.extractUserId()
             adminService.revokeMessage(adminId, params.parent.id).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         get<V1.Admin.Stats> {

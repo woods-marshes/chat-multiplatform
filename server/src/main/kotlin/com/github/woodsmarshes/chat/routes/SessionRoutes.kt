@@ -7,6 +7,7 @@ import com.github.woodsmarshes.chat.repository.toAuthSessionInfo
 import com.github.woodsmarshes.chat.service.RealtimeService
 import com.github.woodsmarshes.chat.utils.extractSessionId
 import com.github.woodsmarshes.chat.utils.extractUserId
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.resources.delete
 import io.ktor.server.resources.get
@@ -50,7 +51,7 @@ fun Route.sessionRoutes() {
             if (authSessionRepository.revokeById(params.sessionId, userId)) {
                 realtimeService.disconnectDevice(params.sessionId)
             }
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         post<V1.Users.Me.Sessions.RevokeOthers> {
@@ -58,7 +59,7 @@ fun Route.sessionRoutes() {
             val currentSessionId = call.extractSessionId()
             authSessionRepository.revokeAllByUser(userId, exceptSessionId = requireNotNull(currentSessionId))
             realtimeService.disconnectRevokedDevices(userId)
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
     }
 }

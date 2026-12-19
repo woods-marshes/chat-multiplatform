@@ -390,12 +390,8 @@ class ConversationRepositoryImpl(
     ): Result<Unit, ConversationError> =
         sessionOperation {
             coroutineBinding {
-                val success =
-                    bindApi(ConversationError::Unknown) {
-                        conversationApi.joinGroup(id, message)
-                    }
-                if (!success) {
-                    Err(ConversationError.OperationFailed).bind<Unit>()
+                bindApi(ConversationError::Unknown) {
+                    conversationApi.joinGroup(id, message)
                 }
 
                 // Sync the conversation to get updated participant info
@@ -409,12 +405,8 @@ class ConversationRepositoryImpl(
     ): Result<Unit, ConversationError> =
         sessionOperation {
             coroutineBinding {
-                val success =
-                    bindApi(ConversationError::Unknown) {
-                        conversationApi.inviteUsers(conversationId, userIds)
-                    }
-                if (!success) {
-                    Err(ConversationError.OperationFailed).bind<Unit>()
+                bindApi(ConversationError::Unknown) {
+                    conversationApi.inviteUsers(conversationId, userIds)
                 }
                 refreshGroupDetail(conversationId)
             }
@@ -423,12 +415,8 @@ class ConversationRepositoryImpl(
     override suspend fun leaveGroup(conversationId: Uuid): Result<Unit, ConversationError> =
         sessionOperation {
             coroutineBinding {
-                val success =
-                    bindApi(ConversationError::Unknown) {
-                        conversationApi.leaveGroup(conversationId)
-                    }
-                if (!success) {
-                    Err(ConversationError.OperationFailed).bind<Unit>()
+                bindApi(ConversationError::Unknown) {
+                    conversationApi.leaveGroup(conversationId)
                 }
                 val meId = ownUser.firstOrNull()?.id
                 if (meId != null) {
@@ -441,12 +429,8 @@ class ConversationRepositoryImpl(
     override suspend fun deleteConversation(conversationId: Uuid): Result<Unit, ConversationError> =
         sessionOperation {
             coroutineBinding {
-                val success =
-                    bindApi(ConversationError::Unknown) {
-                        conversationApi.deleteConversation(conversationId)
-                    }
-                if (!success) {
-                    Err(ConversationError.OperationFailed).bind<Unit>()
+                bindApi(ConversationError::Unknown) {
+                    conversationApi.deleteConversation(conversationId)
                 }
                 conversationDao.archiveConversation(conversationId, Clock.System.now())
             }
@@ -476,22 +460,18 @@ class ConversationRepositoryImpl(
         sessionOperation {
             coroutineBinding {
                 val action = if (approve) GroupJoinRequestAction.APPROVE else GroupJoinRequestAction.REJECT
-                val success =
-                    bindApi(ConversationError::Unknown) {
-                        conversationApi.handleGroupRequests(
-                            conversationId = conversationId,
-                            requests =
-                                listOf(
-                                    HandleGroupRequest(
-                                        groupJoinRequestId = requestId,
-                                        action = action,
-                                        reason = reason,
-                                    ),
+                bindApi(ConversationError::Unknown) {
+                    conversationApi.handleGroupRequests(
+                        conversationId = conversationId,
+                        requests =
+                            listOf(
+                                HandleGroupRequest(
+                                    groupJoinRequestId = requestId,
+                                    action = action,
+                                    reason = reason,
                                 ),
-                        )
-                    }
-                if (!success) {
-                    Err(ConversationError.OperationFailed).bind<Unit>()
+                            ),
+                    )
                 }
                 if (approve) {
                     refreshGroupDetail(conversationId)
@@ -643,15 +623,11 @@ class ConversationRepositoryImpl(
     ): Result<Unit, ConversationError> =
         sessionOperation {
             coroutineBinding {
-                val success =
-                    bindApi(ConversationError::Unknown) {
-                        conversationApi.updatePersonalSettings(conversationId, settings)
-                    }
-
-                if (success) {
-                    // The settings update might affect how we display the conversation
-                    syncConversations()
+                bindApi(ConversationError::Unknown) {
+                    conversationApi.updatePersonalSettings(conversationId, settings)
                 }
+                // The settings update might affect how we display the conversation
+                syncConversations()
             }
         }
 

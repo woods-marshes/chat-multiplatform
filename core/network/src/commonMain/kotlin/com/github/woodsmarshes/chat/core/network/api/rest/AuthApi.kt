@@ -20,14 +20,14 @@ import io.ktor.client.call.body
 import io.ktor.client.plugins.resources.delete
 import io.ktor.client.plugins.resources.get
 import io.ktor.client.plugins.resources.post
-import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.HttpHeaders
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import io.ktor.http.encodedPath
+import io.ktor.resources.href
+import io.ktor.resources.serialization.ResourcesFormat
 import io.ktor.util.sha256
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,6 +42,8 @@ class AuthApi(
     private val deviceId: String? = null,
     private val deviceIdentityProvider: (() -> DeviceIdentity)? = null,
 ) {
+    private val resourcesFormat = ResourcesFormat()
+
     private val deferredIdentity: Lazy<DeviceIdentity>? =
         deviceIdentityProvider?.let { provider -> lazy { provider() } }
 
@@ -75,7 +77,7 @@ class AuthApi(
     }
 
     suspend fun oidcProviders(endpoint: NetworkConfig): List<OidcProviderInfo> =
-        client.get("/v1/auth/oidc/providers") { bindEndpoint(endpoint) }.body<OidcProviders>().providers
+        client.get(V1.Auth.Oidc.Providers()) { bindEndpoint(endpoint) }.body<OidcProviders>().providers
 
     suspend fun startOidc(
         endpoint: NetworkConfig,
@@ -86,15 +88,16 @@ class AuthApi(
         val challenge = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(sha256(verifier.encodeToByteArray()))
         val response =
             client
-                .post("/v1/auth/oidc/start/$providerId") {
+                .post(V1.Auth.Oidc.Start(providerId = providerId)) {
                     bindEndpoint(endpoint)
                     setBody(OidcStartRequest(challenge))
                 }.body<OidcStartResponse>()
         require(response.attemptId.matches(Regex("[A-Za-z0-9_-]{43}")))
         val browser = Url(response.browserUrl)
+        val expectedBrowserPath = href(resourcesFormat, V1.Auth.Oidc.Browser(attemptId = response.attemptId))
         require(
             browser.protocol == URLProtocol.HTTPS && browser.host.equals(endpoint.hostForUrl, ignoreCase = true) &&
-                browser.port == endpoint.port && browser.encodedPath == "/v1/auth/oidc/browser/${response.attemptId}" &&
+                browser.port == endpoint.port && browser.encodedPath == expectedBrowserPath &&
                 browser.user == null && browser.password == null && browser.parameters.isEmpty() && browser.fragment.isEmpty(),
         )
         return OidcHandoff(endpoint, response.attemptId, response.browserUrl, verifier, response.expiresAt)
@@ -109,7 +112,7 @@ class AuthApi(
         val identity = resolveDeviceIdentity()
         val result =
             client
-                .post("/v1/auth/oidc/redeem") {
+                .post(V1.Auth.Oidc.Redeem()) {
                     bindEndpoint(handoff.endpoint)
                     setBody(
                         OidcRedeemRequest(

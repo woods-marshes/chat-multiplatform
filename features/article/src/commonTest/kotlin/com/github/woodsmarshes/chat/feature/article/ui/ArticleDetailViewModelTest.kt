@@ -142,7 +142,7 @@ class ArticleDetailViewModelTest {
         override suspend fun updateGlobalSettings(
             privacy: PrivacySetting?,
             preferences: UserPreference?,
-        ): Result<Boolean, UserError> = error("not used")
+        ): Result<Unit, UserError> = error("not used")
 
         override suspend fun fetchUserDetail(userId: Uuid): Result<User, UserError> = error("not used")
 

@@ -47,11 +47,11 @@ class UserApi(
     suspend fun getSettings(): UserSetting = client.get(V1.Users.Me.Settings()).body()
 
     // 修改个人设置
-    suspend fun updateSettings(req: UpdateUserSettingsRequest): Boolean =
-        client
-            .put(V1.Users.Me.Settings()) {
-                setBody(req)
-            }.status.value in 200..299
+    suspend fun updateSettings(req: UpdateUserSettingsRequest) {
+        client.put(V1.Users.Me.Settings()) {
+            setBody(req)
+        }
+    }
 
     // 获取我的会话列表
     suspend fun getMyConversations(): List<ConversationResponse> = client.get(V1.Users.Me.Conversations()).body()

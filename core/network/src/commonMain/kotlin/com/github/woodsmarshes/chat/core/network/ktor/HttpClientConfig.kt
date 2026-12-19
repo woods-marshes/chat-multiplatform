@@ -19,11 +19,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.HttpClientEngineFactory
-import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.ResponseException
-import io.ktor.client.plugins.ServerResponseException
 import io.ktor.client.plugins.UserAgent
 import io.ktor.client.plugins.api.Send
 import io.ktor.client.plugins.api.createClientPlugin
@@ -45,6 +43,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.isSuccess
 import io.ktor.http.parameters
 import io.ktor.serialization.kotlinx.KotlinxWebsocketSerializationConverter
@@ -176,8 +175,11 @@ fun createHttpClient(
 
     install(
         createClientPlugin("RequestAuthBindingPlugin") {
-            onRequest { request, _ ->
-                if (!request.headers.contains(HttpHeaders.ContentType)) {
+            onRequest { request, content ->
+                // Only DTO bodies use the protobuf content negotiation. Bodyless
+                // requests (GET/WS) and OutgoingContent payloads (multipart)
+                // carry no default Content-Type of their own.
+                if (content !is OutgoingContent && !request.headers.contains(HttpHeaders.ContentType)) {
                     request.headers.append(HttpHeaders.ContentType, ContentType.Application.ProtoBuf.toString())
                 }
                 if (request.attributes.contains(RequestEndpointKey)) request.disableEngineRedirects()
@@ -281,13 +283,10 @@ fun createHttpClient(
 
     expectSuccess = true
     HttpResponseValidator {
-        handleResponseExceptionWithRequest { exception, request ->
-            // 5xx (ServerRequestException) must reach the error bus too, not
-            // only 4xx — consumers otherwise never learn about server faults.
-            val serverException = exception as? ServerResponseException
-            val clientException = exception as? ClientRequestException
-            val exceptionResponse = serverException?.response ?: clientException?.response
-            if (exceptionResponse == null) return@handleResponseExceptionWithRequest
+        handleResponseExceptionWithRequest { exception, _ ->
+            val exceptionResponse =
+                (exception as? ResponseException)?.response
+                    ?: return@handleResponseExceptionWithRequest
             val requestUrl = exceptionResponse.call.request.url
             val event: HttpErrorEvent =
                 when (val statusCode = exceptionResponse.status) {
@@ -299,9 +298,17 @@ fun createHttpClient(
                     }
 
                     else -> {
+                        val responseBody =
+                            try {
+                                exceptionResponse.bodyAsText()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                ""
+                            }
                         HttpErrorEvent.GeneralHttpError(
                             statusCode = statusCode,
-                            responseBody = exceptionResponse.bodyAsText(),
+                            responseBody = responseBody,
                             requestUrl = requestUrl.toString(),
                         )
                     }

@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.core.network.api.websocket
 
+import com.github.woodsmarshes.chat.core.contract.api.RealtimeProtocol
 import com.github.woodsmarshes.chat.core.contract.dto.events.RealtimeEvent
 import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
 import com.github.woodsmarshes.chat.core.model.ConnectionState
@@ -13,6 +14,7 @@ import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.receiveDeserialized
 import io.ktor.client.plugins.websocket.sendSerialized
 import io.ktor.client.plugins.websocket.webSocketSession
+import io.ktor.http.HttpHeaders
 import io.ktor.serialization.WebsocketDeserializeException
 import io.ktor.websocket.close
 import kotlinx.coroutines.CancellationException
@@ -89,8 +91,10 @@ class RealtimeApi(
             SupervisorJob() + (scope.coroutineContext[ContinuationInterceptor] ?: Dispatchers.Default),
         )
 
-    // Buffering decouples the socket read loop from DB-writing consumers: a
-    // slow consumer must not backpressure the TCP read side into a stall.
+    // Bounded buffer absorbs short bursts from DB-writing consumers. A
+    // sustained slow consumer applies suspension backpressure, and events
+    // emitted with no active collector are dropped by design: no session
+    // consumer exists to apply them.
     private val _events = MutableSharedFlow<RealtimeEvent>(replay = 0, extraBufferCapacity = 64)
     val events = _events.asSharedFlow()
 
@@ -103,11 +107,13 @@ class RealtimeApi(
         { endpoint, token ->
             client.webSocketSession(endpoint.wsUrl) {
                 bindEndpoint(endpoint, websocket = true)
-                url {
-                    // 用 URL query param 而非 Header，因为浏览器 WebSocket API
-                    // 不支持在握手阶段设置自定义 Header。WSS 下 query string 是 TLS 加密的。
-                    parameters.append("access_token", token)
-                }
+                // Browser WebSocket cannot set Authorization; subprotocols are
+                // the standard handshake extension supported across browsers and
+                // native engines. The server negotiates only SUBPROTOCOL, while
+                // the auth token rides in a separate offered protocol and never
+                // appears in the URL or proxy access logs.
+                headers.append(HttpHeaders.SecWebSocketProtocol, RealtimeProtocol.SUBPROTOCOL)
+                headers.append(HttpHeaders.SecWebSocketProtocol, RealtimeProtocol.authProtocol(token))
             }
         }
     internal var readEvent: suspend (DefaultClientWebSocketSession) -> RealtimeEvent = { it.receiveDeserialized() }

@@ -7,6 +7,7 @@ import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import com.github.woodsmarshes.chat.core.datastore.AuthTokenDataSource
 import com.github.woodsmarshes.chat.core.datastore.UserSettingDataSource
 import com.github.woodsmarshes.chat.core.datastore.di.createPreferenceDataSources
+import com.github.woodsmarshes.chat.core.model.AuthToken
 import com.github.woodsmarshes.chat.core.model.User
 import com.github.woodsmarshes.chat.core.model.error.AuthError
 import com.github.woodsmarshes.chat.core.network.api.rest.AuthApi
@@ -456,6 +457,57 @@ class AuthSessionGenerationTest {
                 assertNull(h.authTokenDataSource.jwtToken.first())
                 assertNull(h.authTokenDataSource.refreshToken.first())
                 assertNull(h.userSettingDataSource.user.first())
+            } finally {
+                h.close()
+            }
+        }
+
+    @Test
+    fun cancellingRefreshOwnerDoesNotCancelPeerOrDropRotatedToken() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val h = createHarness(dispatcher)
+            try {
+                val expired = expiredJwt("cancel-owner")
+                val refreshed = freshJwt("cancel-peer")
+                h.authTokenDataSource.commitLoginSession(
+                    token =
+                        AuthToken(
+                            jwtToken = expired,
+                            refreshToken = "refresh-cancel",
+                            expiryTimestamp = Clock.System.now().toEpochMilliseconds() - 60_000,
+                        ),
+                    user = user1,
+                    serverBaseUrl = NetworkConfig.forDevelopment().baseUrl,
+                )
+
+                val refreshEntered = CompletableDeferred<Unit>()
+                val releaseRefresh = CompletableDeferred<Unit>()
+                val owner =
+                    async(dispatcher) {
+                        h.tokenRefresher.currentOrRefreshedWith { refreshToken ->
+                            assertEquals("refresh-cancel", refreshToken)
+                            refreshEntered.complete(Unit)
+                            releaseRefresh.await()
+                            AuthResponse(user1, refreshed, "refresh-cancel-2")
+                        }
+                    }
+                runCurrent()
+                refreshEntered.await()
+
+                val peer =
+                    async(dispatcher) {
+                        h.tokenRefresher.currentOrRefreshedWith { error("peer must join the in-flight refresh") }
+                    }
+                runCurrent()
+                owner.cancelAndJoin()
+                runCurrent()
+                assertFalse(peer.isCompleted, "peer must keep waiting after the owner is cancelled")
+
+                releaseRefresh.complete(Unit)
+                runCurrent()
+                assertEquals(refreshed, peer.await())
+                assertEquals("refresh-cancel-2", h.authTokenDataSource.currentSnapshot().refreshToken)
             } finally {
                 h.close()
             }

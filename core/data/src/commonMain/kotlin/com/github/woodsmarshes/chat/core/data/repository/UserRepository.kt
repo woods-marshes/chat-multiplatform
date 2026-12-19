@@ -46,7 +46,7 @@ interface UserRepository {
     suspend fun updateGlobalSettings(
         privacy: PrivacySetting? = null,
         preferences: UserPreference? = null,
-    ): Result<Boolean, UserError>
+    ): Result<Unit, UserError>
 
     suspend fun fetchUserDetail(userId: Uuid): Result<User, UserError>
 

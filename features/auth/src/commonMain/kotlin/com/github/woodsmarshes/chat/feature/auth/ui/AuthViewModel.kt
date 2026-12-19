@@ -36,8 +36,28 @@ class AuthViewModel(
 
     private val _uiState = MutableStateFlow(initialState())
 
+    init {
+        viewModelScope.launch {
+            serverEndpointProvider.hasSavedSelection.collect { saved ->
+                if (!saved) return@collect
+                val endpoint = serverEndpointProvider.current
+                _uiState.update { state ->
+                    if (state.serverAddress.isNotEmpty()) {
+                        state
+                    } else {
+                        state.copy(
+                            serverAddress = "${endpoint.hostForUrl}:${endpoint.port}",
+                            serverUseTls = endpoint.useTls,
+                            serverError = null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun initialState(): AuthUiState {
-        if (!serverEndpointProvider.hasSavedSelection) return AuthUiState()
+        if (!serverEndpointProvider.hasSavedSelection.value) return AuthUiState()
         val endpoint = serverEndpointProvider.current
         return AuthUiState(serverAddress = "${endpoint.hostForUrl}:${endpoint.port}", serverUseTls = endpoint.useTls)
     }

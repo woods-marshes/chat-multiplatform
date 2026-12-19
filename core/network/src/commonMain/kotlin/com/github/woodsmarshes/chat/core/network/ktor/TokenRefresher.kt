@@ -10,10 +10,16 @@ import io.ktor.client.plugins.ClientRequestException
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.time.Clock
 
 /** Expiry of a JWT, decoded from its payload without verifying the signature. */
@@ -261,63 +267,69 @@ class TokenRefresher(
                 }
             }
 
-        if (!isOwner) {
-            return flight.deferred.await()
-        }
+        if (isOwner) {
+            // The refresh request belongs to the single-flight operation, not
+            // to whichever caller happened to start it. Running it on an
+            // independent job keeps a cancelled caller from aborting peers
+            // and, critically, lets a server-side refresh-token rotation
+            // finish so the rotated token is persisted.
+            val dispatcher = currentCoroutineContext()[ContinuationInterceptor] ?: Dispatchers.Default
+            CoroutineScope(SupervisorJob() + dispatcher).launch {
+                try {
+                    val outcome = performRefreshRequest(expectedRefreshToken, refreshRequest)
+                    val resolution =
+                        withContext(NonCancellable) {
+                            when (outcome) {
+                                is Outcome.Success -> {
+                                    val newAccess = outcome.response.accessToken
+                                    val newRefresh = outcome.response.refreshToken ?: expectedRefreshToken
+                                    val updated =
+                                        tokens.updateTokenIfCurrent(
+                                            expectedGeneration = expectedGeneration,
+                                            expectedRefreshToken = expectedRefreshToken,
+                                            token =
+                                                AuthToken(
+                                                    jwtToken = newAccess,
+                                                    refreshToken = newRefresh,
+                                                    expiryTimestamp = jwtExpiryEpochMs(newAccess),
+                                                ),
+                                        )
+                                    if (updated) {
+                                        RefreshResolution.Refreshed(newAccess, newRefresh)
+                                    } else {
+                                        RefreshResolution.DeadOrSuperseded
+                                    }
+                                }
 
-        return try {
-            val outcome = performRefreshRequest(expectedRefreshToken, refreshRequest)
-            val resolution =
-                withContext(NonCancellable) {
-                    when (outcome) {
-                        is Outcome.Success -> {
-                            val newAccess = outcome.response.accessToken
-                            val newRefresh = outcome.response.refreshToken ?: expectedRefreshToken
-                            val updated =
-                                tokens.updateTokenIfCurrent(
-                                    expectedGeneration = expectedGeneration,
-                                    expectedRefreshToken = expectedRefreshToken,
-                                    token =
-                                        AuthToken(
-                                            jwtToken = newAccess,
-                                            refreshToken = newRefresh,
-                                            expiryTimestamp = jwtExpiryEpochMs(newAccess),
-                                        ),
-                                )
-                            if (updated) {
-                                RefreshResolution.Refreshed(newAccess, newRefresh)
-                            } else {
-                                RefreshResolution.DeadOrSuperseded
+                                Outcome.Dead -> {
+                                    tokens.clearIfCurrent(
+                                        expectedGeneration = expectedGeneration,
+                                        expectedRefreshToken = expectedRefreshToken,
+                                    )
+                                    RefreshResolution.DeadOrSuperseded
+                                }
+
+                                Outcome.Transient -> {
+                                    RefreshResolution.Transient
+                                }
                             }
                         }
-
-                        Outcome.Dead -> {
-                            tokens.clearIfCurrent(
-                                expectedGeneration = expectedGeneration,
-                                expectedRefreshToken = expectedRefreshToken,
-                            )
-                            RefreshResolution.DeadOrSuperseded
+                    flight.deferred.complete(resolution)
+                } catch (t: Throwable) {
+                    flight.deferred.completeExceptionally(t)
+                } finally {
+                    withContext(NonCancellable) {
+                        mutex.withLock {
+                            if (inFlight === flight) {
+                                inFlight = null
+                            }
                         }
-
-                        Outcome.Transient -> {
-                            RefreshResolution.Transient
-                        }
-                    }
-                }
-            flight.deferred.complete(resolution)
-            resolution
-        } catch (t: Throwable) {
-            flight.deferred.completeExceptionally(t)
-            throw t
-        } finally {
-            withContext(NonCancellable) {
-                mutex.withLock {
-                    if (inFlight === flight) {
-                        inFlight = null
                     }
                 }
             }
         }
+
+        return flight.deferred.await()
     }
 
     private suspend fun performRefreshRequest(

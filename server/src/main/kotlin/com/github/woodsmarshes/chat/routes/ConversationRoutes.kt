@@ -16,6 +16,7 @@ import com.github.woodsmarshes.chat.service.GroupMembershipService
 import com.github.woodsmarshes.chat.service.MessageService
 import com.github.woodsmarshes.chat.utils.MAX_PAGE_SIZE
 import com.github.woodsmarshes.chat.utils.extractUserId
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
@@ -66,7 +67,7 @@ fun Route.conversationRoutes() {
         delete<V1.Conversations.Id> { params ->
             val userId = call.extractUserId()
             lifecycleService.deleteConversation(params.id, userId).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         // 获取成员列表
@@ -86,7 +87,7 @@ fun Route.conversationRoutes() {
                     inviterId = userId,
                     userIds = req.userIds,
                 ).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         // 邀请单个用户到群组
@@ -94,7 +95,7 @@ fun Route.conversationRoutes() {
             val userId = call.extractUserId()
             val req = call.receive<InviteUserRequest>()
             membersService.inviteUser(params.parent.id, userId, req.targetUserId).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         // 主动加入群组
@@ -102,14 +103,14 @@ fun Route.conversationRoutes() {
             val userId = call.extractUserId()
             val req = call.receive<JoinGroupRequest>() // 可能包含附加消息
             membersService.joinGroup(params.parent.id, userId, req.message).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         // 退出群组
         post<V1.Conversations.Id.Leave> { params ->
             val userId = call.extractUserId()
             membersService.leaveGroup(params.parent.id, userId).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         // 更新群设置
@@ -117,7 +118,7 @@ fun Route.conversationRoutes() {
             val userId = call.extractUserId()
             val req = call.receive<UpdateConversationSettingsRequest>()
             settingsService.updateGroupSettings(params.parent.parent.id, userId, req).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         // 更新群个人设置
@@ -125,7 +126,7 @@ fun Route.conversationRoutes() {
             val userId = call.extractUserId()
             val req = call.receive<ParticipantSettings>()
             settingsService.updatePersonalSettings(params.parent.parent.id, userId, req).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         // 获取消息历史
@@ -161,7 +162,7 @@ fun Route.conversationRoutes() {
             val userId = call.extractUserId()
             val req = call.receive<ReadReportRequest>() // 包含 messageId
             messageService.markAsRead(params.parent.id, userId, req.messageId).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         // 获取该群的申请列表 (管理员视角)
@@ -186,7 +187,7 @@ fun Route.conversationRoutes() {
                     adminId = userId,
                     requests = req,
                 ).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
     }
 }

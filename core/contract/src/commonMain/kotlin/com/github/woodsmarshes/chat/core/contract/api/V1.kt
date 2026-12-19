@@ -39,6 +39,33 @@ class V1 {
         class Logout(
             val parent: Auth = Auth(),
         )
+
+        @Resource("/oidc")
+        class Oidc(
+            val parent: Auth = Auth(),
+        ) {
+            @Resource("/providers")
+            class Providers(
+                val parent: Oidc = Oidc(),
+            )
+
+            @Resource("/start/{providerId}")
+            class Start(
+                val parent: Oidc = Oidc(),
+                val providerId: String,
+            )
+
+            @Resource("/browser/{attemptId}")
+            class Browser(
+                val parent: Oidc = Oidc(),
+                val attemptId: String,
+            )
+
+            @Resource("/redeem")
+            class Redeem(
+                val parent: Oidc = Oidc(),
+            )
+        }
     }
 
     @Resource("/users")
@@ -95,7 +122,7 @@ class V1 {
             @Resource("/group-requests")
             class GroupRequests(
                 val parent: Me = Me(),
-                val status: RequestStatus? = RequestStatus.PENDING,
+                val status: RequestStatus? = null,
             ) {
                 // GET /v1/users/me/group-requests/incoming
                 // 获取“我管理的群”收到的申请 (我是管理员/群主)
@@ -481,6 +508,31 @@ class V1 {
             val isGroup: Boolean,
             // 如果是 GROUP，则必填
             val targetId: Uuid? = null,
+        )
+
+        // GET /v1/files/content/{fileName}?conversationId=xxx&variant=preview
+        // POST /v1/files/content/{fileName}/ticket?conversationId=xxx&variant=preview
+        @Resource("/content/{fileName}")
+        class Content(
+            val parent: Files = Files(),
+            val fileName: String,
+        ) {
+            @Resource("/ticket")
+            class Ticket(
+                val parent: Content,
+                val conversationId: Uuid,
+                val variant: String? = null,
+            )
+        }
+
+        // GET /v1/files/play/{fileName}?conversationId=xxx&variant=preview&ticket=xxx
+        @Resource("/play/{fileName}")
+        class Play(
+            val parent: Files = Files(),
+            val fileName: String,
+            val conversationId: Uuid,
+            val variant: String? = null,
+            val ticket: String,
         )
     }
 

@@ -9,6 +9,7 @@ import com.github.woodsmarshes.chat.service.ConversationLifecycleService
 import com.github.woodsmarshes.chat.service.GroupMembershipService
 import com.github.woodsmarshes.chat.service.UserService
 import com.github.woodsmarshes.chat.utils.extractUserId
+import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.authenticate
 import io.ktor.server.plugins.ratelimit.RateLimitName
 import io.ktor.server.plugins.ratelimit.rateLimit
@@ -66,7 +67,7 @@ fun Route.userRoutes() {
             val userId = call.extractUserId()
             val req = call.receive<UpdateUserSettingsRequest>()
             userService.updateUserSettings(userId, req).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
 
         // 获取我的会话列表
@@ -109,7 +110,7 @@ fun Route.userRoutes() {
             val adminId = call.extractUserId()
             val req = call.receive<ChangeRoleRequest>()
             userService.changeUserRole(adminId, params.parent.id, req.newRole).getOrThrow()
-            call.respond(mapOf("success" to true))
+            call.respond(HttpStatusCode.NoContent)
         }
     }
 }

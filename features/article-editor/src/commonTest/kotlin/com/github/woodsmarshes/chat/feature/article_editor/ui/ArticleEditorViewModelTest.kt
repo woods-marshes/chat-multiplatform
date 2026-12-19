@@ -316,7 +316,7 @@ class ArticleEditorViewModelTest {
         override suspend fun updateGlobalSettings(
             privacy: com.github.woodsmarshes.chat.core.model.PrivacySetting?,
             preferences: UserPreference?,
-        ): Result<Boolean, UserError> = error("not used")
+        ): Result<Unit, UserError> = error("not used")
 
         override suspend fun fetchUserDetail(userId: Uuid): Result<User, UserError> = error("not used")
 

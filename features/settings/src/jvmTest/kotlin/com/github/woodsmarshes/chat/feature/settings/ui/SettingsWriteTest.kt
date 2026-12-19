@@ -54,7 +54,7 @@ class SettingsWriteTest {
                     requests += firstArg<PrivacySetting>()
                     if (requests.size == 1) {
                         gate.await()
-                        Ok(true)
+                        Ok(Unit)
                     } else {
                         Err(UserError.PermissionDenied)
                     }
@@ -72,7 +72,7 @@ class SettingsWriteTest {
                 assertFalse(requests.last().allowSearch)
                 assertFalse(vm.uiState.value.showOnlineStatus)
                 assertTrue(vm.uiState.value.allowSearch)
-                coEvery { repo.updateGlobalSettings(any(), any()) } returns Ok(true)
+                coEvery { repo.updateGlobalSettings(any(), any()) } returns Ok(Unit)
                 vm.setShowOnlineStatus(true)
                 runCurrent()
                 coVerify { repo.updateGlobalSettings(PrivacySetting(), any()) }
@@ -95,7 +95,7 @@ class SettingsWriteTest {
                         gate.await()
                         Err(UserError.PermissionDenied)
                     } else {
-                        Ok(true)
+                        Ok(Unit)
                     }
                 }
                 runCurrent()

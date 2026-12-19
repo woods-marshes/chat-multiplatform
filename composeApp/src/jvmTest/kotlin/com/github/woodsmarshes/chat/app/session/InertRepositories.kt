@@ -40,7 +40,7 @@ internal object InertUserRepository : UserRepository {
     override suspend fun updateGlobalSettings(
         privacy: PrivacySetting?,
         preferences: UserPreference?,
-    ): Result<Boolean, UserError> = Err(UserError.PermissionDenied)
+    ): Result<Unit, UserError> = Err(UserError.PermissionDenied)
 
     override suspend fun fetchUserDetail(userId: Uuid): Result<User, UserError> = Err(UserError.PermissionDenied)
 
@@ -59,7 +59,7 @@ internal object InertContactRepository : ContactRepository {
     override suspend fun sendFriendRequest(
         targetId: Uuid,
         message: String?,
-    ): Result<Boolean, ContactError> = Err(ContactError.PermissionDenied)
+    ): Result<Unit, ContactError> = Err(ContactError.PermissionDenied)
 
     override fun observeIncomingRequests(): Flow<List<ContactRequest>> = emptyFlow()
 
@@ -69,11 +69,11 @@ internal object InertContactRepository : ContactRepository {
         requestId: Uuid,
         accept: Boolean,
         remark: String?,
-    ): Result<Boolean, ContactError> = Err(ContactError.PermissionDenied)
+    ): Result<Unit, ContactError> = Err(ContactError.PermissionDenied)
 
-    override suspend fun blockUser(userId: Uuid): Result<Boolean, ContactError> = Err(ContactError.PermissionDenied)
+    override suspend fun blockUser(userId: Uuid): Result<Unit, ContactError> = Err(ContactError.PermissionDenied)
 
-    override suspend fun unblockUser(userId: Uuid): Result<Boolean, ContactError> = Err(ContactError.PermissionDenied)
+    override suspend fun unblockUser(userId: Uuid): Result<Unit, ContactError> = Err(ContactError.PermissionDenied)
 
-    override suspend fun removeFriend(userId: Uuid): Result<Boolean, ContactError> = Err(ContactError.PermissionDenied)
+    override suspend fun removeFriend(userId: Uuid): Result<Unit, ContactError> = Err(ContactError.PermissionDenied)
 }

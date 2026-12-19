@@ -32,7 +32,7 @@ fun Route.contactRoutes() {
         val userId = call.extractUserId()
         val req = call.receive<AddContactRequest>()
         contactService.sendFriendRequest(userId, req).getOrThrow()
-        call.respond(mapOf("success" to true))
+        call.respond(HttpStatusCode.NoContent)
     }
 
     // 获取好友请求列表
@@ -53,28 +53,28 @@ fun Route.contactRoutes() {
         val userId = call.extractUserId()
         val req = call.receive<HandleContactRequest>()
         contactService.handleFriendRequest(userId, params.contactRequestId, req.action, req.remark).getOrThrow()
-        call.respond(mapOf("success" to true))
+        call.respond(HttpStatusCode.NoContent)
     }
 
     // 删除好友
     delete<V1.Contacts.Id> { params ->
         val userId = call.extractUserId()
         contactService.deleteContact(userId, params.id).getOrThrow()
-        call.respond(mapOf("success" to true))
+        call.respond(HttpStatusCode.NoContent)
     }
 
     // 拉黑
     post<V1.Contacts.Id.Block> { params ->
         val userId = call.extractUserId()
         contactService.blockUser(userId, params.parent.id).getOrThrow()
-        call.respond(mapOf("success" to true))
+        call.respond(HttpStatusCode.NoContent)
     }
 
     // 解除拉黑
     post<V1.Contacts.Id.Unblock> { params ->
         val userId = call.extractUserId()
         contactService.unblockUser(userId, params.parent.id).getOrThrow()
-        call.respond(mapOf("success" to true))
+        call.respond(HttpStatusCode.NoContent)
     }
 
     // 更新联系人昵称和备注
@@ -82,6 +82,6 @@ fun Route.contactRoutes() {
         val userId = call.extractUserId()
         val req = call.receive<UpdateContactRequest>()
         contactService.updateContactInfo(userId, params.parent.id, req.nickname, req.alias).getOrThrow()
-        call.respond(mapOf("success" to true))
+        call.respond(HttpStatusCode.NoContent)
     }
 }

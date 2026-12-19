@@ -1,6 +1,7 @@
 package com.github.woodsmarshes.chat.routes
 
 import com.github.michaelbull.result.mapBoth
+import com.github.woodsmarshes.chat.core.contract.api.RealtimeProtocol
 import com.github.woodsmarshes.chat.core.contract.dto.events.MessageEventResponse
 import com.github.woodsmarshes.chat.core.contract.dto.events.MessageRequest
 import com.github.woodsmarshes.chat.core.contract.dto.events.RealtimeEvent
@@ -37,7 +38,7 @@ fun Route.realtimeRoutes() {
     val messageService by inject<MessageService>()
     val log by inject<Logger>()
     val sessions by inject<AuthSessionRepository>()
-    webSocket("/ws") {
+    webSocket("/ws", protocol = RealtimeProtocol.SUBPROTOCOL) {
         val userId = call.extractUserIdFromWebSocket()
         val sessionId = call.extractSessionId()
         if (userId == null || sessionId == null) {

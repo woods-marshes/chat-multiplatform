@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ServerEndpointTest {
@@ -104,11 +105,13 @@ class ServerEndpointTest {
         runTest {
             val store = FakeStore(value = "https://chat.example.com")
             val provider = ServerEndpointProvider(NetworkConfig.forDevelopment(), store)
+            assertFalse(provider.hasSavedSelection.value)
 
             provider.ensureLoaded()
 
             assertEquals(NetworkConfig("chat.example.com", 443, useTls = true), provider.current)
             assertEquals("https://chat.example.com:443", provider.current.baseUrl)
+            assertTrue(provider.hasSavedSelection.value)
         }
 
     @Test
