@@ -101,7 +101,7 @@ import com.github.woodsmarshes.chat.feature.chat.ui.bubble.MessageFormatter
 import com.github.woodsmarshes.chat.feature.chat.ui.bubble.PendingMediaBubble
 import com.github.woodsmarshes.chat.feature.chat.ui.bubble.messageItems
 import com.github.woodsmarshes.chat.feature.chat.ui.input.ChatInputBar
-import com.github.woodsmarshes.chat.feature.chat.ui.player.ImageViewerOverlay
+import com.github.woodsmarshes.chat.feature.chat.ui.player.ImageViewerHost
 import com.github.woodsmarshes.chat.feature.chat.ui.player.VideoPlayerOverlay
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.FileKitMode
@@ -411,351 +411,355 @@ private fun ChatScreenContent(
         onBackCompleted = viewModel::clearSelection,
     )
 
-    Scaffold(
-        modifier = modifier,
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
-        topBar = {
-            if (uiState.selectionMode) {
-                ChatTopAppBar(
-                    title =
-                        LocalStrings.current.selectedCountFmt(
-                            uiState.selectedMessages.size.toString(),
-                        ),
-                    showBackButton = true,
-                    onBackClick = viewModel::clearSelection,
-                )
-            } else {
-                // Subscribed HERE, not in the screen body: the 1s typing ticker
-                // then recomposes only this top-bar scope, never the message list.
-                val chatHeader by viewModel.chatHeader.collectAsStateWithLifecycle()
-                val typingUsers by viewModel.typingUsers.collectAsStateWithLifecycle()
-                val memberCount by viewModel.memberCount.collectAsStateWithLifecycle()
-                val strings = LocalStrings.current
-                val header = chatHeader
-                val typing = if (isArchived) emptyList() else typingUsers
-                // Subtitle: typing indicator wins over the member count.
-                val subtitle =
-                    when {
-                        typing.isNotEmpty() && header?.isGroup == true -> {
-                            typing
-                                .map { it.displayName?.ifEmpty { null } ?: it.username }
-                                .joinToString("、") + " " + strings.typingLabel
-                        }
+    // Navigation3 list-detail panes wrap entry content in a Column, so multiple
+    // root children would stack and collapse the overlays to zero height.
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+            topBar = {
+                if (uiState.selectionMode) {
+                    ChatTopAppBar(
+                        title =
+                            LocalStrings.current.selectedCountFmt(
+                                uiState.selectedMessages.size.toString(),
+                            ),
+                        showBackButton = true,
+                        onBackClick = viewModel::clearSelection,
+                    )
+                } else {
+                    // Subscribed HERE, not in the screen body: the 1s typing ticker
+                    // then recomposes only this top-bar scope, never the message list.
+                    val chatHeader by viewModel.chatHeader.collectAsStateWithLifecycle()
+                    val typingUsers by viewModel.typingUsers.collectAsStateWithLifecycle()
+                    val memberCount by viewModel.memberCount.collectAsStateWithLifecycle()
+                    val strings = LocalStrings.current
+                    val header = chatHeader
+                    val typing = if (isArchived) emptyList() else typingUsers
+                    // Subtitle: typing indicator wins over the member count.
+                    val subtitle =
+                        when {
+                            typing.isNotEmpty() && header?.isGroup == true -> {
+                                typing
+                                    .map { it.displayName?.ifEmpty { null } ?: it.username }
+                                    .joinToString("、") + " " + strings.typingLabel
+                            }
 
-                        typing.isNotEmpty() -> {
-                            strings.typingLabel
-                        }
+                            typing.isNotEmpty() -> {
+                                strings.typingLabel
+                            }
 
-                        header?.isGroup == true && memberCount != null -> {
-                            strings.memberCountFmt(memberCount.toString())
-                        }
+                            header?.isGroup == true && memberCount != null -> {
+                                strings.memberCountFmt(memberCount.toString())
+                            }
 
-                        else -> {
-                            null
-                        }
-                    }
-                val openDetails: (() -> Unit)? =
-                    when {
-                        header == null -> {
-                            null
-                        }
-
-                        header.isGroup -> {
-                            val conversationId = header.conversationId.toString()
-                            val action: () -> Unit = { onGroupInfoClick(conversationId) }
-                            action
-                        }
-
-                        header.peerUserId != null -> {
-                            val peerId = header.peerUserId.toString()
-                            val action: () -> Unit = { onProfileClick(peerId) }
-                            action
-                        }
-
-                        else -> {
-                            null
-                        }
-                    }
-                val inMultiPane = isInListDetailScene()
-                ChatConversationTopBar(
-                    title = header?.title ?: initialTitle.orEmpty(),
-                    subtitle = subtitle,
-                    avatarName = header?.title ?: initialTitle.orEmpty(),
-                    avatarUrl = if (header != null) header.avatarUrl else initialAvatarUrl,
-                    conversationId = header?.conversationId?.toString() ?: conversationId,
-                    showAvatar = header != null || initialTitle != null,
-                    onBack = onBack,
-                    showBackButton = !inMultiPane,
-                    onHeaderClick = openDetails,
-                    actions = {
-                        if (openDetails != null && header != null) {
-                            Box {
-                                IconButton(onClick = { headerMenuExpanded = true }) {
-                                    Icon(
-                                        imageVector = Icons.Default.MoreVert,
-                                        contentDescription = strings.menuCd,
-                                    )
-                                }
-                                AppDropdownMenu(
-                                    expanded = headerMenuExpanded,
-                                    onDismissRequest = { headerMenuExpanded = false },
-                                ) {
-                                    AppDropdownMenuItem(
-                                        text = if (header.isGroup) strings.groupInfoTitle else strings.profileTitle,
-                                        leadingIcon = if (header.isGroup) Icons.Default.Info else Icons.Default.Person,
-                                        onClick = {
-                                            headerMenuExpanded = false
-                                            openDetails.invoke()
-                                        },
-                                    )
-                                }
+                            else -> {
+                                null
                             }
                         }
-                    },
-                )
-            }
-        },
-        bottomBar = {
-            if (isArchived) {
-                Text(strings.archivedConversationReadOnly, modifier = Modifier.padding(16.dp))
-            } else if (uiState.selectionMode) {
-                SelectionActionBar(
-                    selectedCount = uiState.selectedMessages.size,
-                    canReply = uiState.selectedMessages.size == 1,
-                    canCopy = uiState.selectedMessages.any { it.content is TextContent },
-                    onReply = {
-                        uiState.selectedMessages.firstOrNull()?.let(
-                            viewModel::setReplyToAndClearSelection,
-                        )
-                    },
-                    onCopy = {
-                        val text =
-                            uiState.selectedMessages
-                                .mapNotNull { (it.content as? TextContent)?.text }
-                                .joinToString("\n")
-                        viewModel.clearSelection()
-                        coroutineScope.launch {
-                            runCatching { clipboard.setPlainText(text) }
-                            snackbarHostState.showSnackbar(strings.copied)
+                    val openDetails: (() -> Unit)? =
+                        when {
+                            header == null -> {
+                                null
+                            }
+
+                            header.isGroup -> {
+                                val conversationId = header.conversationId.toString()
+                                val action: () -> Unit = { onGroupInfoClick(conversationId) }
+                                action
+                            }
+
+                            header.peerUserId != null -> {
+                                val peerId = header.peerUserId.toString()
+                                val action: () -> Unit = { onProfileClick(peerId) }
+                                action
+                            }
+
+                            else -> {
+                                null
+                            }
                         }
-                    },
-                    onForward = { viewModel.startForward(uiState.selectedMessages) },
-                )
-            } else {
-                val draftInput by viewModel.input.collectAsStateWithLifecycle()
-                Box(
-                    modifier =
-                        Modifier
-                            .background(MaterialTheme.colorScheme.surface),
-                ) {
-                    ChatInputBar(
-                        value = draftInput,
-                        onValueChange = viewModel::onInputChanged,
-                        onSend = viewModel::sendMessage,
-                        replyTo = uiState.replyToMessage,
-                        onClearReply = viewModel::clearReplyTo,
-                        onImageClick = { imagePickerLauncher.launch() },
-                        onVideoClick = { videoPickerLauncher.launch() },
-                        onFileClick = { filePickerLauncher.launch() },
-                        onVoiceClick = { audioPickerLauncher.launch() },
-                        isSending = uiState.isSending,
+                    val inMultiPane = isInListDetailScene()
+                    ChatConversationTopBar(
+                        title = header?.title ?: initialTitle.orEmpty(),
+                        subtitle = subtitle,
+                        avatarName = header?.title ?: initialTitle.orEmpty(),
+                        avatarUrl = if (header != null) header.avatarUrl else initialAvatarUrl,
+                        conversationId = header?.conversationId?.toString() ?: conversationId,
+                        showAvatar = header != null || initialTitle != null,
+                        onBack = onBack,
+                        showBackButton = !inMultiPane,
+                        onHeaderClick = openDetails,
+                        actions = {
+                            if (openDetails != null && header != null) {
+                                Box {
+                                    IconButton(onClick = { headerMenuExpanded = true }) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = strings.menuCd,
+                                        )
+                                    }
+                                    AppDropdownMenu(
+                                        expanded = headerMenuExpanded,
+                                        onDismissRequest = { headerMenuExpanded = false },
+                                    ) {
+                                        AppDropdownMenuItem(
+                                            text = if (header.isGroup) strings.groupInfoTitle else strings.profileTitle,
+                                            leadingIcon = if (header.isGroup) Icons.Default.Info else Icons.Default.Person,
+                                            onClick = {
+                                                headerMenuExpanded = false
+                                                openDetails.invoke()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        },
                     )
                 }
-            }
-        },
-    ) { padding ->
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(padding),
-        ) {
-            val initialContent = chatInitialContent(lazyMessages.itemCount, lazyMessages.loadState)
-            var showInitialLoading by remember { mutableStateOf(false) }
-            LaunchedEffect(initialContent) {
-                showInitialLoading = false
-                if (initialContent == ChatInitialContent.Loading) {
-                    delay(AppMotion.LOADING_REVEAL_DELAY_MILLIS)
-                    showInitialLoading = true
-                }
-            }
-            val displayedContent =
-                if (pendingMediaUploads.isNotEmpty()) {
-                    ChatInitialContent.Messages
+            },
+            bottomBar = {
+                if (isArchived) {
+                    Text(strings.archivedConversationReadOnly, modifier = Modifier.padding(16.dp))
+                } else if (uiState.selectionMode) {
+                    SelectionActionBar(
+                        selectedCount = uiState.selectedMessages.size,
+                        canReply = uiState.selectedMessages.size == 1,
+                        canCopy = uiState.selectedMessages.any { it.content is TextContent },
+                        onReply = {
+                            uiState.selectedMessages.firstOrNull()?.let(
+                                viewModel::setReplyToAndClearSelection,
+                            )
+                        },
+                        onCopy = {
+                            val text =
+                                uiState.selectedMessages
+                                    .mapNotNull { (it.content as? TextContent)?.text }
+                                    .joinToString("\n")
+                            viewModel.clearSelection()
+                            coroutineScope.launch {
+                                runCatching { clipboard.setPlainText(text) }
+                                snackbarHostState.showSnackbar(strings.copied)
+                            }
+                        },
+                        onForward = { viewModel.startForward(uiState.selectedMessages) },
+                    )
                 } else {
-                    initialContent
+                    val draftInput by viewModel.input.collectAsStateWithLifecycle()
+                    Box(
+                        modifier =
+                            Modifier
+                                .background(MaterialTheme.colorScheme.surface),
+                    ) {
+                        ChatInputBar(
+                            value = draftInput,
+                            onValueChange = viewModel::onInputChanged,
+                            onSend = viewModel::sendMessage,
+                            replyTo = uiState.replyToMessage,
+                            onClearReply = viewModel::clearReplyTo,
+                            onImageClick = { imagePickerLauncher.launch() },
+                            onVideoClick = { videoPickerLauncher.launch() },
+                            onFileClick = { filePickerLauncher.launch() },
+                            onVoiceClick = { audioPickerLauncher.launch() },
+                            isSending = uiState.isSending,
+                        )
+                    }
                 }
-            when (displayedContent) {
-                ChatInitialContent.Loading -> {
-                    if (showInitialLoading) {
-                        LoadingContent(
+            },
+        ) { padding ->
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .consumeWindowInsets(padding),
+            ) {
+                val initialContent = chatInitialContent(lazyMessages.itemCount, lazyMessages.loadState)
+                var showInitialLoading by remember { mutableStateOf(false) }
+                LaunchedEffect(initialContent) {
+                    showInitialLoading = false
+                    if (initialContent == ChatInitialContent.Loading) {
+                        delay(AppMotion.LOADING_REVEAL_DELAY_MILLIS)
+                        showInitialLoading = true
+                    }
+                }
+                val displayedContent =
+                    if (pendingMediaUploads.isNotEmpty()) {
+                        ChatInitialContent.Messages
+                    } else {
+                        initialContent
+                    }
+                when (displayedContent) {
+                    ChatInitialContent.Loading -> {
+                        if (showInitialLoading) {
+                            LoadingContent(
+                                modifier = Modifier.fillMaxSize().padding(padding),
+                            )
+                        }
+                    }
+
+                    ChatInitialContent.Error -> {
+                        ErrorContent(
+                            message = strings.loadFailed,
+                            modifier = Modifier.fillMaxSize().padding(padding),
+                            onRetry = { lazyMessages.retry() },
+                        )
+                    }
+
+                    ChatInitialContent.Empty -> {
+                        EmptyContent(
+                            message = strings.noMessages,
                             modifier = Modifier.fillMaxSize().padding(padding),
                         )
                     }
-                }
 
-                ChatInitialContent.Error -> {
-                    ErrorContent(
-                        message = strings.loadFailed,
-                        modifier = Modifier.fillMaxSize().padding(padding),
-                        onRetry = { lazyMessages.retry() },
-                    )
-                }
-
-                ChatInitialContent.Empty -> {
-                    EmptyContent(
-                        message = strings.noMessages,
-                        modifier = Modifier.fillMaxSize().padding(padding),
-                    )
-                }
-
-                ChatInitialContent.Messages -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding =
-                            PaddingValues(
-                                start = padding.calculateStartPadding(LocalLayoutDirection.current),
-                                end = padding.calculateEndPadding(LocalLayoutDirection.current),
-                                top = padding.calculateTopPadding(),
-                                bottom = padding.calculateBottomPadding() + 8.dp,
-                            ),
-                        state = listState,
-                        reverseLayout = true,
-                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
-                    ) {
-                        items(
-                            items = pendingMediaUploads.asReversed(),
-                            key = { "pending_media_${it.id}" },
-                            contentType = { "own_pending_media" },
-                        ) { upload ->
-                            PendingMediaUploadMessage(
-                                upload = upload,
-                                progressFlow = viewModel.mediaUploadProgress,
-                                onRetry = viewModel::retryMediaUpload,
-                            )
-                        }
-
-                        messageItems(
-                            connectionState = connectionState,
-                            itemCount = lazyMessages.itemCount,
-                            itemProvider = { lazyMessages[it] },
-                            formatter = formatter,
-                            ownUserId = uiState.ownUserId,
-                            onRetry = onRetryCallback.takeUnless { isArchived },
-                            onReply = onReplyCallback.takeUnless { isArchived },
-                            onAvatarClick = onAvatarClickCallback,
-                            onImageClick = { image -> viewingImage = image },
-                            onVideoPlayClick = { video -> playingVideo = video },
-                            onFileClick = { file -> onFileDownload(file) },
-                            selectionActive = uiState.selectionMode,
-                            isArchived = isArchived,
-                            selectedIds = selectedIds,
-                            onToggleSelection = if (isArchived) null else viewModel::toggleSelection,
-                            menuContent = menuContentCallback,
-                        )
-
-                        when (lazyMessages.loadState.append) {
-                            is LoadState.Loading -> {
-                                item(key = "append_loading") {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        AppProgressIndicator(size = 20.dp)
-                                    }
-                                }
+                    ChatInitialContent.Messages -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding =
+                                PaddingValues(
+                                    start = padding.calculateStartPadding(LocalLayoutDirection.current),
+                                    end = padding.calculateEndPadding(LocalLayoutDirection.current),
+                                    top = padding.calculateTopPadding(),
+                                    bottom = padding.calculateBottomPadding() + 8.dp,
+                                ),
+                            state = listState,
+                            reverseLayout = true,
+                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom),
+                        ) {
+                            items(
+                                items = pendingMediaUploads.asReversed(),
+                                key = { "pending_media_${it.id}" },
+                                contentType = { "own_pending_media" },
+                            ) { upload ->
+                                PendingMediaUploadMessage(
+                                    upload = upload,
+                                    progressFlow = viewModel.mediaUploadProgress,
+                                    onRetry = viewModel::retryMediaUpload,
+                                )
                             }
 
-                            is LoadState.Error -> {
-                                item(key = "append_error") {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        androidx.compose.material3.TextButton(onClick = { lazyMessages.retry() }) {
-                                            Text(
-                                                text = "${strings.loadFailed} · ${strings.retry}",
-                                                color = MaterialTheme.colorScheme.error,
-                                                style = MaterialTheme.typography.bodySmall,
-                                            )
+                            messageItems(
+                                connectionState = connectionState,
+                                itemCount = lazyMessages.itemCount,
+                                itemProvider = { lazyMessages[it] },
+                                formatter = formatter,
+                                ownUserId = uiState.ownUserId,
+                                onRetry = onRetryCallback.takeUnless { isArchived },
+                                onReply = onReplyCallback.takeUnless { isArchived },
+                                onAvatarClick = onAvatarClickCallback,
+                                onImageClick = { image -> viewingImage = image },
+                                onVideoPlayClick = { video -> playingVideo = video },
+                                onFileClick = { file -> onFileDownload(file) },
+                                selectionActive = uiState.selectionMode,
+                                isArchived = isArchived,
+                                selectedIds = selectedIds,
+                                onToggleSelection = if (isArchived) null else viewModel::toggleSelection,
+                                menuContent = menuContentCallback,
+                            )
+
+                            when (lazyMessages.loadState.append) {
+                                is LoadState.Loading -> {
+                                    item(key = "append_loading") {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            AppProgressIndicator(size = 20.dp)
                                         }
                                     }
                                 }
-                            }
 
-                            else -> {}
+                                is LoadState.Error -> {
+                                    item(key = "append_error") {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            androidx.compose.material3.TextButton(onClick = { lazyMessages.retry() }) {
+                                                Text(
+                                                    text = "${strings.loadFailed} · ${strings.retry}",
+                                                    color = MaterialTheme.colorScheme.error,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                else -> {}
+                            }
                         }
                     }
                 }
-            }
 
-            AnimatedVisibility(
-                visible = showScrollToBottomFab,
-                enter = fadeIn() + scaleIn(),
-                exit = fadeOut() + scaleOut(),
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(
-                            end = 16.dp,
-                            bottom = padding.calculateBottomPadding() + 16.dp,
-                        ),
-            ) {
-                Surface(
-                    onClick = {
-                        animateScrollToLatest()
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    tonalElevation = 4.dp,
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.height(40.dp),
+                AnimatedVisibility(
+                    visible = showScrollToBottomFab,
+                    enter = fadeIn() + scaleIn(),
+                    exit = fadeOut() + scaleOut(),
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(
+                                end = 16.dp,
+                                bottom = padding.calculateBottomPadding() + 16.dp,
+                            ),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.Center,
+                    Surface(
+                        onClick = {
+                            animateScrollToLatest()
+                        },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tonalElevation = 4.dp,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.height(40.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = strings.scrollToBottomCd,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        if (unreadCount.value > 0) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (unreadCount.value > 99) "99+" else unreadCount.value.toString(),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = strings.scrollToBottomCd,
+                                modifier = Modifier.size(20.dp),
                             )
+                            if (unreadCount.value > 0) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (unreadCount.value > 99) "99+" else unreadCount.value.toString(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-    }
 
-    ForwardDialog(
-        show = !isArchived && uiState.forwardingMessages.isNotEmpty(),
-        targets = forwardTargets,
-        isSending = uiState.isForwarding,
-        onDismiss = viewModel::dismissForward,
-        onTargetSelected = viewModel::forwardMessages,
-    )
+        ForwardDialog(
+            show = !isArchived && uiState.forwardingMessages.isNotEmpty(),
+            targets = forwardTargets,
+            isSending = uiState.isForwarding,
+            onDismiss = viewModel::dismissForward,
+            onTargetSelected = viewModel::forwardMessages,
+        )
 
-    // Media overlays render after the Scaffold so they cover the whole window.
-    viewingImage?.let { image ->
-        ImageViewerOverlay(
-            content = image,
-            onDismiss = { viewingImage = null },
-        )
-    }
-    playingVideo?.let { video ->
-        VideoPlayerOverlay(
-            content = video,
-            onDismiss = { playingVideo = null },
-        )
+        // Media overlays render after the Scaffold so they cover the chat pane.
+        viewingImage?.let { image ->
+            ImageViewerHost(
+                content = image,
+                onDismiss = { viewingImage = null },
+            )
+        }
+        playingVideo?.let { video ->
+            VideoPlayerOverlay(
+                content = video,
+                onDismiss = { playingVideo = null },
+            )
+        }
     }
 }
 

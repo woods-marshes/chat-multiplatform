@@ -37,8 +37,7 @@ import com.github.woodsmarshes.chat.feature.chat.ui.rememberChatMediaSource
 
 /**
  * Full-screen pinch-zoom image viewer shown when a chat image bubble is tapped.
- * Rendered as a sibling after the chat [androidx.compose.material3.Scaffold] so
- * it covers the whole window, including the top bar.
+ * Mobile and web render it over the chat pane; desktop hosts it in a separate window.
  */
 @Composable
 fun ImageViewerOverlay(
