@@ -221,6 +221,106 @@ class ArticleEditorViewModelTest {
             assertNull(editor(Err(ArticleError.PermissionDenied)).uiState.value.roomId)
         }
 
+    @Test
+    fun offlineRecoveryCanSaveAfterSessionReadyAndClearsOfflineNotice() =
+        runTest {
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val auth = FakeAuthRepository(flowOf(AuthSessionSnapshot(1, me(), "http://127.0.0.1:9051", "token")))
+            val room = Uuid.random()
+            val vm =
+                ArticleEditorViewModel(
+                    FakeArticleRepository(Err(ArticleError.Unknown("unavailable"))),
+                    FakeUserRepository(me()),
+                    auth,
+                    articleId,
+                    recoveryIndex = Pair({ _, _ -> room }, { _, _, _ -> }),
+                )
+            advanceUntilIdle()
+            assertFalse(vm.uiState.value.isLoaded)
+            assertNotNull(vm.uiState.value.error)
+            assertFalse(vm.uiState.value.canSave)
+
+            vm.onSaveReady(true)
+            assertTrue(vm.uiState.value.canSave)
+            assertNull(vm.uiState.value.error)
+
+            vm.onSaveReady(false)
+            assertFalse(vm.uiState.value.canSave)
+        }
+
+    @Test
+    fun refreshCollabTokenUpdatesTokenAndForwardsRejectedToken() =
+        runTest {
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val rejectedTokens = mutableListOf<String?>()
+            val auth =
+                FakeAuthRepository(
+                    sessions = flowOf(AuthSessionSnapshot(1, me(), "http://127.0.0.1:9051", "token")),
+                    refreshResult = { rejected ->
+                        rejectedTokens += rejected
+                        "refreshed-token"
+                    },
+                )
+            val vm = ArticleEditorViewModel(FakeArticleRepository(Ok(storedArticle())), FakeUserRepository(me()), auth, articleId)
+            advanceUntilIdle()
+            assertEquals("token", vm.uiState.value.token)
+
+            assertEquals("refreshed-token", vm.refreshCollabToken(rejectedAccessToken = "token"))
+            assertEquals(listOf<String?>("token"), rejectedTokens)
+            assertEquals("refreshed-token", vm.uiState.value.token)
+        }
+
+    @Test
+    fun savingNewDraftDropsStalePendingPublicationRetry() =
+        runTest {
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val publishRequests = mutableListOf<PublishArticleRevisionRequest>()
+            val repo =
+                object : ArticleRepository by FakeArticleRepository(Ok(storedArticle())) {
+                    override suspend fun publish(
+                        id: Uuid,
+                        request: PublishArticleRevisionRequest,
+                    ): Result<Unit, ArticleError> {
+                        publishRequests += request
+                        return Err(ArticleError.Unknown("offline"))
+                    }
+                }
+            val vm = ArticleEditorViewModel(repo, FakeUserRepository(me()), FakeAuthRepository(), articleId)
+            vm.onSaveReady(true)
+            vm.saveArticle(ArticleStatus.PUBLISHED)
+            vm.onSaveResult(assertNotNull(vm.uiState.value.saveRequestId), Uuid.random().toString())
+            advanceUntilIdle()
+            assertEquals(1, publishRequests.size)
+
+            vm.saveArticle(ArticleStatus.DRAFT)
+            vm.onSaveResult(assertNotNull(vm.uiState.value.saveRequestId), Uuid.random().toString())
+            advanceUntilIdle()
+
+            vm.saveArticle(ArticleStatus.PUBLISHED)
+            assertNotNull(vm.uiState.value.saveRequestId, "a new publish must save a fresh revision")
+            assertEquals(1, publishRequests.size, "the stale revision request must not be retried")
+        }
+
+    @Test
+    fun invitedDraftRoomOpensAsEditableProposalRoom() =
+        runTest {
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val room = "draft:${Uuid.random()}"
+            val vm =
+                ArticleEditorViewModel(
+                    FakeArticleRepository(Ok(storedArticle())),
+                    FakeUserRepository(me()),
+                    FakeAuthRepository(),
+                    articleId = null,
+                    invitedRoom = room,
+                )
+            advanceUntilIdle()
+            val state = vm.uiState.value
+            assertTrue(state.isLoaded)
+            assertTrue(state.isProposalRoom)
+            assertEquals(room, state.roomId)
+        }
+
     /** [loadResult] null models a load that emits nothing at all. */
     private fun editorViewModel(loadResult: Result<Article?, ArticleError>?) =
         ArticleEditorViewModel(
@@ -328,12 +428,15 @@ class ArticleEditorViewModelTest {
     private class FakeAuthRepository(
         private val sessions: Flow<AuthSessionSnapshot> =
             flowOf(AuthSessionSnapshot(serverBaseUrl = "http://127.0.0.1:9051", jwtToken = "test-token")),
+        private val refreshResult: suspend (String?) -> String? = { null },
     ) : AuthRepository {
         override fun observeAuthSession() = sessions
 
         override val jwtToken: Flow<String?> = flowOf("test-token")
 
         override fun observeIsLoggedIn(): Flow<Boolean> = flowOf(true)
+
+        override suspend fun refreshedAccessToken(rejectedAccessToken: String?): String? = refreshResult(rejectedAccessToken)
 
         override suspend fun login(
             email: String,

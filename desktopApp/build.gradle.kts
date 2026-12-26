@@ -24,6 +24,11 @@ tasks.withType<JavaCompile>().configureEach {
 dependencies {
     implementation(projects.composeApp)
     implementation(projects.core.common)
+    implementation(projects.core.document)
+    implementation(projects.features.articleEditor)
+    implementation(ktorLibs.client.core)
+    implementation(ktorLibs.client.cio)
+    implementation(ktorLibs.client.websockets)
 
     implementation(compose.desktop.currentOs)
     implementation(libs.compose.material3)
@@ -36,6 +41,19 @@ dependencies {
     implementation(libs.zoomimage.coil3)
 
     implementation(libs.nucleus.application)
+}
+
+tasks.register<JavaExec>("runEditorDemo") {
+    group = "application"
+    description = "Runs the standalone native article editor demo window."
+    dependsOn("classes")
+    mainClass.set("com.github.woodsmarshes.chat.EditorDemoMainKt")
+    classpath = sourceSets["main"].runtimeClasspath
+    workingDir = rootProject.projectDir
+    jvmArgs(
+        "--enable-native-access=ALL-UNNAMED",
+        "--add-exports=java.base/sun.nio.ch=ALL-UNNAMED",
+    )
 }
 
 nucleus.application {
@@ -57,8 +75,9 @@ nucleus.application {
         packageVersion = libs.versions.appVersion.get()
         vendor = "woods-marshes"
         homepage = "https://github.com/woods-marshes/chat-multiplatform"
-        // SQLDelight's JDBC SQLite driver needs java.sql; jlink's default desktop modules omit it.
-        modules("java.sql")
+        // SQLDelight's JDBC SQLite driver needs java.sql; Nucleus's media HeaderProxy needs
+        // jdk.httpserver even for direct URLs. jlink's default desktop modules omit both.
+        modules("java.sql", "jdk.httpserver")
 
         macOS {
             bundleID = "com.github.woodsmarshes.chat"

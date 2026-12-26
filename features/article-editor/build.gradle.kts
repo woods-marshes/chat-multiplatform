@@ -22,10 +22,20 @@ kotlin {
                 implementation(projects.core.model)
                 implementation(projects.core.network)
                 implementation(projects.core.navigation)
+                implementation(projects.core.document)
+                implementation(projects.core.documentUi)
+                implementation(projects.core.documentEditor)
+                implementation(projects.core.documentEditorUi)
+                implementation(projects.core.documentCollab)
+                implementation(projects.core.collab)
 
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.androidx.paging.compose)
+                implementation(libs.filekit.core)
+                implementation(libs.filekit.dialogs)
+                implementation(libs.filekit.dialogs.compose)
+                implementation(ktorLibs.client.core)
             }
         }
         commonTest {
@@ -35,13 +45,21 @@ kotlin {
             }
         }
         jvmMain.dependencies { implementation(libs.nucleus.webview) }
+        jvmTest.dependencies {
+            implementation(ktorLibs.client.cio)
+            implementation(ktorLibs.client.okhttp)
+        }
+        jsMain.dependencies { implementation(libs.kotlinx.browser) }
         matching { it.name == "androidMain" }.configureEach {
             dependencies {
                 implementation(libs.nucleus.webview)
                 implementation(libs.androidx.activity.compose)
             }
         }
-        wasmJsMain.dependencies { implementation(libs.nucleus.webview) }
+        wasmJsMain.dependencies {
+            implementation(libs.nucleus.webview)
+            implementation(libs.kotlinx.browser)
+        }
     }
 }
 

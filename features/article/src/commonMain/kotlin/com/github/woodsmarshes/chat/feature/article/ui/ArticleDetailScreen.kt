@@ -13,18 +13,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationTarget
-import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
 import com.github.woodsmarshes.chat.core.ui.components.state.EmptyContent
 import com.github.woodsmarshes.chat.core.ui.components.state.ErrorContent
 import com.github.woodsmarshes.chat.core.ui.components.state.LoadingContent
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
-import kotlinx.serialization.json.JsonElement
 import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -86,12 +83,8 @@ fun ArticleDetailScreen(
                 }
 
                 article != null -> {
-                    val jsonStr =
-                        remember(article) {
-                            ProjectJson.encodeToString(JsonElement.serializer(), article.content)
-                        }
                     ArticleReader(
-                        content = jsonStr,
+                        content = article.content,
                         title = article.title,
                         author = article.author.displayName ?: article.author.username,
                         date = article.publishedAt?.toString(),

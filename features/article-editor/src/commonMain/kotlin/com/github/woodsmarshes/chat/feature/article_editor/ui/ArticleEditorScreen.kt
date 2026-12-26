@@ -1,17 +1,15 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,7 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
@@ -51,29 +51,31 @@ fun ArticleEditorScreen(
 
     val canSave = uiState.canSave && !uiState.isSaving
     val imageUploadUrl = uiState.serverInstance?.trimEnd('/')?.let { "$it/v1/files/article-image" }
+    val isReviewInvite = invitedRoom?.startsWith("review:") == true
+    val canEdit = !isReviewInvite
+    val canPublish = invitedRoom == null && !uiState.isProposalRoom
 
     Scaffold(
         modifier = modifier,
         topBar = {
             ChatTopAppBar(
                 title =
-                    if (invitedRoom !=
-                        null
-                    ) {
-                        strings.spaceReview
-                    } else if (uiState.isNew) {
-                        strings.articleNewTitle
-                    } else {
-                        strings.articleEditTitle
+                    when {
+                        isReviewInvite -> strings.spaceReview
+                        invitedRoom != null -> strings.articleEditTitle
+                        uiState.isNew -> strings.articleNewTitle
+                        else -> strings.articleEditTitle
                     },
                 showBackButton = true,
                 onBackClick = onBack,
                 actions = {
-                    if (invitedRoom == null) {
+                    if (canEdit) {
                         TextButton(
                             onClick = { viewModel.saveArticle(ArticleStatus.DRAFT) },
                             enabled = canSave,
                         ) { Text(strings.articleSaveVersion) }
+                    }
+                    if (canPublish) {
                         androidx.compose.material3.Button(
                             onClick = { viewModel.saveArticle(ArticleStatus.PUBLISHED) },
                             enabled = canSave,
@@ -93,7 +95,7 @@ fun ArticleEditorScreen(
                 onRetry = viewModel::reload,
             )
         } else {
-            Column(
+            Box(
                 modifier =
                     Modifier
                         .fillMaxSize()
@@ -101,33 +103,67 @@ fun ArticleEditorScreen(
                         .consumeWindowInsets(innerPadding)
                         .imePadding(),
             ) {
-                if (uiState.error != null) {
-                    Text(
-                        text = uiState.error.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
                 key(uiState.sessionGeneration, uiState.serverInstance, uiState.accountId, uiState.roomId) {
-                    TiptapEditorWebView(
-                        initialTitle = "",
-                        initialJsonStr = "{}",
-                        saveRequestId = uiState.saveRequestId,
-                        onSaveReady = viewModel::onSaveReady,
-                        onSaveResult = viewModel::onSaveResult,
-                        onMainRoomChanged = viewModel::onMainRoomChanged,
-                        collabUrl = uiState.collabUrl,
-                        roomId = uiState.roomId,
-                        token = uiState.token,
-                        imageUploadUrl = imageUploadUrl,
-                        userInfoName = uiState.userInfoName,
-                        userInfoColor = uiState.userInfoColor,
-                        modifier = Modifier.fillMaxSize(),
-                        recoveryActor = uiState.accountId,
-                        recoveryInstance = uiState.serverInstance,
-                        offlineEntry = !uiState.isLoaded,
-                    )
+                    if (isNativeArticleEditorEnabled()) {
+                        NativeArticleEditorHost(
+                            initialTitle = "",
+                            initialJsonStr = "{}",
+                            saveRequestId = uiState.saveRequestId,
+                            onSaveReady = viewModel::onSaveReady,
+                            onSaveResult = viewModel::onSaveResult,
+                            onMainRoomChanged = viewModel::onMainRoomChanged,
+                            onProposalRoomOpened = viewModel::onProposalRoomOpened,
+                            collabUrl = uiState.collabUrl,
+                            roomId = uiState.roomId,
+                            token = uiState.token,
+                            refreshToken = viewModel::refreshCollabToken,
+                            imageUploadUrl = imageUploadUrl,
+                            userInfoName = uiState.userInfoName,
+                            userInfoColor = uiState.userInfoColor,
+                            modifier = Modifier.fillMaxSize(),
+                            recoveryActor = uiState.accountId,
+                            recoveryInstance = uiState.serverInstance,
+                            offlineEntry = !uiState.isLoaded,
+                        )
+                    } else {
+                        TiptapEditorWebView(
+                            initialTitle = "",
+                            initialJsonStr = "{}",
+                            saveRequestId = uiState.saveRequestId,
+                            onSaveReady = viewModel::onSaveReady,
+                            onSaveResult = viewModel::onSaveResult,
+                            onMainRoomChanged = viewModel::onMainRoomChanged,
+                            collabUrl = uiState.collabUrl,
+                            roomId = uiState.roomId,
+                            token = uiState.token,
+                            imageUploadUrl = imageUploadUrl,
+                            userInfoName = uiState.userInfoName,
+                            userInfoColor = uiState.userInfoColor,
+                            modifier = Modifier.fillMaxSize(),
+                            recoveryActor = uiState.accountId,
+                            recoveryInstance = uiState.serverInstance,
+                            offlineEntry = !uiState.isLoaded,
+                        )
+                    }
+                }
+                val error = uiState.error
+                if (error != null) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp).padding(bottom = 56.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        tonalElevation = 2.dp,
+                    ) {
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier =
+                                Modifier
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                 }
             }
         }

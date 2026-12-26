@@ -1,11 +1,14 @@
 package com.github.woodsmarshes.chat.feature.article.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,8 +16,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -25,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -39,16 +45,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.paging.LoadState
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.github.woodsmarshes.chat.core.model.presentation.ArticleListUiModel
+import com.github.woodsmarshes.chat.core.ui.components.AppAlertDialog
 import com.github.woodsmarshes.chat.core.ui.components.AppFloatingActionButton
-import com.github.woodsmarshes.chat.core.ui.components.AppModalBottomSheet
 import com.github.woodsmarshes.chat.core.ui.components.AppProgressIndicator
 import com.github.woodsmarshes.chat.core.ui.components.AppPullToRefreshBox
 import com.github.woodsmarshes.chat.core.ui.components.AppTabRow
+import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.LocalAccountAffordance
+import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarHost
+import com.github.woodsmarshes.chat.core.ui.components.feedback.SnackbarType
+import com.github.woodsmarshes.chat.core.ui.components.feedback.rememberAppSnackbarState
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
 import com.github.woodsmarshes.chat.core.ui.components.item.articleItems
 import com.github.woodsmarshes.chat.core.ui.components.state.EmptyContent
@@ -79,6 +92,23 @@ fun ArticleListScreen(
     val pagerState = rememberPagerState(pageCount = { 2 })
     val inMultiPane = isInListDetailScene()
     val strings = LocalStrings.current
+    val snackbarState = rememberAppSnackbarState()
+    val navigationEventState = rememberNavigationEventState(NavigationEventInfo.None)
+
+    NavigationBackHandler(
+        state = navigationEventState,
+        isBackEnabled = uiState.selectionMode,
+        onBackCompleted = viewModel::clearSelection,
+    )
+
+    LaunchedEffect(uiState.notice) {
+        val notice = uiState.notice ?: return@LaunchedEffect
+        snackbarState.show(
+            message = notice.message,
+            type = if (notice.isError) SnackbarType.ERROR else SnackbarType.SUCCESS,
+        )
+        viewModel.consumeNotice()
+    }
 
     // Sync tab → pager
     LaunchedEffect(uiState.selectedTabIndex) {
@@ -126,36 +156,82 @@ fun ArticleListScreen(
         )
     }
 
+    if (uiState.pendingDeleteIds.isNotEmpty()) {
+        AppAlertDialog(
+            show = true,
+            onDismissRequest = viewModel::dismissDeleteRequest,
+            title = strings.articleDelete,
+            summary = strings.articleDeleteConfirmMsg,
+            confirmLabel = strings.articleDeleteAction,
+            onConfirm = viewModel::confirmDelete,
+            confirmEnabled = !uiState.isDeleting,
+            confirmDanger = true,
+            dismissLabel = strings.cancel,
+            onDismiss = viewModel::dismissDeleteRequest,
+            dismissEnabled = !uiState.isDeleting,
+        )
+    }
+
     Scaffold(
         modifier = modifier,
+        snackbarHost = { AppSnackbarHost(snackbarState) },
         topBar = {
-            TopAppBar(
-                title = { Text(strings.articleTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                actions = {
-                    IconButton(onClick = onSpacesClick) { Icon(Icons.Outlined.CollectionsBookmark, strings.spaceSpaces) }
-                    Box {
-                        IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, strings.spaceMoreActions) }
-                        DropdownMenu(more, { more = false }) {
-                            DropdownMenuItem(
-                                text = { Text(strings.spaceOpenArticleReview) },
-                                leadingIcon = { Icon(Icons.Outlined.Link, null) },
-                                onClick = {
-                                    more = false
-                                    reviewCode = ""
-                                },
-                            )
+            if (uiState.selectionMode) {
+                ChatTopAppBar(
+                    title = strings.articleSelectedCountFmt(uiState.selectedArticleIds.size.toString()),
+                    showBackButton = true,
+                    onBackClick = viewModel::clearSelection,
+                )
+            } else {
+                TopAppBar(
+                    title = { Text(strings.articleTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    actions = {
+                        IconButton(onClick = onSpacesClick) { Icon(Icons.Outlined.CollectionsBookmark, strings.spaceSpaces) }
+                        Box {
+                            IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, strings.spaceMoreActions) }
+                            DropdownMenu(more, { more = false }) {
+                                if (uiState.selectedTabIndex == 1) {
+                                    DropdownMenuItem(
+                                        text = { Text(strings.multiSelect) },
+                                        leadingIcon = { Icon(Icons.Default.CheckCircle, null) },
+                                        onClick = {
+                                            more = false
+                                            viewModel.enterSelection()
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(strings.spaceOpenArticleReview) },
+                                    leadingIcon = { Icon(Icons.Outlined.Link, null) },
+                                    onClick = {
+                                        more = false
+                                        reviewCode = ""
+                                    },
+                                )
+                            }
                         }
-                    }
-                    LocalAccountAffordance.current?.invoke()
-                },
-            )
+                        LocalAccountAffordance.current?.invoke()
+                    },
+                )
+            }
+        },
+        bottomBar = {
+            if (uiState.selectionMode) {
+                ArticleSelectionActionBar(
+                    selectedCount = uiState.selectedArticleIds.size,
+                    deleting = uiState.isDeleting,
+                    onDelete = { viewModel.requestDelete(uiState.selectedArticleIds) },
+                )
+            }
         },
         floatingActionButton = {
-            AppFloatingActionButton(
-                onClick = onCreateClick,
-                icon = Icons.Default.Add,
-                contentDescription = strings.articleCreateCd,
-            )
+            if (!uiState.selectionMode) {
+                AppFloatingActionButton(
+                    onClick = onCreateClick,
+                    icon = Icons.Default.Add,
+                    contentDescription = strings.articleCreateCd,
+                )
+            }
         },
     ) { innerPadding ->
         Column(
@@ -165,16 +241,19 @@ fun ArticleListScreen(
                     .padding(innerPadding),
         ) {
             // Tabs: 全部 | 我的
-            AppTabRow(
-                tabs = listOf(strings.articleAllTab, strings.articleMyTab),
-                selectedTabIndex = uiState.selectedTabIndex,
-                onTabSelected = viewModel::selectTab,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                withContour = false,
-            )
+            if (!uiState.selectionMode) {
+                AppTabRow(
+                    tabs = listOf(strings.articleAllTab, strings.articleMyTab),
+                    selectedTabIndex = uiState.selectedTabIndex,
+                    onTabSelected = viewModel::selectTab,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    withContour = false,
+                )
+            }
 
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = !uiState.selectionMode,
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -189,7 +268,27 @@ fun ArticleListScreen(
                 ArticleListContent(
                     articlesFlow = flow,
                     selectedArticleId = if (inMultiPane) selectedArticleId else null,
+                    selectionMode = page == 1 && uiState.selectionMode,
+                    selectedArticleIds = if (page == 1) uiState.selectedArticleIds else emptySet(),
                     onArticleClick = { id, authorId -> onArticleClick(id, authorId, page == 1) },
+                    onToggleSelection =
+                        if (page == 1) {
+                            { id: Uuid -> viewModel.toggleSelection(id) }
+                        } else {
+                            null
+                        },
+                    onDelete =
+                        if (page == 1) {
+                            { id: Uuid -> viewModel.requestDelete(setOf(id)) }
+                        } else {
+                            null
+                        },
+                    onMultiSelect =
+                        if (page == 1) {
+                            { id: Uuid -> viewModel.enterSelection(id) }
+                        } else {
+                            null
+                        },
                 )
             }
         }
@@ -202,7 +301,12 @@ fun ArticleListScreen(
 private fun ArticleListContent(
     articlesFlow: Flow<PagingData<ArticleListUiModel>>,
     selectedArticleId: Uuid? = null,
+    selectionMode: Boolean = false,
+    selectedArticleIds: Set<Uuid> = emptySet(),
     onArticleClick: (id: Uuid, authorId: Uuid) -> Unit,
+    onToggleSelection: ((Uuid) -> Unit)? = null,
+    onDelete: ((Uuid) -> Unit)? = null,
+    onMultiSelect: ((Uuid) -> Unit)? = null,
 ) {
     val articles = articlesFlow.collectAsLazyPagingItems()
     val strings = LocalStrings.current
@@ -250,6 +354,11 @@ private fun ArticleListContent(
                         itemProvider = { articles[it] },
                         onArticleClick = onArticleClick,
                         selectedArticleId = selectedArticleId,
+                        selectionMode = selectionMode,
+                        selectedArticleIds = selectedArticleIds,
+                        onToggleSelection = onToggleSelection,
+                        onDelete = onDelete,
+                        onMultiSelect = onMultiSelect,
                     )
 
                     when (articles.loadState.append) {
@@ -283,6 +392,61 @@ private fun ArticleListContent(
                         else -> {}
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArticleSelectionActionBar(
+    selectedCount: Int,
+    deleting: Boolean,
+    onDelete: () -> Unit,
+) {
+    val strings = LocalStrings.current
+    val enabled = selectedCount > 0 && !deleting
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 3.dp,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .height(64.dp)
+                    .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val contentColor =
+                if (enabled) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                }
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .clickable(enabled = enabled, onClick = onDelete)
+                        .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (deleting) {
+                    AppProgressIndicator(size = 22.dp, strokeWidth = 2.dp, color = contentColor)
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = null,
+                        tint = contentColor,
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (deleting) strings.articleDeleting else strings.articleDeleteAction,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor,
+                )
             }
         }
     }

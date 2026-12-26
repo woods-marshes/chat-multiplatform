@@ -115,6 +115,7 @@ class ArticleEditorViewModel(
                     isLoading = false,
                     isLoaded = true,
                     isNew = false,
+                    isProposalRoom = true,
                     collabUrl = url,
                     roomId = room,
                     token = token,
@@ -229,6 +230,7 @@ class ArticleEditorViewModel(
         val id = activeArticleId ?: return
         if (invitedRoom != null || !room.startsWith("draft:")) return
         val next = Uuid.parseOrNull(room.removePrefix("draft:")) ?: return
+        _uiState.update { it.copy(isProposalRoom = false) }
         viewModelScope.launch {
             val session = authRepository.observeAuthSession()?.first() ?: return@launch
             if (session.generation != state.sessionGeneration || session.user?.id?.toString() != state.accountId ||
@@ -247,7 +249,38 @@ class ArticleEditorViewModel(
     }
 
     fun onSaveReady(ready: Boolean) {
-        _uiState.update { it.copy(canSave = ready && it.isLoaded) }
+        _uiState.update {
+            // Recovery rooms start offline with isLoaded=false; once the collaboration session
+            // reports ready the recovered draft may be saved like any loaded article.
+            val offlineNotice = it.error == strings.articleOfflineRecovery
+            it.copy(
+                canSave = ready,
+                error = if (ready && offlineNotice) null else it.error,
+            )
+        }
+    }
+
+    fun onProposalRoomOpened() {
+        _uiState.update { it.copy(isProposalRoom = true) }
+    }
+
+    /**
+     * Supplies a fresh collaboration JWT to the active editor session. Near-expiry tokens refresh
+     * proactively; a rejected token rotates once after the server rejects it. Returns null when
+     * the session is gone or superseded while the refresh was in flight.
+     */
+    suspend fun refreshCollabToken(rejectedAccessToken: String?): String? {
+        val before = _uiState.value
+        val accountId = before.accountId ?: return null
+        val token = authRepository.refreshedAccessToken(rejectedAccessToken) ?: return null
+        val current = _uiState.value
+        if (current.accountId != accountId || current.sessionGeneration != before.sessionGeneration) {
+            return null
+        }
+        if (current.token != token) {
+            _uiState.update { it.copy(token = token) }
+        }
+        return token
     }
 
     fun saveArticle(status: ArticleStatus) {
@@ -302,6 +335,7 @@ class ArticleEditorViewModel(
             pendingPublication = request
             finishPublication(request)
         } else {
+            pendingPublication = null
             viewModelScope.launch {
                 activeArticleId?.let { articleRepository.refreshAuthorArticle(it) }
                 _uiState.update { it.copy(isSaving = false, isNew = false) }
@@ -380,8 +414,8 @@ class ArticleEditorViewModel(
                 "#f472b6",
             )
         val hash = seed.hashCode()
-        val index = kotlin.math.abs(hash) % colors.size
-        return colors[index]
+        val index = kotlin.math.abs(hash.toLong()) % colors.size.toLong()
+        return colors[index.toInt()]
     }
 
     private companion object {

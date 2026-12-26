@@ -11,6 +11,7 @@ data class EditorUiState(
     val isSaving: Boolean = false,
     val error: String? = null,
     val publishedArticleId: Uuid? = null,
+    val isProposalRoom: Boolean = false,
     val isNew: Boolean = true,
     val collabUrl: String? = null,
     val roomId: String? = null,

@@ -2,7 +2,6 @@ plugins {
     alias(libs.plugins.project.kotlinMultiplatform)
     alias(libs.plugins.project.composeMultiplatform)
     alias(libs.plugins.kotlin.plugin.serialization)
-    alias(libs.plugins.project.tiptapWebview)
 }
 
 kotlin {
@@ -19,6 +18,8 @@ kotlin {
                 implementation(projects.core.common)
                 implementation(projects.core.data)
                 implementation(projects.core.contract)
+                implementation(projects.core.document)
+                implementation(projects.core.documentUi)
                 implementation(projects.core.model)
                 implementation(projects.core.network)
                 implementation(projects.core.navigation)
@@ -46,25 +47,7 @@ kotlin {
             }
         }
         jvmMain.dependencies {
-            implementation(libs.nucleus.webview)
             implementation(libs.nucleus.application)
         }
-        matching { it.name == "androidMain" }.configureEach { dependencies { implementation(libs.nucleus.webview) } }
-        wasmJsMain.dependencies { implementation(libs.nucleus.webview) }
     }
-}
-
-compose.resources {
-    publicResClass = true
-    packageOfResClass = "com.github.woodsmarshes.chat.features.article.resources"
-    generateResClass = always
-}
-
-tiptapWebview {
-    npmScript = "build:webview:viewer"
-    viteConfig = "vite.webview.viewer.config.js"
-    outputDirName = "dist-webview/viewer"
-    includeFiles = listOf("viewer.html")
-    copyInto = "src/commonMain/composeResources/files"
-    hookTaskPrefixes = listOf("generateComposeResClass", "copyNonXmlValueResourcesForCommonMain")
 }

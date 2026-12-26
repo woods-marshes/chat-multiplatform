@@ -24,8 +24,8 @@ import kotlin.uuid.Uuid
  * Renders the rebuilt annotation threads offscreen.
  *
  * Each thread became its own card and the destructive actions moved behind an overflow menu; the
- * reader itself is stubbed so no WebView is created. Opening the panel and asserting the thread
- * bodies proves the card layout composes and that the resolved state is visible.
+ * reader itself is stubbed so no document content is composed. Opening the panel and asserting the
+ * thread bodies proves the card layout composes and that the resolved state is visible.
  *
  * The test window is forced narrow so the panel uses the in-scene sheet; the desktop DialogWindow
  * cannot be created by the offscreen test runner.
@@ -66,9 +66,8 @@ class ArticleDiscussionUiRenderTest {
                     NativeArticleDiscussion(
                         modifier = Modifier,
                         view = view(thread("alice", "First thread body"), thread("bob", "Second thread body")),
-                        onGlass = {},
                         execute = { true },
-                        reader = { _, _ -> },
+                        reader = { _, _, _, _ -> },
                     )
                 }
             }
@@ -89,9 +88,8 @@ class ArticleDiscussionUiRenderTest {
                     NativeArticleDiscussion(
                         modifier = Modifier,
                         view = view(thread("alice", "Closed thread body", resolved = true)),
-                        onGlass = {},
                         execute = { true },
-                        reader = { _, _ -> },
+                        reader = { _, _, _, _ -> },
                     )
                 }
             }

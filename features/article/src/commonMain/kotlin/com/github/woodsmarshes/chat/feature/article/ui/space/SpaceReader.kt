@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,7 +24,6 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceReviewState
 import com.github.woodsmarshes.chat.core.contract.dto.article.breadcrumb
 import com.github.woodsmarshes.chat.core.contract.dto.article.outline
-import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenState
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
 import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
@@ -35,7 +33,6 @@ import com.github.woodsmarshes.chat.core.ui.components.state.LoadingContent
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.feature.article.ui.ArticleReader
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonElement
 import kotlin.uuid.Uuid
 
 /**
@@ -167,7 +164,6 @@ internal fun SpaceReader(
     }
 
     val index = chapters.indexOfFirst { it.id == entryId }
-    val json = remember(chapter) { ProjectJson.encodeToString(JsonElement.serializer(), chapter.article.content) }
     val target =
         chapter.article.publishedRevisionId?.let {
             AnnotationTarget(chapter.article.id, it, spaceId, entryId, release.id, mode == SpaceMode.REVIEW)
@@ -197,7 +193,7 @@ internal fun SpaceReader(
             }
         }
         ArticleReader(
-            content = json,
+            content = chapter.article.content,
             target = target,
             actor = viewer,
             modifier = Modifier.weight(1f),

@@ -26,6 +26,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.maxLengthReject
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -50,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,8 +69,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -72,8 +78,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationAction
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationCommand
@@ -83,6 +87,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.TextSelection
 import com.github.woodsmarshes.chat.core.contract.serialization.ProjectJson
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
@@ -91,15 +96,28 @@ import kotlin.uuid.Uuid
 internal fun NativeArticleDiscussion(
     modifier: Modifier,
     view: AnnotationView,
-    onGlass: (List<Float>?) -> Unit,
+    annotationsLoaded: Boolean = true,
     execute: suspend (String) -> Boolean,
-    reader: @Composable (Modifier, (String) -> Boolean) -> Unit,
+    reader:
+        @Composable (
+            Modifier,
+            onBarVisible: (Boolean) -> Unit,
+            onTool: (PassageTool?) -> Unit,
+            onOpenComments: (TextSelection) -> Unit,
+        ) -> Unit,
 ) {
     val clipboard = LocalClipboard.current
-    var tool by remember { mutableStateOf<PassageTool?>(null) }
+    val toolState = remember { mutableStateOf<PassageTool?>(null) }
+    val toolGate = remember { PassageToolGate() }
     var filter by remember { mutableStateOf<TextSelection?>(null) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    var origin by remember { mutableStateOf(IntOffset.Zero) }
+    val readingBarHeightState = remember { mutableStateOf(0) }
+    val onReadingBarPositioned =
+        remember {
+            { coordinates: LayoutCoordinates ->
+                readingBarHeightState.value = coordinates.size.height
+            }
+        }
+    val readerModifier = remember { Modifier.fillMaxSize() }
     val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
     var visible by remember { mutableStateOf(true) }
@@ -108,7 +126,26 @@ internal fun NativeArticleDiscussion(
     var focus by rememberSaveable { mutableStateOf<String?>(null) }
     var selection by remember { mutableStateOf<TextSelection?>(null) }
     var quote by remember { mutableStateOf<TextSelection?>(null) }
-    var text by rememberSaveable { mutableStateOf("") }
+    val onReaderBarVisible =
+        remember {
+            { next: Boolean ->
+                visible = next
+            }
+        }
+    val onReaderTool =
+        remember {
+            { pick: PassageTool? ->
+                if (pick == null) {
+                    toolGate.dismissed = null
+                    toolState.value = null
+                } else if (pick.selection != toolGate.dismissed) {
+                    toolState.value = pick
+                    if (pick.valid) selection = pick.selection
+                }
+            }
+        }
+    val textState = rememberTextFieldState()
+    val commentInputTransformation = remember { InputTransformation.maxLengthReject(MAX_COMMENT_LENGTH) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<AnnotationCommand?>(null) }
@@ -132,6 +169,7 @@ internal fun NativeArticleDiscussion(
         success: () -> Unit = {},
     ) {
         if (busy) return
+        toolState.value = null
         busy = true
         scope.launch {
             try {
@@ -150,7 +188,7 @@ internal fun NativeArticleDiscussion(
         pending = request
         run(ProjectJson.encodeToString(request)) {
             pending = null
-            if (command.text != null) text = ""
+            if (command.text != null) textState.clearText()
             if (command.selection != null) {
                 quote = null
                 selection = null
@@ -164,55 +202,30 @@ internal fun NativeArticleDiscussion(
         id: String? = null,
         passage: TextSelection? = null,
     ) {
-        if (tab != next || focus != id || quote != passage) text = ""
+        if (tab != next || focus != id || quote != passage) textState.clearText()
         if (passage == null && id == null) filter = null
         tab = next
         focus = id
         quote = passage
+        toolState.value = null
         open = true
     }
-    // Overlay the bar: resizing the WebView when it appears changes the document end position
-    // and makes the reader emit alternating show/hide events at the bottom.
-    Box(modifier) {
-        reader(
-            Modifier.fillMaxSize().onGloballyPositioned { coords ->
-                size = coords.size
-                val point = coords.positionInWindow()
-                origin = IntOffset(point.x.toInt(), point.y.toInt())
-            },
-        ) { event ->
-            when {
-                event == "bar:show" -> {
-                    visible = true
-                    true
-                }
-
-                event == "bar:hide" -> {
-                    visible = false
-                    true
-                }
-
-                event.startsWith("tool:") -> {
-                    tool = runCatching { ProjectJson.decodeFromString<PassageTool?>(event.removePrefix("tool:")) }.getOrNull()
-                    if (tool?.valid == true) selection = tool?.selection
-                    true
-                }
-
-                event.startsWith("range:") -> {
-                    val range = runCatching { ProjectJson.decodeFromString<TextSelection>(event.removePrefix("range:")) }.getOrNull()
-                    if (range != null) {
-                        filter = range
-                        show(1, passage = range)
-                        tool = null
-                    }
-                    range != null
-                }
-
-                else -> {
-                    false
-                }
+    val onReaderOpenComments =
+        remember {
+            { range: TextSelection ->
+                filter = range
+                show(1, passage = range)
+                toolState.value = null
             }
         }
+    // The bar overlays the reader; the reader reserves bottom padding while interactive.
+    Box(modifier) {
+        reader(
+            readerModifier,
+            onReaderBarVisible,
+            onReaderTool,
+            onReaderOpenComments,
+        )
         if (!open && failed) {
             TextButton(
                 onClick = { run("refresh") },
@@ -223,28 +236,13 @@ internal fun NativeArticleDiscussion(
                         .padding(bottom = if (visible) 48.dp else 0.dp),
             ) { Text(strings.readerFailed) }
         }
-        tool?.takeIf { !open }?.let { pick ->
-            PassageTools(pick, size, origin, view.annotations, view.canWrite, busy, onGlass, { tool = null }, {
-                scope.launch { runCatching { clipboard.setPlainText(pick.selection.quote) } }
-                tool = null
-            }, { id ->
-                val cmd =
-                    if (id == null) {
-                        AnnotationCommand(Uuid.random(), AnnotationAction.HIGHLIGHT, selection = pick.selection)
-                    } else {
-                        AnnotationCommand(Uuid.random(), AnnotationAction.DELETE, threadId = id)
-                    }
-                tool = null
-                send(cmd)
-            }, {
-                filter = pick.group ?: pick.selection
-                show(1, passage = pick.selection)
-                tool = null
-            })
-        }
-        if (visible) {
+        if (visible && annotationsLoaded) {
             Surface(
-                modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .onGloballyPositioned(onReadingBarPositioned),
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 3.dp,
             ) {
@@ -280,7 +278,10 @@ internal fun NativeArticleDiscussion(
                                 send(AnnotationCommand(Uuid.random(), if (view.saved) AnnotationAction.UNSAVE else AnnotationAction.SAVE))
                             }
                             Box {
-                                ReaderAction(Icons.Outlined.Share, strings.readerShare, "") { shareMenu = true }
+                                ReaderAction(Icons.Outlined.Share, strings.readerShare, "") {
+                                    toolState.value = null
+                                    shareMenu = true
+                                }
                                 DropdownMenu(shareMenu, { shareMenu = false }) {
                                     DropdownMenuItem({ Text(strings.copy) }, {
                                         shareMenu = false
@@ -307,6 +308,46 @@ internal fun NativeArticleDiscussion(
                 }
             }
         }
+        PassageToolOverlay(
+            toolState = toolState,
+            open = open,
+            visible = visible,
+            readingBarHeightState = readingBarHeightState,
+            marks = view.annotations,
+            writable = view.canWrite,
+            busy = busy,
+            onCopy = { pick ->
+                toolGate.dismissed = pick.selection
+                scope.launch {
+                    try {
+                        clipboard.setPlainText(pick.selection.quote)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        // Clipboard unavailable: keep the action silent.
+                    }
+                }
+                toolState.value = null
+            },
+            onHighlight = { pick, id ->
+                val cmd =
+                    if (id == null) {
+                        AnnotationCommand(Uuid.random(), AnnotationAction.HIGHLIGHT, selection = pick.selection)
+                    } else {
+                        AnnotationCommand(Uuid.random(), AnnotationAction.DELETE, threadId = id)
+                    }
+                toolGate.dismissed = pick.selection
+                toolState.value = null
+                send(cmd)
+            },
+            onComment = { pick ->
+                toolGate.dismissed = pick.selection
+                filter = pick.group ?: pick.selection
+                show(1, passage = pick.selection)
+                toolState.value = null
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
     val dismiss = {
         open = false
@@ -573,7 +614,7 @@ internal fun NativeArticleDiscussion(
                                         onClick = {
                                             focus = null
                                             quote = filter
-                                            text = ""
+                                            textState.clearText()
                                         },
                                         modifier = Modifier.size(36.dp),
                                     ) {
@@ -600,18 +641,18 @@ internal fun NativeArticleDiscussion(
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
                                 ) {
                                     BasicTextField(
-                                        value = text,
-                                        onValueChange = { if (it.length <= 4000) text = it },
+                                        state = textState,
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                                         enabled = !busy,
-                                        maxLines = 4,
+                                        inputTransformation = commentInputTransformation,
                                         textStyle =
                                             MaterialTheme.typography.bodyMedium.copy(
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             ),
-                                        decorationBox = { innerTextField ->
+                                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
+                                        decorator = { innerTextField ->
                                             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                                if (text.isEmpty()) {
+                                                if (textState.text.isEmpty()) {
                                                     Text(
                                                         strings.readerCompose,
                                                         style = MaterialTheme.typography.bodyMedium,
@@ -623,7 +664,7 @@ internal fun NativeArticleDiscussion(
                                         },
                                     )
                                 }
-                                val sendEnabled = text.isNotBlank() && !busy
+                                val sendEnabled = textState.text.isNotBlank() && !busy
                                 Surface(
                                     onClick = {
                                         val action =
@@ -641,7 +682,7 @@ internal fun NativeArticleDiscussion(
                                                     quote.takeIf {
                                                         action == AnnotationAction.DISCUSS
                                                     },
-                                                text = text.trim(),
+                                                text = textState.text.toString().trim(),
                                             ),
                                         )
                                     },
@@ -702,6 +743,49 @@ internal fun NativeArticleDiscussion(
                     },
                 shape = RoundedCornerShape(18.dp),
             ) { body() }
+        }
+    }
+}
+
+/**
+ * Suppresses toolbar re-emissions for the selection whose action was just executed. The reader
+ * keeps emitting caret geometry for a live selection while scrolling; the dismissed toolbar must
+ * not reappear until the reader reports a fresh gesture (`null`) or a different selection.
+ */
+private class PassageToolGate {
+    var dismissed: TextSelection? = null
+}
+
+@Composable
+private fun PassageToolOverlay(
+    toolState: State<PassageTool?>,
+    open: Boolean,
+    visible: Boolean,
+    readingBarHeightState: State<Int>,
+    marks: List<ArticleAnnotation>,
+    writable: Boolean,
+    busy: Boolean,
+    onCopy: (PassageTool) -> Unit,
+    onHighlight: (PassageTool, Uuid?) -> Unit,
+    onComment: (PassageTool) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pick = toolState.value
+    // Keep the overlay container mounted so toggling the toolbar does not relayout the reader
+    // subtree and trigger another round of anchor measurements on every show or hide.
+    Box(modifier) {
+        if (pick != null && !open) {
+            PassageTools(
+                tool = pick,
+                marks = marks,
+                writable = writable,
+                busy = busy,
+                bottomInsetPx = if (visible) readingBarHeightState.value else 0,
+                copy = { onCopy(pick) },
+                highlight = { id -> onHighlight(pick, id) },
+                comment = { onComment(pick) },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
@@ -1063,3 +1147,5 @@ private fun ReaderComment(
         )
     }
 }
+
+private const val MAX_COMMENT_LENGTH: Int = 4_000
