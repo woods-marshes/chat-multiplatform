@@ -99,6 +99,13 @@ jobs:
               :core:navigation:jvmTest
               :core:network:jvmTest
               :core:contract:jvmTest
+              :core:document:jvmTest
+              :core:document-ui:jvmTest
+              :core:document-editor:jvmTest
+              :core:document-editor-ui:jvmTest
+              :core:yjs:jvmTest
+              :core:document-collab:jvmTest
+              :core:collab:jvmTest
           - shard: data-app
             modules: >-
               :core:data:jvmTest
