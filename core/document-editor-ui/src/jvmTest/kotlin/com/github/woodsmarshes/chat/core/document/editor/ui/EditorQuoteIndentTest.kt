@@ -3,13 +3,16 @@ package com.github.woodsmarshes.chat.core.document.editor.ui
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.document.TiptapBlockquote
 import com.github.woodsmarshes.chat.core.document.TiptapDocument
@@ -26,9 +29,11 @@ class EditorQuoteIndentTest {
     @Test
     fun quotedParagraphKeepsIndentWhenLinesFillWidthExactly() =
         runSkikoComposeUiTest(size = Size(1700f, 900f)) {
-            // 150 CJK characters wrap at 100 characters per line; with the 17sp quote indent,
-            // the first line fills 100 * 16px + 17px exactly in the 1617px text viewport.
-            val paragraphText = "汉".repeat(150)
+            // 150 CJK characters wrap at 100 characters per line once the editor is exactly
+            // wide enough for 100 glyphs plus the quote indent; derive that width from the
+            // platform's resolved font metrics because the CI font fallback differs from Windows.
+            val lineText = "汉".repeat(100)
+            val paragraphText = lineText + "汉".repeat(50)
             val engine =
                 TiptapEditorState(
                     TiptapDocument(
@@ -49,14 +54,38 @@ class EditorQuoteIndentTest {
             val binding = TiptapEditorBinding(engine)
             val style = testEditorDocumentStyle()
             var layout: TextLayoutResult? = null
-            var density = Density(1f)
+            var planDensity = Density(1f)
+            var editorWidthDp = 1645.dp
             setContent {
-                density = LocalDensity.current
+                val density = LocalDensity.current
+                planDensity = density
+                val textMeasurer = rememberTextMeasurer()
+                val lineWidthPx =
+                    remember(textMeasurer, style, density) {
+                        textMeasurer.measure(lineText, style.body).size.width
+                    }
+                val rightPaddingPx =
+                    remember(style, density) {
+                        with(density) {
+                            (
+                                EDITOR_SCROLLBAR_GUTTER_DP.dp +
+                                    style.codeBlock.contentPadding.calculateRightPadding(LayoutDirection.Ltr)
+                            ).toPx()
+                        }
+                    }
+                editorWidthDp =
+                    with(density) {
+                        (
+                            lineWidthPx +
+                                EDITOR_QUOTE_INDENT_DP.dp.toPx() +
+                                rightPaddingPx
+                        ).toDp()
+                    }
                 MaterialTheme {
                     LaunchedEffect(binding) { binding.observeStateChanges() }
                     TiptapNativeEditor(
                         binding = binding,
-                        modifier = Modifier.width(1645.dp),
+                        modifier = Modifier.width(editorWidthDp),
                         style = style,
                         onTextLayout = { layout = it },
                     )
@@ -65,7 +94,7 @@ class EditorQuoteIndentTest {
             waitForIdle()
 
             val current = assertNotNull(layout)
-            val plan = buildEditorDisplayPlan(engine.document.presentation, engine.text, style, density, emptyMap())
+            val plan = buildEditorDisplayPlan(engine.document.presentation, engine.text, style, planDensity, emptyMap())
             val block = plan.lines.single()
             val firstVisual = current.getLineForOffset(block.displayStart)
             val lastVisual =
