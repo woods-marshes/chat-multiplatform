@@ -52,8 +52,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Full-screen video player opened from a [com.github.woodsmarshes.chat.core.model.VideoContent]
- * bubble. The player state is scoped to this overlay: leaving composition stops
- * playback and releases the native backend.
+ * bubble. Mobile and web render it over the chat pane; desktop hosts it in a separate window.
+ * The player state is scoped to this overlay: leaving composition stops playback and releases
+ * the native backend.
  */
 @Composable
 fun VideoPlayerOverlay(

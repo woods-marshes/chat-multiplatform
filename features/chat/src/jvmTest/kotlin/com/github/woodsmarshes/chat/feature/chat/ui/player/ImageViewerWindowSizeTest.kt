@@ -1,6 +1,7 @@
 package com.github.woodsmarshes.chat.feature.chat.ui.player
 
 import com.github.woodsmarshes.chat.core.model.ImageContent
+import com.github.woodsmarshes.chat.core.model.VideoContent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -30,6 +31,23 @@ class ImageViewerWindowSizeTest {
     fun extremeAspectClampsMinimumSize() {
         val size = imageViewerWindowSize(image(width = 100, height = 2000))
         assertEquals(360f, size.width.value)
+        assertEquals(760f, size.height.value)
+    }
+
+    @Test
+    fun videoPortraitKeepsAspectRatio() {
+        val size =
+            videoPlayerWindowSize(
+                VideoContent(
+                    url = "/v1/files/content/video.mp4",
+                    fileName = "video.mp4",
+                    width = 720,
+                    height = 1280,
+                    duration = 14_000L,
+                    size = 2_000_000L,
+                ),
+            )
+        assertEquals(427.5f, size.width.value)
         assertEquals(760f, size.height.value)
     }
 

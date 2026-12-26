@@ -102,7 +102,7 @@ import com.github.woodsmarshes.chat.feature.chat.ui.bubble.PendingMediaBubble
 import com.github.woodsmarshes.chat.feature.chat.ui.bubble.messageItems
 import com.github.woodsmarshes.chat.feature.chat.ui.input.ChatInputBar
 import com.github.woodsmarshes.chat.feature.chat.ui.player.ImageViewerHost
-import com.github.woodsmarshes.chat.feature.chat.ui.player.VideoPlayerOverlay
+import com.github.woodsmarshes.chat.feature.chat.ui.player.VideoPlayerHost
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.FileKitMode
 import io.github.vinceglb.filekit.dialogs.FileKitType
@@ -755,7 +755,7 @@ private fun ChatScreenContent(
             )
         }
         playingVideo?.let { video ->
-            VideoPlayerOverlay(
+            VideoPlayerHost(
                 content = video,
                 onDismiss = { playingVideo = null },
             )
