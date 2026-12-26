@@ -17,7 +17,11 @@ class ArticleAnnotationSession(
 ) {
     private val requests = Mutex()
     private val mutable = MutableStateFlow(AnnotationView(emptyList()))
+    private val loadedState = MutableStateFlow(false)
     val state = mutable.asStateFlow()
+
+    /** Becomes true once the initial refresh settles so UI can avoid a partial placeholder bar. */
+    val loaded = loadedState.asStateFlow()
 
     // Groups and their participant counts must not depend on the comment-list cursor.
     private suspend fun withAllThreads(first: AnnotationView): AnnotationView {
@@ -88,11 +92,15 @@ class ArticleAnnotationSession(
                             }
                         }
                     }
+                if (payload == "refresh") loadedState.value = true
                 true
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                if (payload == "refresh") mutable.value = AnnotationView(emptyList())
+                if (payload == "refresh") {
+                    mutable.value = AnnotationView(emptyList())
+                    loadedState.value = true
+                }
                 false
             }
         }

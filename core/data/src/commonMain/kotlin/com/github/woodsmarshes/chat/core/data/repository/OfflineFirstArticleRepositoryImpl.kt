@@ -149,14 +149,21 @@ class OfflineFirstArticleRepositoryImpl(
     override suspend fun deleteArticle(id: Uuid): Result<Unit, ArticleError> =
         sessionOperation {
             coroutineBinding {
-                bindApi(ArticleError::Unknown) {
+                try {
                     articleApi.deleteArticle(id)
-                }.also {
-                    articleDao.softDelete(
-                        id = id,
-                        deletedAt = Clock.System.now(),
-                    )
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    // A missing remote article is already deleted; purge the stale cache row.
+                    val alreadyGone = error is ResponseException && error.response.status.value == 404
+                    if (!alreadyGone) {
+                        error.toDomainError<ArticleError>(ArticleError::Unknown).bind()
+                    }
                 }
+                articleDao.softDelete(
+                    id = id,
+                    deletedAt = Clock.System.now(),
+                )
             }
         }
 }

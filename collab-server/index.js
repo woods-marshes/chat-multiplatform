@@ -19,6 +19,9 @@ const dbPool = new pg.Pool({
 });
 
 const authorizationIntervalMs = 15_000;
+const heartbeatPingPrefix = 'article-ping:';
+const heartbeatPongPrefix = 'article-pong:';
+const hocuspocusAuthTokenType = 0;
 
 function articleDraftRoomName(documentName) {
   const name = documentName.startsWith('draft:') ? documentName.slice(6) : null;
@@ -45,14 +48,17 @@ async function authenticate(token, documentName) {
 async function verifyAccess(token, documentName) {
   const review = reviewRoomName(documentName);
   const draftRoom = articleDraftRoomName(documentName);
-  if (!token || (!review && !draftRoom && !UUID_REGEX.test(documentName))) throw accessError();
+  if (!token) throw accessError('article-auth-unavailable');
+  if (!review && !draftRoom && !UUID_REGEX.test(documentName)) throw accessError();
   const authUrl = process.env.KTOR_AUTH_URL || 'http://localhost:9051/v1/auth/verify';
   const response = await fetch(authUrl, {
     headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
     redirect: 'error',
     signal: AbortSignal.timeout(3000),
   });
-  if (response.status === 401 || response.status === 403) throw accessError();
+  // A rejected/expired access token is recoverable by refreshing it; it does not prove that
+  // article access itself was revoked (only the permission query below can establish that).
+  if (response.status === 401 || response.status === 403) throw accessError('article-auth-unavailable');
   if (!response.ok) throw accessError('article-auth-unavailable');
   const { userId } = await response.json();
   const result = await dbPool.query(
@@ -110,14 +116,31 @@ const server = new Server({
   },
 
   async beforeHandleMessage({ context, connection, documentName, document, update }) {
-    if ((await authenticate(context.token, documentName)).userId !== context.userId) throw accessError();
-    const roomId = articleDraftRoomName(documentName);
-    const reviewId = reviewRoomName(documentName);
-    if (!roomId && !reviewId) return;
     const frame = new IncomingMessage(update);
     frame.readVarString();
-    if (frame.readVarUint() === MessageType.Stateless) {
+    const messageType = frame.readVarUint();
+    // Token sync frames carry a replacement token. Verify it synchronously here so subsequent
+    // queued frames already use the new context.token instead of racing the async onTokenSync hook.
+    if (messageType === MessageType.Auth) {
+      const authType = frame.readVarUint();
+      if (authType !== hocuspocusAuthTokenType) return;
+      const token = frame.readVarString();
+      if ((await authenticate(token, documentName)).userId !== context.userId) throw accessError();
+      context.token = token;
+      return;
+    }
+    if (messageType === MessageType.Stateless) {
       const payload = frame.readVarString();
+      if (payload.startsWith(heartbeatPingPrefix)) {
+        // Application-level heartbeat keeps idle Hocuspocus connections alive and gives the client
+        // a real round-trip signal; it does not touch document state or auth writes.
+        connection.sendStateless(heartbeatPongPrefix + payload.slice(heartbeatPingPrefix.length));
+        return;
+      }
+      if ((await authenticate(context.token, documentName)).userId !== context.userId) throw accessError();
+      const roomId = articleDraftRoomName(documentName);
+      const reviewId = reviewRoomName(documentName);
+      if (!roomId && !reviewId) return;
       if (payload.startsWith(historyPrefix)) {
         let requestId;
         try {
@@ -131,18 +154,20 @@ const server = new Server({
         }
         return;
       }
+      if (!roomId || connection.readOnly) return;
+      const request = readCheckpointRequest(update);
+      if (request === null) return;
+      const { requestId, draft } = request;
+      // Await in the ordered receive queue: onStateless is not awaited by Hocuspocus.
+      try {
+        const revisionId = await persistCheckpoint(dbPool, { roomId, userId: context.userId, requestId, document, draft });
+        connection.sendStateless(checkpointPrefix + JSON.stringify({ requestId, revisionId }));
+      } catch {
+        connection.sendStateless(checkpointPrefix + JSON.stringify({ requestId, error: 'checkpoint_failed' }));
+      }
+      return;
     }
-    if (!roomId || connection.readOnly) return;
-    const request = readCheckpointRequest(update);
-    if (request === null) return;
-    const { requestId, draft } = request;
-    // Await in the ordered receive queue: onStateless is not awaited by Hocuspocus.
-    try {
-      const revisionId = await persistCheckpoint(dbPool, { roomId, userId: context.userId, requestId, document, draft });
-      connection.sendStateless(checkpointPrefix + JSON.stringify({ requestId, revisionId }));
-    } catch {
-      connection.sendStateless(checkpointPrefix + JSON.stringify({ requestId, error: 'checkpoint_failed' }));
-    }
+    if ((await authenticate(context.token, documentName)).userId !== context.userId) throw accessError();
   },
 
   async beforeSync({ documentName, connection, context, type, payload }) {
@@ -152,9 +177,10 @@ const server = new Server({
     }
   },
 
-  async onTokenSync({ context, token, documentName }) {
-    if ((await authenticate(token, documentName)).userId !== context.userId) throw accessError();
-    context.token = token;
+  async onTokenSync() {
+    // beforeHandleMessage verifies and stores replacement tokens synchronously, before any queued
+    // message runs. Hocuspocus invokes this hook without awaiting it, so it must stay a no-op and
+    // never overwrite a newer token verified in the meantime.
   },
 
   async onDisconnect({ context }) {

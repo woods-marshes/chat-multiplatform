@@ -54,6 +54,7 @@ import com.github.woodsmarshes.chat.core.network.api.rest.UserApi
 import com.github.woodsmarshes.chat.core.network.api.websocket.RealtimeApi
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.chat.core.network.ktor.ServerEndpointProvider
+import com.github.woodsmarshes.chat.core.network.ktor.TokenRefresher
 import io.github.woodsmarshes.chat.db.ChatDatabase
 import io.github.woodsmarshes.chat.db.ConversationEntity
 import io.github.woodsmarshes.chat.db.UserEntity
@@ -1757,6 +1758,7 @@ class SessionManagerTest {
                     authTokenDataSource = authTokenDataSource,
                     userSettingDataSource = userSettingDataSource,
                     authApi = authApi,
+                    tokenRefresher = TokenRefresher(authTokenDataSource),
                 )
 
             val user1DisconnectEntered = CompletableDeferred<Unit>()

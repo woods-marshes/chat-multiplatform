@@ -8,6 +8,7 @@ import com.github.woodsmarshes.chat.core.model.error.AuthError
 import com.github.woodsmarshes.chat.core.network.api.rest.OidcHandoff
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 interface AuthRepository {
     val jwtToken: Flow<String?>
@@ -20,6 +21,13 @@ interface AuthRepository {
      * [AuthRepositoryImpl].
      */
     fun observeAuthSession(): Flow<AuthSessionSnapshot>? = null
+
+    /**
+     * Returns an access token suitable for a new collaboration handshake. Refreshes a near-expiry
+     * token and, when [rejectedAccessToken] is supplied after the server rejected that token,
+     * rotates it (returning a newer stored token without refreshing again if one already exists).
+     */
+    suspend fun refreshedAccessToken(rejectedAccessToken: String? = null): String? = jwtToken.first()
 
     suspend fun login(
         email: String,

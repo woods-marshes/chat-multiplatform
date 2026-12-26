@@ -25,6 +25,9 @@ import com.github.woodsmarshes.chat.core.model.SimpleUser
 import com.github.woodsmarshes.chat.core.model.UserRole
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
 import io.github.woodsmarshes.chat.db.KeyedArticlesWithAuthor
+import io.ktor.client.plugins.ClientRequestException
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.HttpStatusCode
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -127,6 +130,13 @@ class ArticleCacheIsolationTest {
 
                     assertNull(repo.deleteArticle(id).getError())
                     refresh(false)
+                    assertEquals(emptyList(), titles(false))
+                    assertEquals(emptyList(), titles(true))
+
+                    // A stale cache row deleted remotely still clears locally on 404.
+                    val notFound = mockk<HttpResponse>(relaxed = true) { every { status } returns HttpStatusCode.NotFound }
+                    coEvery { api.deleteArticle(id) } throws ClientRequestException(notFound, "Not Found")
+                    assertNull(repo.deleteArticle(id).getError())
                     assertEquals(emptyList(), titles(false))
                     assertEquals(emptyList(), titles(true))
                 } finally {

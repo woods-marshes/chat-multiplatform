@@ -15,6 +15,8 @@ import com.github.woodsmarshes.chat.core.network.api.rest.AuthApi
 import com.github.woodsmarshes.chat.core.network.api.rest.OidcHandoff
 import com.github.woodsmarshes.chat.core.network.api.rest.OidcRedeemException
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
+import com.github.woodsmarshes.chat.core.network.ktor.RejectedTokenRefreshResult
+import com.github.woodsmarshes.chat.core.network.ktor.TokenRefresher
 import com.github.woodsmarshes.chat.core.network.ktor.bindApi
 import com.github.woodsmarshes.chat.core.network.ktor.jwtExpiryEpochMs
 import com.github.woodsmarshes.chat.core.network.ktor.parseServerAddress
@@ -33,12 +35,70 @@ class AuthRepositoryImpl(
     private val authTokenDataSource: AuthTokenDataSource,
     private val userSettingDataSource: UserSettingDataSource,
     private val authApi: AuthApi,
+    private val tokenRefresher: TokenRefresher,
 ) : AuthRepository {
     private val log = KotlinLogging.logger {}
 
     override val jwtToken: Flow<String?> = authTokenDataSource.jwtToken
 
     override fun observeAuthSession(): Flow<AuthSessionSnapshot> = authTokenDataSource.sessionSnapshot
+
+    override suspend fun refreshedAccessToken(rejectedAccessToken: String?): String? {
+        val snapshot = authTokenDataSource.currentSnapshot()
+        val currentToken = snapshot.jwtToken
+        if (rejectedAccessToken != null &&
+            !currentToken.isNullOrEmpty() &&
+            currentToken != rejectedAccessToken
+        ) {
+            // Another refresh or login already replaced the rejected token. Returning the stored
+            // token avoids rotating a second time (and avoids refreshing a new account against
+            // the previous endpoint).
+            return currentToken
+        }
+        val endpoint = snapshot.serverBaseUrl?.let { parseServerAddress(it).getOrNull() } ?: return null
+        val refreshRequest: suspend (String) -> AuthResponse = { refreshToken ->
+            authApi.refreshToken(refreshToken, endpoint)
+        }
+        if (rejectedAccessToken == null) return tokenRefresher.currentOrRefreshedWith(refreshRequest)
+
+        val outcome =
+            try {
+                tokenRefresher.rotateRejectedTokenWith(
+                    requestGeneration = snapshot.generation,
+                    requestAccessToken = rejectedAccessToken,
+                    refreshRequest = refreshRequest,
+                )
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Throwable) {
+                RejectedTokenRefreshResult.Transient(
+                    snapshot.jwtToken?.takeIf { it.isNotEmpty() } ?: return null,
+                )
+            }
+        return when (outcome) {
+            is RejectedTokenRefreshResult.Refreshed -> {
+                outcome.accessToken
+            }
+
+            is RejectedTokenRefreshResult.Transient -> {
+                outcome.accessToken
+            }
+
+            RejectedTokenRefreshResult.DeadOrSuperseded -> {
+                // A live legacy token with no refresh token cannot recover from rejection. Clear it
+                // so the UI can return to login instead of retrying the same rejected token forever.
+                // (A rejected refresh already cleared and advanced the session inside TokenRefresher.)
+                val latest = authTokenDataSource.currentSnapshot()
+                if (latest.generation == snapshot.generation &&
+                    latest.jwtToken == rejectedAccessToken &&
+                    snapshot.refreshToken.isNullOrEmpty()
+                ) {
+                    authTokenDataSource.clearLoginSession()
+                }
+                null
+            }
+        }
+    }
 
     /**
      * Pure mapping of the unified persisted [AuthSessionSnapshot]: logged in

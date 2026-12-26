@@ -196,19 +196,48 @@ class TokenRefresher(
         requestGeneration: Long? = null,
         requestAccessToken: String? = null,
         refreshRequest: suspend (refreshToken: String) -> AuthResponse,
-    ): BearerTokensResult? {
+    ): BearerTokensResult? =
+        when (
+            val result =
+                rotateRejectedTokenWith(
+                    requestGeneration = requestGeneration,
+                    requestAccessToken = requestAccessToken,
+                    refreshRequest = refreshRequest,
+                )
+        ) {
+            is RejectedTokenRefreshResult.Refreshed -> {
+                BearerTokensResult(result.accessToken, result.refreshToken)
+            }
+
+            is RejectedTokenRefreshResult.Transient,
+            RejectedTokenRefreshResult.DeadOrSuperseded,
+            -> {
+                null
+            }
+        }
+
+    /**
+     * Rotates a token explicitly rejected by a resource server, preserving the distinction between
+     * a dead/superseded session and a transient refresh failure so callers can retry only the
+     * latter without rotating a replacement token twice.
+     */
+    suspend fun rotateRejectedTokenWith(
+        requestGeneration: Long? = null,
+        requestAccessToken: String? = null,
+        refreshRequest: suspend (refreshToken: String) -> AuthResponse,
+    ): RejectedTokenRefreshResult {
         val snapshot = tokens.currentSnapshot()
         if (requestGeneration != null && snapshot.generation != requestGeneration) {
-            return null
+            return RejectedTokenRefreshResult.DeadOrSuperseded
         }
         val currentJwt = snapshot.jwtToken
         val refresh = snapshot.refreshToken
-        if (currentJwt.isNullOrEmpty() || refresh.isNullOrEmpty()) return null
-
-        if (requestAccessToken != null && requestAccessToken != currentJwt) {
-            return BearerTokensResult(currentJwt, refresh)
+        if (currentJwt.isNullOrEmpty() || refresh.isNullOrEmpty()) {
+            return RejectedTokenRefreshResult.DeadOrSuperseded
         }
-
+        if (requestAccessToken != null && requestAccessToken != currentJwt) {
+            return RejectedTokenRefreshResult.Refreshed(currentJwt, refresh)
+        }
         return when (
             val resolution =
                 refreshForSnapshot(
@@ -218,9 +247,27 @@ class TokenRefresher(
                     refreshRequest = refreshRequest,
                 )
         ) {
-            is RefreshResolution.Refreshed -> BearerTokensResult(resolution.accessToken, resolution.refreshToken)
-            RefreshResolution.DeadOrSuperseded -> null
-            RefreshResolution.Transient -> null
+            is RefreshResolution.Refreshed -> {
+                RejectedTokenRefreshResult.Refreshed(resolution.accessToken, resolution.refreshToken)
+            }
+
+            RefreshResolution.DeadOrSuperseded -> {
+                RejectedTokenRefreshResult.DeadOrSuperseded
+            }
+
+            RefreshResolution.Transient -> {
+                val latest = tokens.currentSnapshot()
+                if (latest.generation != snapshot.generation) {
+                    RejectedTokenRefreshResult.DeadOrSuperseded
+                } else {
+                    val fallback = latest.jwtToken?.takeIf { it.isNotEmpty() }
+                    if (fallback != null) {
+                        RejectedTokenRefreshResult.Transient(fallback)
+                    } else {
+                        RejectedTokenRefreshResult.DeadOrSuperseded
+                    }
+                }
+            }
         }
     }
 
@@ -342,7 +389,12 @@ class TokenRefresher(
         } catch (e: RefreshUnauthorizedException) {
             Outcome.Dead
         } catch (e: ClientRequestException) {
-            if (e.response.status == HttpStatusCode.Unauthorized) Outcome.Dead else Outcome.Transient
+            // 401 = invalid/consumed refresh token, 403 = banned account: neither is retryable.
+            if (e.response.status == HttpStatusCode.Unauthorized || e.response.status == HttpStatusCode.Forbidden) {
+                Outcome.Dead
+            } else {
+                Outcome.Transient
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -355,3 +407,19 @@ data class BearerTokensResult(
     val accessToken: String,
     val refreshToken: String,
 )
+
+/** Result of [TokenRefresher.rotateRejectedTokenWith], preserving transient retryability. */
+sealed interface RejectedTokenRefreshResult {
+    data class Refreshed(
+        val accessToken: String,
+        val refreshToken: String,
+    ) : RejectedTokenRefreshResult
+
+    /** Refresh failed transiently; [accessToken] is the still-stored token to retry with. */
+    data class Transient(
+        val accessToken: String,
+    ) : RejectedTokenRefreshResult
+
+    /** Session was cleared, superseded or has no refresh token: retrying cannot recover it. */
+    data object DeadOrSuperseded : RejectedTokenRefreshResult
+}

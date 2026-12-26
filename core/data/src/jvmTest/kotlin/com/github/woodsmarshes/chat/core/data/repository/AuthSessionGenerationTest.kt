@@ -17,6 +17,9 @@ import com.github.woodsmarshes.chat.core.network.ktor.BearerTokensResult
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.chat.core.network.ktor.RefreshUnauthorizedException
 import com.github.woodsmarshes.chat.core.network.ktor.TokenRefresher
+import io.ktor.client.plugins.ClientRequestException
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.HttpStatusCode
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -150,6 +153,7 @@ class AuthSessionGenerationTest {
                 authTokenDataSource = authTokenDataSource,
                 userSettingDataSource = userSettingDataSource,
                 authApi = authApi,
+                tokenRefresher = tokenRefresher,
             )
         return Harness(
             storeScope = storeScope,
@@ -584,6 +588,134 @@ class AuthSessionGenerationTest {
                 assertEquals(bobJwt, h.authTokenDataSource.jwtToken.first())
                 assertEquals("refresh-bob", h.authTokenDataSource.refreshToken.first())
                 assertEquals(user2, h.userSettingDataSource.user.first())
+            } finally {
+                h.close()
+            }
+        }
+
+    @Test
+    fun refreshedAccessTokenReturnsFreshTokenWithoutRefreshing() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val h = createHarness(dispatcher)
+            try {
+                val fresh = freshJwt("fresh")
+                h.authTokenDataSource.commitLoginSession(
+                    token = AuthToken(fresh, "refresh-fresh", Clock.System.now().toEpochMilliseconds() + 3_600_000),
+                    user = user1,
+                    serverBaseUrl = NetworkConfig.forDevelopment().baseUrl,
+                )
+                val token = async(dispatcher) { h.authRepository.refreshedAccessToken() }
+                runCurrent()
+                assertEquals(fresh, token.await())
+            } finally {
+                h.close()
+            }
+        }
+
+    @Test
+    fun refreshedAccessTokenRefreshesNearExpiryAndForceRotatesRejectedToken() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val h = createHarness(dispatcher)
+            try {
+                val endpoint = NetworkConfig.forDevelopment()
+                val expired = expiredJwt("expired")
+                val rotated = freshJwt("rotated")
+                val rotatedAgain = freshJwt("rotated-again")
+                h.authTokenDataSource.commitLoginSession(
+                    token = AuthToken(expired, "refresh-1", Clock.System.now().toEpochMilliseconds() - 60_000),
+                    user = user1,
+                    serverBaseUrl = endpoint.baseUrl,
+                )
+                coEvery { h.authApi.refreshToken("refresh-1", endpoint) } returns
+                    AuthResponse(user1, rotated, "refresh-2")
+                val proactive = async(dispatcher) { h.authRepository.refreshedAccessToken() }
+                runCurrent()
+                assertEquals(rotated, proactive.await())
+                assertEquals(rotated, h.authTokenDataSource.jwtToken.first())
+                assertEquals("refresh-2", h.authTokenDataSource.refreshToken.first())
+
+                coEvery { h.authApi.refreshToken("refresh-2", endpoint) } returns
+                    AuthResponse(user1, rotatedAgain, "refresh-3")
+                val forced = async(dispatcher) { h.authRepository.refreshedAccessToken(rejectedAccessToken = rotated) }
+                runCurrent()
+                assertEquals(rotatedAgain, forced.await())
+                assertEquals(rotatedAgain, h.authTokenDataSource.jwtToken.first())
+                assertEquals("refresh-3", h.authTokenDataSource.refreshToken.first())
+            } finally {
+                h.close()
+            }
+        }
+
+    @Test
+    fun transientRejectedTokenRefreshKeepsTokenForRetry() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val h = createHarness(dispatcher)
+            try {
+                val endpoint = NetworkConfig.forDevelopment()
+                val jwt = freshJwt("transient")
+                h.authTokenDataSource.commitLoginSession(
+                    token = AuthToken(jwt, "refresh-transient", Clock.System.now().toEpochMilliseconds() + 3_600_000),
+                    user = user1,
+                    serverBaseUrl = endpoint.baseUrl,
+                )
+                coEvery { h.authApi.refreshToken("refresh-transient", endpoint) } throws IllegalStateException("offline")
+                val result = async(dispatcher) { h.authRepository.refreshedAccessToken(rejectedAccessToken = jwt) }
+                runCurrent()
+                assertEquals(jwt, result.await())
+                assertEquals(jwt, h.authTokenDataSource.jwtToken.first())
+                assertEquals("refresh-transient", h.authTokenDataSource.refreshToken.first())
+            } finally {
+                h.close()
+            }
+        }
+
+    @Test
+    fun rejectedLegacyTokenWithoutRefreshClearsSession() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val h = createHarness(dispatcher)
+            try {
+                val endpoint = NetworkConfig.forDevelopment()
+                val legacy = freshJwt("legacy")
+                h.authTokenDataSource.commitLoginSession(
+                    token = AuthToken(legacy, refreshToken = null, expiryTimestamp = null),
+                    user = user1,
+                    serverBaseUrl = endpoint.baseUrl,
+                )
+                val result = async(dispatcher) { h.authRepository.refreshedAccessToken(rejectedAccessToken = legacy) }
+                runCurrent()
+                assertNull(result.await())
+                assertNull(h.authTokenDataSource.jwtToken.first())
+                assertNull(h.authTokenDataSource.refreshToken.first())
+            } finally {
+                h.close()
+            }
+        }
+
+    @Test
+    fun forbiddenRefreshRejectionClearsCurrentSession() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val h = createHarness(dispatcher)
+            try {
+                val endpoint = NetworkConfig.forDevelopment()
+                val bannedJwt = freshJwt("banned")
+                h.authTokenDataSource.commitLoginSession(
+                    token = AuthToken(bannedJwt, "refresh-banned", Clock.System.now().toEpochMilliseconds() + 3_600_000),
+                    user = user1,
+                    serverBaseUrl = endpoint.baseUrl,
+                )
+                val forbidden = mockk<HttpResponse>(relaxed = true) { every { status } returns HttpStatusCode.Forbidden }
+                coEvery { h.authApi.refreshToken("refresh-banned", endpoint) } throws
+                    ClientRequestException(forbidden, "Account banned")
+                val result = async(dispatcher) { h.authRepository.refreshedAccessToken(rejectedAccessToken = bannedJwt) }
+                runCurrent()
+                assertNull(result.await())
+                assertNull(h.authTokenDataSource.jwtToken.first())
+                assertNull(h.authTokenDataSource.refreshToken.first())
             } finally {
                 h.close()
             }

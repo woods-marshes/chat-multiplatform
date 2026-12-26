@@ -264,6 +264,7 @@ lyricist-processor-xml = { module = "cafe.adriel.lyricist:lyricist-processor-xml
 
 # Nucleus desktop application framework (Tao backend host for the desktop WebView)
 nucleus-application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
+nucleus-window-runtime = { module = "dev.nucleusframework:nucleus.window-runtime", version.ref = "nucleus" }
 nucleus-system-info = { module = "dev.nucleusframework:nucleus.system-info", version.ref = "nucleus" }
 nucleus-webview = { module = "dev.nucleusframework:nucleus.webview", version.ref = "nucleus" }
 
