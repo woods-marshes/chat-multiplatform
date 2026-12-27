@@ -26,7 +26,7 @@ fun EntryProviderScope<NavKey>.chatEntry(
         ChatScreen(
             viewModel =
                 koinViewModel(
-                    key = "chat_${key.conversationId}",
+                    key = "chat_${key.conversationId}_${key.isGroup}",
                     parameters = { parametersOf(key.conversationId, key.isGroup) },
                 ),
             onProfileClick = onNavigateToProfile,

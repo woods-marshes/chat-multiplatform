@@ -41,6 +41,31 @@ fun TiptapEditorState.insertText(text: String) {
     }
 }
 
+/**
+ * Inserts literal text at the selection as one undo group without input rules or auto-links.
+ *
+ * [caretOffset] is relative to the inserted text; when null the caret lands after the insertion.
+ */
+fun TiptapEditorState.insertLiteralText(
+    text: String,
+    caretOffset: Int? = null,
+) {
+    if (text.isEmpty()) return
+    val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
+    val start = selection.start
+    runGroupedTransaction(EditorTrigger.TEXT_INPUT) {
+        val parts = normalized.split('\n')
+        parts.forEachIndexed { index, part ->
+            if (part.isNotEmpty()) insertSingleLineText(part)
+            if (index < parts.lastIndex) insertLineBreakInternal()
+        }
+        if (caretOffset != null) {
+            val caret = (start + caretOffset).coerceIn(0, length)
+            setSelection(EditorSelection(caret, caret))
+        }
+    }
+}
+
 /** Inserts plain clipboard text as one undo group; line feeds create new blocks. */
 fun TiptapEditorState.pasteText(text: String) {
     if (text.isEmpty()) return

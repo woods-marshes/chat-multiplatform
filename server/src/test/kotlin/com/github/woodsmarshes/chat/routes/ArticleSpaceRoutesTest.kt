@@ -10,6 +10,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleShareConver
 import com.github.woodsmarshes.chat.core.contract.dto.article.SaveSpaceDraft
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceArticleChoice
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceChapter
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceDraftChapter
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceDraftToken
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceManifest
@@ -17,6 +18,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMember
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRelease
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceReviewDecision
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceStatus
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceSummary
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceTitle
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceWorkspace
@@ -386,6 +388,204 @@ class ArticleSpaceRoutesTest {
             assertTrue(choices.all { it.createdAt != null }, "every version must carry its save time")
             assertEquals(listOf(true, false), choices.map { it.published })
             assertTrue(choices.all { it.articleId == article.id })
+        }
+
+    @Test
+    fun bookSummaryDraftPreviewStaleReviewAndStandaloneFeed() =
+        testApplication {
+            environment { config = ApplicationConfig("application-test.conf") }
+            val client = createClient { install(ContentNegotiation) { json(ProjectJson) } }
+            val suffix = Uuid.random().toString().take(8)
+
+            suspend fun signUp(name: String): String =
+                client
+                    .post("/v1/auth/register") {
+                        contentType(ContentType.Application.Json)
+                        setBody(RegisterRequest(name, "$name@test.local", "password-123"))
+                    }.body<AuthResponse>()
+                    .accessToken
+            val ownerName = "book-owner-$suffix"
+            val owner = signUp(ownerName)
+            val other = signUp("book-other-$suffix")
+
+            suspend fun blank() = client.post("/v1/articles/create-blank") { bearerAuth(owner) }.body<Article>()
+
+            suspend fun commit(
+                article: Article,
+                title: String,
+                standalone: Boolean,
+            ): Uuid =
+                dbQuery {
+                    val now = Clock.System.now()
+                    val parent =
+                        ArticleBranches
+                            .selectAll()
+                            .where { ArticleBranches.id eq article.id }
+                            .single()[ArticleBranches.headRevisionId]
+                            ?.value
+                    val revision =
+                        ArticleRevisions
+                            .insert {
+                                it[articleId] = article.id
+                                it[createdBy] = article.author.id
+                                it[createdAt] = now
+                                it[parentId] = parent
+                                it[snapshot] =
+                                    PublishedArticle(
+                                        title,
+                                        Json.parseToJsonElement(
+                                            """{"type":"doc","content":[{"type":"paragraph","attrs":{"blockId":"intro"},
+                                              "content":[{"type":"text","text":"$title"}]}]}""",
+                                        ),
+                                        null,
+                                        null,
+                                    )
+                                it[draftRoomId] = article.id
+                            }[ArticleRevisions.id]
+                            .value
+                    ArticleBranches.update({ ArticleBranches.id eq article.id }) { it[headRevisionId] = revision }
+                    if (standalone) {
+                        Articles.update({ Articles.id eq article.id }) {
+                            it[publishedRevisionId] = revision
+                            it[publishedAt] = now
+                        }
+                    }
+                    revision
+                }
+
+            val chapterArticle = blank()
+            val chapterRevision = commit(chapterArticle, "Chapter v1", standalone = false)
+            val standaloneArticle = blank()
+            val feedTag = "booktag-$suffix"
+            commit(standaloneArticle, "Standalone story", standalone = true)
+            dbQuery {
+                Articles.update({ Articles.id eq standaloneArticle.id }) { it[Articles.tags] = listOf(feedTag) }
+            }
+            val space =
+                client
+                    .post("/v1/spaces") {
+                        bearerAuth(owner)
+                        contentType(ContentType.Application.Json)
+                        setBody(SpaceTitle("Book $suffix"))
+                    }.body<SpaceSummary>()
+            assertEquals(SpaceStatus.DRAFT, space.status)
+            assertEquals(ownerName, space.owner?.username)
+            val base = "/v1/spaces/${space.id}"
+
+            suspend fun workspace() = client.get("$base/workspace") { bearerAuth(owner) }.body<SpaceWorkspace>()
+
+            suspend fun mine() = client.get("/v1/spaces/mine") { bearerAuth(owner) }.body<List<SpaceSummary>>().single { it.id == space.id }
+
+            val volume = SpaceEntry(Uuid.random(), "Volume 1")
+            val chapter = SpaceEntry(Uuid.random(), "Opening", volume.id, chapterArticle.id, chapterRevision, listOf(feedTag))
+            val description = "A short description"
+            val manifest =
+                SpaceManifest(
+                    title = "Book $suffix",
+                    isPublic = true,
+                    discoverable = true,
+                    entries = listOf(volume, chapter),
+                    description = description,
+                )
+            val token =
+                client
+                    .post("$base/draft") {
+                        bearerAuth(owner)
+                        contentType(ContentType.Application.Json)
+                        setBody(SaveSpaceDraft(checkNotNull(workspace().draftToken), manifest))
+                    }.body<SpaceDraftToken>()
+                    .token
+            val summary = mine()
+            assertEquals(description, summary.description)
+            assertEquals(1, summary.chapterCount)
+            assertEquals(1, summary.volumeCount)
+            assertEquals(SpaceStatus.DRAFT, summary.status)
+            assertEquals(ownerName, summary.owner?.username)
+            assertNotNull(summary.updatedAt)
+
+            val preview =
+                client.get("$base/draft/chapters/${chapter.id}") { bearerAuth(owner) }.body<SpaceDraftChapter>()
+            assertEquals("Chapter v1", preview.article.title)
+            assertEquals(chapter, preview.entry)
+            assertEquals(HttpStatusCode.NotFound, client.get("$base/draft/chapters/${chapter.id}") { bearerAuth(other) }.status)
+
+            val review =
+                client
+                    .post("$base/review") {
+                        bearerAuth(owner)
+                        contentType(ContentType.Application.Json)
+                        setBody(SpaceDraftToken(token))
+                    }.body<SpaceRelease>()
+            assertEquals(SpaceStatus.IN_REVIEW, mine().status)
+            assertFalse(workspace().reviewStale)
+
+            val updatedDescription = "Updated description"
+            val newToken =
+                client
+                    .post("$base/draft") {
+                        bearerAuth(owner)
+                        contentType(ContentType.Application.Json)
+                        setBody(SaveSpaceDraft(token, manifest.copy(description = updatedDescription)))
+                    }.body<SpaceDraftToken>()
+                    .token
+            val stale = workspace()
+            assertTrue(stale.reviewStale)
+            assertEquals(updatedDescription, stale.draft?.description)
+            assertEquals(HttpStatusCode.Conflict, decide(client, base, review.id, owner).status)
+
+            val second =
+                client
+                    .post("$base/review") {
+                        bearerAuth(owner)
+                        contentType(ContentType.Application.Json)
+                        setBody(SpaceDraftToken(newToken))
+                    }.body<SpaceRelease>()
+            assertEquals(HttpStatusCode.OK, decide(client, base, second.id, owner).status)
+            assertEquals(SpaceStatus.APPROVED, mine().status)
+            assertEquals(HttpStatusCode.OK, client.post("$base/publish/${second.id}") { bearerAuth(owner) }.status)
+            val published = mine()
+            assertEquals(SpaceStatus.PUBLISHED, published.status)
+            assertTrue(published.isPublic)
+            assertTrue(published.discoverable)
+
+            val publicSummary = client.get("/v1/spaces").body<List<SpaceSummary>>().single { it.id == space.id }
+            assertEquals(updatedDescription, publicSummary.description)
+            assertNull(publicSummary.role)
+            assertEquals(ownerName, publicSummary.owner?.username)
+            assertEquals(1, publicSummary.chapterCount)
+
+            val normalFeed = client.get("/v1/article-feed?tag=$feedTag").body<ArticleFeedPage>().items
+            assertTrue(normalFeed.any { it.id == standaloneArticle.id && it.spaceId == null })
+            assertTrue(normalFeed.any { it.id == chapterArticle.id && it.spaceId == space.id })
+            val standaloneFeed =
+                client.get("/v1/article-feed?tag=$feedTag&standalone=true").body<ArticleFeedPage>().items
+            assertEquals(listOf(standaloneArticle.id), standaloneFeed.map { it.id })
+
+            val chapterUrl =
+                "/v1/annotations?articleId=${chapterArticle.id}&revisionId=$chapterRevision" +
+                    "&spaceId=${space.id}&entryId=${chapter.id}&releaseId=${second.id}"
+            assertEquals(
+                HttpStatusCode.OK,
+                annotate(client, chapterUrl, other, AnnotationCommand(Uuid.random(), AnnotationAction.SAVE)).status,
+            )
+            val bookmark =
+                client.get("/v1/article-bookmarks") { bearerAuth(other) }.body<List<ArticleBookmark>>().single()
+            assertEquals(chapter.label, bookmark.title)
+            assertEquals("Book $suffix", bookmark.spaceTitle)
+            assertEquals(ownerName, bookmark.authorName)
+            assertEquals(chapter.id, bookmark.entryId)
+        }
+
+    private suspend fun decide(
+        client: HttpClient,
+        base: String,
+        release: Uuid,
+        token: String,
+    ): io.ktor.client.statement.HttpResponse =
+        client.post("$base/review/$release") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(SpaceReviewDecision(true))
         }
 
     private suspend fun verifyPrivateOrigins(

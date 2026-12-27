@@ -90,6 +90,7 @@ import io.github.vinceglb.filekit.dialogs.FileKitMode
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.readBytes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -103,7 +104,11 @@ fun GroupInfoScreen(
     modifier: Modifier = Modifier,
     isExtraPane: Boolean = false,
     searchProfile: GroupProfile? = null,
-    viewModel: GroupInfoViewModel = koinViewModel(parameters = { parametersOf(conversationId, searchProfile) }),
+    viewModel: GroupInfoViewModel =
+        koinViewModel(
+            key = "group_info_${conversationId}_${searchProfile?.hashCode() ?: 0}",
+            parameters = { parametersOf(conversationId, searchProfile) },
+        ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
@@ -130,8 +135,15 @@ fun GroupInfoScreen(
             onResult = { file ->
                 if (file != null) {
                     scope.launch {
-                        runCatching { file.readBytes() }
-                            .onSuccess { bytes -> viewModel.uploadGroupAvatar(bytes) }
+                        val bytes =
+                            try {
+                                file.readBytes()
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (_: Throwable) {
+                                return@launch
+                            }
+                        viewModel.uploadGroupAvatar(bytes)
                     }
                 }
             },

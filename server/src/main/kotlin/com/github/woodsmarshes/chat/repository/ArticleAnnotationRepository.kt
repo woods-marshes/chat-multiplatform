@@ -352,11 +352,15 @@ class ArticleAnnotationRepository(
                         val article = Articles.selectAll().where { (Articles.id eq id) and Articles.deletedAt.isNull() }.singleOrNull()
                         val revision = article?.get(Articles.publishedRevisionId) ?: return@mapNotNull null
                         val snapshot = ArticleRevisions.selectAll().where { ArticleRevisions.id eq revision }.singleOrNull()
+                        val authorId = article[Articles.authorId].value
+                        val authorRow = Users.selectAll().where { Users.id eq authorId }.singleOrNull()
+                        val authorName = authorRow?.let { row -> row[Users.displayName]?.takeIf { it.isNotBlank() } ?: row[Users.username] }
                         snapshot?.let {
                             ArticleBookmark(
-                                id,
-                                it[ArticleRevisions.snapshot].title,
-                                authorId = article[Articles.authorId].value,
+                                id = id,
+                                title = it[ArticleRevisions.snapshot].title,
+                                authorId = authorId,
+                                authorName = authorName,
                             )
                         }
                     }
@@ -365,8 +369,20 @@ class ArticleAnnotationRepository(
                         val space = parts.getOrNull(1)?.let(Uuid::parseOrNull) ?: return@mapNotNull null
                         val entry = parts.getOrNull(2)?.let(Uuid::parseOrNull) ?: return@mapNotNull null
                         val chapter = spaces.currentPublicBookmark(space, entry, id) ?: return@mapNotNull null
+                        val info = spaces.publicBookmarkSpaceInfo(space)
                         val exists = Articles.selectAll().where { (Articles.id eq id) and Articles.deletedAt.isNull() }.any()
-                        if (exists) ArticleBookmark(id, chapter.label, space, entry) else null
+                        if (exists) {
+                            ArticleBookmark(
+                                id = id,
+                                title = chapter.label,
+                                spaceId = space,
+                                entryId = entry,
+                                spaceTitle = info?.first,
+                                authorName = info?.second,
+                            )
+                        } else {
+                            null
+                        }
                     }
 
                     else -> {

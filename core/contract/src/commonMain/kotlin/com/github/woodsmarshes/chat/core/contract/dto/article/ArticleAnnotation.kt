@@ -120,6 +120,8 @@ data class ArticleBookmark(
     @ProtoNumber(3) val spaceId: Uuid? = null,
     @ProtoNumber(5) val authorId: Uuid? = null,
     @ProtoNumber(4) val entryId: Uuid? = null,
+    @ProtoNumber(6) val spaceTitle: String? = null,
+    @ProtoNumber(7) val authorName: String? = null,
 )
 
 @Serializable

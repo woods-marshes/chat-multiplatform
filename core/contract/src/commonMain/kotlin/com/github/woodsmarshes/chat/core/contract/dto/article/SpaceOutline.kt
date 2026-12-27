@@ -24,6 +24,45 @@ fun SpaceManifest.moveEntry(
     )
 }
 
+/** Inserts a new entry before [beforeId], after [afterId], or at the end when both are null. */
+fun SpaceManifest.insertEntry(
+    entry: SpaceEntry,
+    beforeId: Uuid? = null,
+    afterId: Uuid? = null,
+): SpaceManifest {
+    if (entries.any { it.id == entry.id }) return withEntry(entry)
+    val updated =
+        entries.toMutableList().apply {
+            val beforeIndex = beforeId?.let { id -> indexOfFirst { it.id == id } } ?: -1
+            val afterIndex = afterId?.let { id -> indexOfFirst { it.id == id } } ?: -1
+            when {
+                beforeIndex >= 0 -> add(beforeIndex, entry)
+                afterIndex >= 0 -> add(afterIndex + 1, entry)
+                else -> add(entry)
+            }
+        }
+    return copy(entries = updated)
+}
+
+/** Moves an entry under [parentId] at the end of that parent's children. */
+fun SpaceManifest.moveEntryTo(
+    id: Uuid,
+    parentId: Uuid?,
+): SpaceManifest {
+    val entry = entries.firstOrNull { it.id == id } ?: return this
+    if (parentId != null) {
+        val parent = entries.firstOrNull { it.id == parentId } ?: return this
+        if (parent.articleId != null) return this
+        val seen = mutableSetOf(entry.id)
+        var current: SpaceEntry? = parent
+        while (current != null) {
+            if (!seen.add(current.id)) return this
+            current = current.parentId?.let { pid -> entries.firstOrNull { it.id == pid } }
+        }
+    }
+    return copy(entries = entries.filterNot { it.id == id } + entry.copy(parentId = parentId))
+}
+
 fun SpaceManifest.breadcrumb(id: Uuid): List<SpaceEntry> {
     val indexed = entries.associateBy { it.id }
     val result = mutableListOf<SpaceEntry>()
@@ -41,6 +80,7 @@ fun SpaceManifest.breadcrumb(id: Uuid): List<SpaceEntry> {
 @Serializable
 enum class SpaceChangeKind {
     TITLE,
+    DESCRIPTION,
     VISIBILITY,
     DISCOVERABLE,
     ADDED,
@@ -73,6 +113,16 @@ fun SpaceRelease.changes(previous: SpaceRelease?): List<SpaceChange> {
     return buildList {
         if (manifest.title != old?.title) {
             add(SpaceChange(SpaceChangeKind.TITLE, manifest.title, old?.title, manifest.title))
+        }
+        if (manifest.description != old?.description.orEmpty()) {
+            add(
+                SpaceChange(
+                    SpaceChangeKind.DESCRIPTION,
+                    manifest.title,
+                    old?.description,
+                    manifest.description,
+                ),
+            )
         }
         if (manifest.isPublic != old?.isPublic) {
             add(SpaceChange(SpaceChangeKind.VISIBILITY, manifest.title, old?.isPublic?.toString(), manifest.isPublic.toString()))

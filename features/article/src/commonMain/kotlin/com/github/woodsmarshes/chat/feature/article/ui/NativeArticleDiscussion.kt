@@ -56,11 +56,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -145,24 +148,25 @@ internal fun NativeArticleDiscussion(
             }
         }
     val textState = rememberTextFieldState()
+    val commentListState = rememberLazyListState()
     val commentInputTransformation = remember { InputTransformation.maxLengthReject(MAX_COMMENT_LENGTH) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<AnnotationCommand?>(null) }
     var shareMenu by remember { mutableStateOf(false) }
     var forward by remember { mutableStateOf(false) }
-    val narrow =
-        with(LocalDensity.current) {
-            LocalWindowInfo.current.containerSize.width
-                .toDp() < 720.dp
-        }
-    val active = view.annotations.find { it.id.toString() == focus }
-    val shown =
-        view.annotations.filter { mark ->
-            val inRange = filter?.let { outer -> mark.position?.let(outer::containsMark) == true } ?: true
-            inRange && if (tab == 2) mark.hidden || mark.reportCount > 0 else !mark.hidden && mark.fullArticle == (tab == 0)
+    val windowInfo = LocalWindowInfo.current
+    val density = LocalDensity.current
+    val narrow by
+        remember(windowInfo, density) {
+            derivedStateOf {
+                with(density) { windowInfo.containerSize.width.toDp() < 720.dp }
+            }
         }
     val count = view.annotations.count { !it.hidden && it.discussion }.toString() + if (view.older != null) "+" else ""
+
+    val latestView = rememberUpdatedState(view)
+    val latestExecute = rememberUpdatedState(execute)
 
     fun run(
         command: String,
@@ -173,7 +177,7 @@ internal fun NativeArticleDiscussion(
         busy = true
         scope.launch {
             try {
-                failed = !execute(command)
+                failed = !latestExecute.value(command)
                 if (!failed) success()
             } finally {
                 busy = false
@@ -353,383 +357,427 @@ internal fun NativeArticleDiscussion(
         open = false
         forward = false
     }
-    val body: @Composable () -> Unit = {
-        val fillsWindow = LocalArticlePanelFillsWindow.current
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(
-                    if (fillsWindow) {
-                        1f
-                    } else {
-                        .86f
-                    },
-                ).imePadding(),
-        ) {
-            Row(
-                modifier =
+    val latestDismiss = rememberUpdatedState(dismiss)
+    val latestRun =
+        rememberUpdatedState<(String, () -> Unit) -> Unit> { command, onSuccess ->
+            run(command, onSuccess)
+        }
+    val latestSend =
+        rememberUpdatedState<(AnnotationCommand) -> Unit> { command ->
+            send(command)
+        }
+    val latestShow =
+        rememberUpdatedState<(Int, String?, TextSelection?) -> Unit> { next, id, passage ->
+            show(next, id, passage)
+        }
+    val body: @Composable () -> Unit =
+        remember {
+            movableContentOf {
+                val view = latestView.value
+                val strings = LocalStrings.current
+                val active = view.annotations.find { it.id.toString() == focus }
+                val shown =
+                    view.annotations.filter { mark ->
+                        val inRange = filter?.let { outer -> mark.position?.let(outer::containsMark) == true } ?: true
+                        inRange &&
+                            if (tab == 2) {
+                                mark.hidden || mark.reportCount > 0
+                            } else {
+                                !mark.hidden && mark.fullArticle == (tab == 0)
+                            }
+                    }
+                val count =
+                    view.annotations.count { !it.hidden && it.discussion }.toString() +
+                        if (view.older != null) "+" else ""
+                val fillsWindow = LocalArticlePanelFillsWindow.current
+                Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 2.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text =
-                                when {
-                                    filter != null -> strings.readerLine
-                                    forward -> strings.forward
-                                    else -> strings.readerComments
-                                },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (filter == null && !forward && count.isNotEmpty()) {
-                            Spacer(Modifier.width(8.dp))
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                            ) {
-                                Text(
-                                    text = count,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                            }
-                        }
-                    }
-                    if (filter != null && !forward) {
-                        Spacer(Modifier.height(10.dp))
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                        ) {
-                            Row(Modifier.height(IntrinsicSize.Min)) {
-                                Box(
-                                    Modifier
-                                        .width(3.dp)
-                                        .fillMaxHeight()
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)),
-                                )
-                                Text(
-                                    text = filter?.quote.orEmpty(),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Surface(
-                    onClick = dismiss,
-                    modifier = Modifier.size(36.dp),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = strings.readerClose,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-            if (filter == null && !forward) {
-                val labels = listOfNotNull(strings.readerFull, strings.readerLine, strings.readerModerate.takeIf { view.canModerate })
-                ReaderSegmentedTabs(
-                    labels = labels,
-                    selected = tab.coerceAtMost(labels.lastIndex),
-                    onSelect = { show(it) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                )
-                Spacer(Modifier.height(10.dp))
-            }
-            if (failed) {
-                TextButton(
-                    onClick = { run("refresh") },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                ) { Text(strings.readerFailed) }
-            }
-            val list = rememberLazyListState()
-            LaunchedEffect(focus, tab) { list.scrollToItem(shown.indexOfFirst { it.id.toString() == focus }.coerceAtLeast(0)) }
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                state = list,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (forward) {
-                    items(view.conversations, key = {
-                        "chat:${it.id}"
-                    }) { c ->
-                        Surface(
-                            onClick = {
-                                send(AnnotationCommand(Uuid.random(), AnnotationAction.FORWARD, conversationId = c.id))
+                        .fillMaxHeight(
+                            if (fillsWindow) {
+                                1f
+                            } else {
+                                .86f
                             },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
+                        ).imePadding(),
+                ) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 2.dp, bottom = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    c.title,
-                                    Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    text =
+                                        when {
+                                            filter != null -> strings.readerLine
+                                            forward -> strings.forward
+                                            else -> strings.readerComments
+                                        },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Icon(
-                                    Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                    }
-                    if (view.conversations.isEmpty()) {
-                        item { ReaderSheetEmptyState(strings.readerNoChat) }
-                    }
-                    item {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            TextButton(onClick = { forward = false }) { Text(strings.cancel) }
-                        }
-                    }
-                } else {
-                    items(
-                        shown
-                            .filter { tab != 2 && !it.discussion && !it.fullArticle }
-                            .groupBy { it.position ?: it.original.selection }
-                            .values
-                            .toList(),
-                    ) { marks ->
-                        val people = marks.distinctBy { it.author }.joinToString("、") { it.author }
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
-                                Text(
-                                    "$people${strings.readerHighlighted}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "「${marks.first().original.selection.quote}」",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                    }
-                    items(shown.filter { tab == 2 || it.discussion || it.fullArticle }, key = { it.id.toString() }) { thread ->
-                        ReaderComment(
-                            thread,
-                            view,
-                            busy,
-                            selection ?: quote,
-                            { show(tab, thread.id.toString()) },
-                            ::send,
-                            { run("replies:${thread.id}") },
-                        )
-                    }
-                    if (shown.isEmpty()) {
-                        item { ReaderSheetEmptyState(strings.readerEmpty) }
-                    }
-                    if (view.older != null) {
-                        item {
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                TextButton(onClick = { run("older") }, enabled = !busy) { Text(strings.spaceMore) }
-                            }
-                        }
-                    }
-                }
-            }
-            if (!forward && tab != 2) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .padding(top = 8.dp, bottom = 12.dp),
-                ) {
-                    if (!view.canWrite) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
-                        ) {
-                            Text(
-                                strings.readerSignIn,
-                                Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        val canSend = active?.let { it.discussion && !it.resolved && !it.hidden } ?: (tab == 0 || quote != null)
-                        if (active != null || (quote != null && filter == null)) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        quote?.quote ?: "${strings.reply} ${active?.author}",
-                                        Modifier.weight(1f).padding(vertical = 8.dp),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    IconButton(
-                                        onClick = {
-                                            focus = null
-                                            quote = filter
-                                            textState.clearText()
-                                        },
-                                        modifier = Modifier.size(36.dp),
+                                if (filter == null && !forward && count.isNotEmpty()) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
                                     ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = strings.cancel,
-                                            modifier = Modifier.size(16.dp),
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        Text(
+                                            text = count,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                    }
+                                }
+                            }
+                            if (filter != null && !forward) {
+                                Spacer(Modifier.height(10.dp))
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                                ) {
+                                    Row(Modifier.height(IntrinsicSize.Min)) {
+                                        Box(
+                                            Modifier
+                                                .width(3.dp)
+                                                .fillMaxHeight()
+                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)),
+                                        )
+                                        Text(
+                                            text = filter?.quote.orEmpty(),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
                             }
                         }
-                        if (canSend) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Surface(
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(22.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
-                                ) {
-                                    BasicTextField(
-                                        state = textState,
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                                        enabled = !busy,
-                                        inputTransformation = commentInputTransformation,
-                                        textStyle =
-                                            MaterialTheme.typography.bodyMedium.copy(
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            ),
-                                        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
-                                        decorator = { innerTextField ->
-                                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                                if (textState.text.isEmpty()) {
-                                                    Text(
-                                                        strings.readerCompose,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                                    )
-                                                }
-                                                innerTextField()
-                                            }
-                                        },
-                                    )
-                                }
-                                val sendEnabled = textState.text.isNotBlank() && !busy
+                        Spacer(Modifier.width(12.dp))
+                        Surface(
+                            onClick = { latestDismiss.value() },
+                            modifier = Modifier.size(36.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = strings.readerClose,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (filter == null && !forward) {
+                        val labels =
+                            listOfNotNull(
+                                strings.readerFull,
+                                strings.readerLine,
+                                strings.readerModerate.takeIf { view.canModerate },
+                            )
+                        ReaderSegmentedTabs(
+                            labels = labels,
+                            selected = tab.coerceAtMost(labels.lastIndex),
+                            onSelect = { latestShow.value(it, null, null) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    if (failed) {
+                        TextButton(
+                            onClick = { latestRun.value("refresh", {}) },
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        ) { Text(strings.readerFailed) }
+                    }
+                    LaunchedEffect(focus, tab) {
+                        val target =
+                            shown.indexOfFirst { it.id.toString() == focus }.coerceAtLeast(0)
+                        commentListState.scrollToItem(target)
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        state = commentListState,
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (forward) {
+                            items(view.conversations, key = {
+                                "chat:${it.id}"
+                            }) { c ->
                                 Surface(
                                     onClick = {
-                                        val action =
-                                            when {
-                                                active != null -> AnnotationAction.REPLY
-                                                quote != null -> AnnotationAction.DISCUSS
-                                                else -> AnnotationAction.COMMENT
-                                            }
-                                        send(
-                                            AnnotationCommand(
-                                                Uuid.random(),
-                                                action,
-                                                threadId = active?.id,
-                                                selection =
-                                                    quote.takeIf {
-                                                        action == AnnotationAction.DISCUSS
-                                                    },
-                                                text = textState.text.toString().trim(),
-                                            ),
+                                        latestSend.value(
+                                            AnnotationCommand(Uuid.random(), AnnotationAction.FORWARD, conversationId = c.id),
                                         )
                                     },
-                                    enabled = sendEnabled,
-                                    modifier = Modifier.size(44.dp),
-                                    shape = CircleShape,
-                                    color =
-                                        if (sendEnabled) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerHighest
-                                        },
-                                    contentColor =
-                                        if (sendEnabled) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                        },
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                                 ) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Text(
+                                            c.title,
+                                            Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                         Icon(
                                             Icons.AutoMirrored.Filled.Send,
-                                            contentDescription = strings.sendCd,
+                                            contentDescription = null,
                                             modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.primary,
                                         )
                                     }
                                 }
                             }
-                        } else if (active == null) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
-                            ) {
-                                Text(
-                                    strings.readerSelect,
-                                    Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            if (view.conversations.isEmpty()) {
+                                item { ReaderSheetEmptyState(strings.readerNoChat) }
+                            }
+                            item {
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    TextButton(onClick = { forward = false }) { Text(strings.cancel) }
+                                }
+                            }
+                        } else {
+                            items(
+                                shown
+                                    .filter { tab != 2 && !it.discussion && !it.fullArticle }
+                                    .groupBy { it.position ?: it.original.selection }
+                                    .values
+                                    .toList(),
+                            ) { marks ->
+                                val people = marks.distinctBy { it.author }.joinToString("、") { it.author }
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                                ) {
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                        Text(
+                                            "$people${strings.readerHighlighted}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            "「${marks.first().original.selection.quote}」",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                            items(shown.filter { tab == 2 || it.discussion || it.fullArticle }, key = { it.id.toString() }) { thread ->
+                                ReaderComment(
+                                    thread,
+                                    view,
+                                    busy,
+                                    selection ?: quote,
+                                    { latestShow.value(tab, thread.id.toString(), null) },
+                                    { command -> latestSend.value(command) },
+                                    { latestRun.value("replies:${thread.id}", {}) },
                                 )
+                            }
+                            if (shown.isEmpty()) {
+                                item { ReaderSheetEmptyState(strings.readerEmpty) }
+                            }
+                            if (view.older != null) {
+                                item {
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        TextButton(onClick = { latestRun.value("older", {}) }, enabled = !busy) {
+                                            Text(strings.spaceMore)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!forward && tab != 2) {
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .padding(top = 8.dp, bottom = 12.dp),
+                        ) {
+                            if (!view.canWrite) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                                ) {
+                                    Text(
+                                        strings.readerSignIn,
+                                        Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            } else {
+                                val canSend = active?.let { it.discussion && !it.resolved && !it.hidden } ?: (tab == 0 || quote != null)
+                                if (active != null || (quote != null && filter == null)) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                quote?.quote ?: "${strings.reply} ${active?.author}",
+                                                Modifier.weight(1f).padding(vertical = 8.dp),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    focus = null
+                                                    quote = filter
+                                                    textState.clearText()
+                                                },
+                                                modifier = Modifier.size(36.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Close,
+                                                    contentDescription = strings.cancel,
+                                                    modifier = Modifier.size(16.dp),
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (canSend) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Bottom,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Surface(
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(22.dp),
+                                            color = MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+                                        ) {
+                                            BasicTextField(
+                                                state = textState,
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                                enabled = !busy,
+                                                inputTransformation = commentInputTransformation,
+                                                textStyle =
+                                                    MaterialTheme.typography.bodyMedium.copy(
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    ),
+                                                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
+                                                decorator = { innerTextField ->
+                                                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                                        if (textState.text.isEmpty()) {
+                                                            Text(
+                                                                strings.readerCompose,
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                                            )
+                                                        }
+                                                        innerTextField()
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        val sendEnabled = textState.text.isNotBlank() && !busy
+                                        Surface(
+                                            onClick = {
+                                                val action =
+                                                    when {
+                                                        active != null -> AnnotationAction.REPLY
+                                                        quote != null -> AnnotationAction.DISCUSS
+                                                        else -> AnnotationAction.COMMENT
+                                                    }
+                                                latestSend.value(
+                                                    AnnotationCommand(
+                                                        Uuid.random(),
+                                                        action,
+                                                        threadId = active?.id,
+                                                        selection =
+                                                            quote.takeIf {
+                                                                action == AnnotationAction.DISCUSS
+                                                            },
+                                                        text = textState.text.toString().trim(),
+                                                    ),
+                                                )
+                                            },
+                                            enabled = sendEnabled,
+                                            modifier = Modifier.size(44.dp),
+                                            shape = CircleShape,
+                                            color =
+                                                if (sendEnabled) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                                },
+                                            contentColor =
+                                                if (sendEnabled) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                                },
+                                        ) {
+                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    Icons.AutoMirrored.Filled.Send,
+                                                    contentDescription = strings.sendCd,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else if (active == null) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                                    ) {
+                                        Text(
+                                            strings.readerSelect,
+                                            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
     if (narrow) {
         ReaderCommentsSheet(show = open, onDismissRequest = dismiss) { body() }
     } else if (open) {

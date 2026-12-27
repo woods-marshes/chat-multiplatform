@@ -27,13 +27,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import org.koin.compose.koinInject
-import kotlin.uuid.Uuid
 
 @Composable
 internal fun ArticleReader(
     content: JsonElement,
     target: AnnotationTarget?,
-    actor: Uuid?,
     modifier: Modifier,
     title: String,
     author: String,
@@ -67,7 +65,7 @@ internal fun ArticleReader(
         return
     }
     val repository = koinInject<ArticleAnnotationRepository>()
-    key(target, actor) {
+    key(target) {
         val controller = remember(repository) { ArticleAnnotationSession(repository, target) }
         val view by controller.state.collectAsStateWithLifecycle()
         val loaded by controller.loaded.collectAsStateWithLifecycle()

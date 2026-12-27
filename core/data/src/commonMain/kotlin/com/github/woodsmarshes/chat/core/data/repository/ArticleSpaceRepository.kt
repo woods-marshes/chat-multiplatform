@@ -5,6 +5,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleFeedPage
 import com.github.woodsmarshes.chat.core.contract.dto.article.SaveSpaceDraft
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceArticleChoice
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceChapter
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceDraftChapter
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMember
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRelease
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceSummary
@@ -37,6 +38,11 @@ interface ArticleSpaceRepository {
 
     suspend fun choices(id: Uuid): List<SpaceArticleChoice>
 
+    suspend fun draftChapter(
+        id: Uuid,
+        entry: Uuid,
+    ): SpaceDraftChapter
+
     suspend fun save(
         id: Uuid,
         draft: SaveSpaceDraft,
@@ -66,6 +72,7 @@ interface ArticleSpaceRepository {
     suspend fun feed(
         cursor: ArticleFeedCursor?,
         tag: String?,
+        standalone: Boolean = false,
     ): ArticleFeedPage
 
     suspend fun tags(id: Uuid): List<String>
@@ -102,6 +109,11 @@ class NetworkArticleSpaceRepository(
 
     override suspend fun choices(id: Uuid) = api.choices(id)
 
+    override suspend fun draftChapter(
+        id: Uuid,
+        entry: Uuid,
+    ) = api.draftChapter(id, entry)
+
     override suspend fun save(
         id: Uuid,
         draft: SaveSpaceDraft,
@@ -131,7 +143,8 @@ class NetworkArticleSpaceRepository(
     override suspend fun feed(
         cursor: ArticleFeedCursor?,
         tag: String?,
-    ) = api.feed(cursor, tag)
+        standalone: Boolean,
+    ) = api.feed(cursor, tag, standalone)
 
     override suspend fun tags(id: Uuid) = api.tags(id).tags
 

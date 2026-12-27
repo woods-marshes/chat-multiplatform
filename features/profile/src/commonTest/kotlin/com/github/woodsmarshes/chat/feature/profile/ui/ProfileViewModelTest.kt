@@ -4,8 +4,11 @@ import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.fold
+import com.github.woodsmarshes.chat.core.data.repository.ContactRepository
 import com.github.woodsmarshes.chat.core.data.repository.ConversationRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
+import com.github.woodsmarshes.chat.core.model.Contact
+import com.github.woodsmarshes.chat.core.model.ContactRequest
 import com.github.woodsmarshes.chat.core.model.Conversation
 import com.github.woodsmarshes.chat.core.model.ConversationParticipant
 import com.github.woodsmarshes.chat.core.model.ConversationType
@@ -16,11 +19,13 @@ import com.github.woodsmarshes.chat.core.model.PrivacySetting
 import com.github.woodsmarshes.chat.core.model.User
 import com.github.woodsmarshes.chat.core.model.UserPreference
 import com.github.woodsmarshes.chat.core.model.UserSetting
+import com.github.woodsmarshes.chat.core.model.error.ContactError
 import com.github.woodsmarshes.chat.core.model.error.ConversationError
 import com.github.woodsmarshes.chat.core.model.error.UserError
 import com.github.woodsmarshes.chat.core.model.presentation.ConversationHeader
 import com.github.woodsmarshes.chat.core.model.presentation.SenderUser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -44,6 +49,7 @@ import kotlin.uuid.Uuid
  * Same runBlocking/UnconfinedTestDispatcher rationale as ChatViewModelTest:
  * the VM collects infinite Room flows, which runTest would wait on forever.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ProfileViewModelTest {
     private val userId = Uuid.parse("00000000-0000-0000-0000-000000000042")
     private val userFlow = MutableStateFlow<User?>(null)
@@ -56,6 +62,7 @@ class ProfileViewModelTest {
             userId = argUserId,
             userRepository = FakeUserRepository(userFlow) { fetchResult },
             conversationRepository = FakeConversationRepository(directChatCreated),
+            contactRepository = FakeContactRepository(),
         )
     }
 
@@ -146,6 +153,37 @@ class ProfileViewModelTest {
             deletedAt = null,
             lastMessageId = null,
         )
+}
+
+private class FakeContactRepository : ContactRepository {
+    override fun getFriendsFlow(): Flow<List<Pair<Contact, com.github.woodsmarshes.chat.core.model.User>>> = emptyFlow()
+
+    override suspend fun syncFriends(): Result<Unit, ContactError> = Ok(Unit)
+
+    override suspend fun searchContacts(
+        query: String,
+    ): Result<List<Pair<Contact, com.github.woodsmarshes.chat.core.model.User>>, ContactError> = Ok(emptyList())
+
+    override suspend fun sendFriendRequest(
+        targetId: Uuid,
+        message: String?,
+    ): Result<Unit, ContactError> = Ok(Unit)
+
+    override fun observeIncomingRequests(): Flow<List<ContactRequest>> = emptyFlow()
+
+    override suspend fun syncContactRequests(): Result<List<ContactRequest>, ContactError> = Ok(emptyList())
+
+    override suspend fun handleFriendRequest(
+        requestId: Uuid,
+        accept: Boolean,
+        remark: String?,
+    ): Result<Unit, ContactError> = Ok(Unit)
+
+    override suspend fun blockUser(userId: Uuid): Result<Unit, ContactError> = Ok(Unit)
+
+    override suspend fun unblockUser(userId: Uuid): Result<Unit, ContactError> = Ok(Unit)
+
+    override suspend fun removeFriend(userId: Uuid): Result<Unit, ContactError> = Ok(Unit)
 }
 
 private class FakeUserRepository(

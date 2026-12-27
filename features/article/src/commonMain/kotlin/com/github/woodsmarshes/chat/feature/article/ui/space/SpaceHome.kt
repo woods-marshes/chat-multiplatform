@@ -1,45 +1,51 @@
 package com.github.woodsmarshes.chat.feature.article.ui.space
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleBookmark
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceStatus
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceSummary
 import com.github.woodsmarshes.chat.core.data.repository.ArticleAnnotationRepository
+import com.github.woodsmarshes.chat.core.data.repository.SpaceRequestError
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenState
+import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
+import com.github.woodsmarshes.chat.core.ui.components.AppDropdownMenu
+import com.github.woodsmarshes.chat.core.ui.components.AppDropdownMenuItem
+import com.github.woodsmarshes.chat.core.ui.components.AppHorizontalDivider
 import com.github.woodsmarshes.chat.core.ui.components.AppProgressIndicator
+import com.github.woodsmarshes.chat.core.ui.components.AppTabRow
 import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
 import com.github.woodsmarshes.chat.core.ui.components.ButtonStyle
 import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
@@ -48,35 +54,40 @@ import kotlinx.coroutines.CancellationException
 import org.koin.compose.koinInject
 import kotlin.uuid.Uuid
 
-/**
- * Space home: what you can read, and the books you are building.
- *
- * The old screen stacked a hero card, a bookmark dump and two unstyled lists in one column.
- * Each concern now has its own card with one clear action.
- */
+internal enum class SpaceHomeTab { BOOKS, DISCOVER, BOOKMARKS }
+
+/** Book hub with three concrete tabs: my books, discover, and bookmarks. */
 @Composable
 internal fun SpaceHome(
     state: SpaceScreenState,
     signedIn: Boolean,
-    onFeed: () -> Unit,
+    viewer: Uuid?,
+    controller: SpaceScreenStateHolder,
+    runAction: (suspend () -> Unit) -> Unit,
+    initialTab: SpaceHomeTab = SpaceHomeTab.BOOKS,
     onCreate: () -> Unit,
     onDelete: (Uuid) -> Unit,
-    onOpen: (Uuid, SpaceMode) -> Unit,
+    onOpenSpace: (Uuid, SpaceMode, Uuid?) -> Unit,
     onArticle: (Uuid, Uuid) -> Unit,
+    tagEditor: Pair<Uuid, String>?,
+    onOpenTagEditor: (Uuid) -> Unit,
+    onCloseTagEditor: () -> Unit,
+    onSaveTags: (Uuid, List<String>) -> Unit,
 ) {
     val strings = LocalStrings.current
-    val bookmarksRepository = koinInject<ArticleAnnotationRepository>()
-    val error = state.error
+    var tabOrdinal by rememberSaveable(initialTab) { mutableIntStateOf(initialTab.ordinal) }
+    val tab = SpaceHomeTab.entries[tabOrdinal.coerceIn(0, SpaceHomeTab.entries.lastIndex)]
+    val bookmarkRepository = koinInject<ArticleAnnotationRepository>()
     var bookmarks by remember(signedIn) { mutableStateOf<List<ArticleBookmark>?>(null) }
     var bookmarksFailed by remember(signedIn) { mutableStateOf(false) }
-    var bookmarksReload by remember(signedIn) { mutableStateOf(0) }
+    var bookmarksReload by remember(signedIn) { mutableIntStateOf(0) }
 
-    LaunchedEffect(signedIn, bookmarksReload) {
-        if (!signedIn) return@LaunchedEffect
+    LaunchedEffect(tab, signedIn, bookmarksReload) {
+        if (tab != SpaceHomeTab.BOOKMARKS || !signedIn) return@LaunchedEffect
         bookmarks = null
         bookmarksFailed = false
         try {
-            bookmarks = bookmarksRepository.bookmarks()
+            bookmarks = bookmarkRepository.bookmarks()
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -84,155 +95,278 @@ internal fun SpaceHome(
         }
     }
 
+    Column(modifier = Modifier.fillMaxSize().background(spacePageColor())) {
+        AppTabRow(
+            tabs =
+                listOf(
+                    strings.spaceTabMyBooks,
+                    strings.spaceTabDiscover,
+                    strings.spaceTabBookmarks,
+                ),
+            selectedTabIndex = tab.ordinal,
+            onTabSelected = { tabOrdinal = it },
+        )
+        AppHorizontalDivider()
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (tab) {
+                SpaceHomeTab.BOOKS -> {
+                    MyBooksTab(
+                        state = state,
+                        signedIn = signedIn,
+                        onCreate = onCreate,
+                        onDelete = onDelete,
+                        onOpenSpace = onOpenSpace,
+                        onRetry = {
+                            runAction {
+                                controller.list(signedIn)
+                                controller.feed(state.filter)
+                            }
+                        },
+                    )
+                }
+
+                SpaceHomeTab.DISCOVER -> {
+                    SpaceDiscoverContent(
+                        state = state,
+                        viewer = viewer,
+                        controller = controller,
+                        runAction = runAction,
+                        tagEditor = tagEditor,
+                        onOpenTagEditor = onOpenTagEditor,
+                        onCloseTagEditor = onCloseTagEditor,
+                        onSaveTags = onSaveTags,
+                        onOpenSpace = onOpenSpace,
+                        onArticle = onArticle,
+                    )
+                }
+
+                SpaceHomeTab.BOOKMARKS -> {
+                    BookmarksTab(
+                        signedIn = signedIn,
+                        bookmarks = bookmarks,
+                        failed = bookmarksFailed,
+                        onRetry = { bookmarksReload++ },
+                        onOpenSpace = onOpenSpace,
+                        onArticle = onArticle,
+                        onGoDiscover = { tabOrdinal = SpaceHomeTab.DISCOVER.ordinal },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyBooksTab(
+    state: SpaceScreenState,
+    signedIn: Boolean,
+    onCreate: () -> Unit,
+    onDelete: (Uuid) -> Unit,
+    onOpenSpace: (Uuid, SpaceMode, Uuid?) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val strings = LocalStrings.current
+    val error = state.error
+    if (!signedIn) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            SpaceEmptyState(
+                icon = Icons.Outlined.CollectionsBookmark,
+                title = strings.spaceTabMyBooks,
+                body = strings.spaceSignedOutBooks,
+            )
+        }
+        return
+    }
+    val owned = state.mySpaces.filter { it.role == null || it.role == SpaceRole.OWNER }
+    val participated = state.mySpaces.filter { it.role != null && it.role != SpaceRole.OWNER }
+    if (state.busy && state.mySpaces.isEmpty() && error == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            AppProgressIndicator(size = 28.dp)
+        }
+        return
+    }
+    if (error == SpaceRequestError.LoadSpaces && state.mySpaces.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            SpaceEmptyState(
+                icon = Icons.Outlined.CollectionsBookmark,
+                title = strings.spaceErrorLoadSpaces,
+                body = strings.errorLabel(SpaceRequestError.LoadSpaces),
+                actionLabel = strings.retry,
+                onAction = onRetry,
+            )
+        }
+        return
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            SpaceCard {
-                Text(
-                    text = strings.spaceHomeTitle,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = strings.spaceHomeSummary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = spaceMuted(),
-                )
-                ChatAppButton(
-                    onClick = onFeed,
-                    label = strings.spaceArticleFeed,
-                    style = ButtonStyle.PRIMARY,
-                    size = ButtonSize.SM,
+        if (state.mySpaces.isEmpty()) {
+            item {
+                SpaceEmptyState(
+                    icon = Icons.Outlined.CollectionsBookmark,
+                    title = strings.spaceMyBooksEmptyTitle,
+                    body = strings.spaceMyBooksEmptyBody,
+                    actionLabel = strings.spaceCreateSpace,
+                    onAction = onCreate,
+                    modifier = Modifier.fillParentMaxHeight(0.75f),
                 )
             }
-        }
-
-        if (error != null && state.mySpaces.isEmpty() && state.publicSpaces.isEmpty()) {
+        } else {
             item {
-                SpaceCard {
-                    SpaceNotice(text = strings.errorLabel(error), isError = true)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = strings.spaceBookCount(state.mySpaces.size.toString()),
+                        style = spaceSmallStyle(),
+                        color = spaceMutedColor(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    ChatAppButton(
+                        onClick = onCreate,
+                        label = strings.spaceCreateSpace,
+                        style = ButtonStyle.PRIMARY,
+                        size = ButtonSize.SM,
+                    )
                 }
             }
-        }
-
-        if (signedIn) {
-            item {
-                SpaceCard {
-                    SpaceSectionHeader(title = strings.spaceBookmarks)
-                    when {
-                        bookmarksFailed -> {
-                            SpaceNotice(
-                                text = strings.spaceCouldNotLoadBookmarks,
-                                isError = true,
-                                actionLabel = strings.retry,
-                                onAction = { bookmarksReload++ },
-                            )
-                        }
-
-                        bookmarks == null -> {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                AppProgressIndicator(size = 24.dp)
-                            }
-                        }
-
-                        bookmarks?.isEmpty() == true -> {
-                            SpaceNotice(text = strings.spaceNoBookmarksYet)
-                        }
-
-                        else -> {
-                            bookmarks?.forEach { bookmark ->
-                                SpaceLinkRow(
-                                    title = bookmark.title,
-                                    onClick = {
-                                        val space = bookmark.spaceId
-                                        if (space != null) {
-                                            onOpen(space, SpaceMode.PUBLIC)
-                                        } else {
-                                            onArticle(bookmark.id, bookmark.authorId ?: Uuid.NIL)
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
+            if (error != null) {
+                item {
+                    SpaceNotice(
+                        text = strings.errorLabel(error),
+                        isError = true,
+                    )
                 }
             }
-
-            item {
-                SpaceSectionHeader(
-                    title = strings.spaceMySpaces,
-                    trailing = {
-                        ChatAppButton(
-                            onClick = onCreate,
-                            label = strings.spaceCreateSpace,
-                            style = ButtonStyle.SECONDARY,
-                            size = ButtonSize.SM,
-                        )
-                    },
-                )
+            if (owned.isNotEmpty()) {
+                items(owned, key = { "owned-${it.id}" }) { book ->
+                    BookCard(
+                        book = book,
+                        onClick = { onOpenSpace(book.id, SpaceMode.MANAGE, null) },
+                        onDelete = if (book.role == SpaceRole.OWNER) ({ onDelete(book.id) }) else null,
+                    )
+                }
             }
-            if (state.mySpaces.isEmpty() && !state.busy && state.error == null) {
-                item { SpaceNotice(text = strings.spaceMySpacesEmpty) }
+            if (participated.isNotEmpty()) {
+                item {
+                    Text(
+                        text = strings.spaceParticipatedBooks,
+                        style = spaceSectionStyle(),
+                        color = spaceOnSurfaceColor(),
+                        modifier = Modifier.padding(top = if (owned.isEmpty()) 0.dp else 8.dp),
+                    )
+                }
+                items(participated, key = { "member-${it.id}" }) { book ->
+                    BookCard(
+                        book = book,
+                        onClick = {
+                            val targetMode =
+                                when (book.role) {
+                                    SpaceRole.READER -> SpaceMode.RESTRICTED
+                                    SpaceRole.REVIEWER, SpaceRole.EDITOR -> SpaceMode.MANAGE
+                                    else -> SpaceMode.PUBLIC
+                                }
+                            onOpenSpace(book.id, targetMode, null)
+                        },
+                    )
+                }
             }
-            items(state.mySpaces, key = { "mine-${it.id}" }) { space ->
-                SpaceSummaryRow(
-                    space = space,
-                    badge = strings.roleLabel(space.role),
-                    onClick = { onOpen(space.id, SpaceMode.MANAGE) },
-                    onDelete = if (space.role == SpaceRole.OWNER) ({ onDelete(space.id) }) else null,
-                )
-            }
-        }
-
-        item { SpaceSectionHeader(title = strings.spacePublicSpaces) }
-        if (state.publicSpaces.isEmpty() && !state.busy && state.error == null) {
-            item { SpaceNotice(text = strings.spacePublicEmpty) }
-        }
-        items(state.publicSpaces, key = { "public-${it.id}" }) { space ->
-            SpaceSummaryRow(
-                space = space,
-                badge = strings.spacePublic,
-                onClick = { onOpen(space.id, SpaceMode.PUBLIC) },
-            )
         }
     }
 }
 
 @Composable
-private fun SpaceSummaryRow(
-    space: SpaceSummary,
-    badge: String,
+private fun BookCard(
+    book: SpaceSummary,
     onClick: () -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
     val strings = LocalStrings.current
-    var menu by remember(space.id) { mutableStateOf(false) }
-    SpaceCard(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SpaceLinkRow(
-                title = space.title,
-                badge = badge,
-                onClick = onClick,
-                modifier = Modifier.weight(1f),
+    var menu by remember(book.id) { mutableStateOf(false) }
+    SpaceCard(onClick = onClick, contentPadding = PaddingValues(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            SpaceCover(
+                title = book.title,
+                modifier = Modifier.width(56.dp).height(76.dp),
+                charSize = 22.sp,
             )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = book.title.ifBlank { strings.spaceChapterUntitled },
+                        style = spaceItemStyle(),
+                        color = spaceOnSurfaceColor(),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    book.role?.takeIf { it != SpaceRole.OWNER }?.let { role ->
+                        SpaceBadge(text = strings.roleLabel(role), tone = SpaceBadgeTone.ACCENT)
+                    }
+                }
+                if (book.description.isNotBlank()) {
+                    Text(
+                        text = book.description,
+                        style = spaceSmallStyle(),
+                        color = spaceMutedColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SpaceBadge(
+                        text = strings.statusLabel(book.status),
+                        tone = spaceStatusTone(book.status),
+                    )
+                    SpaceBadge(
+                        text = strings.bookVisibilityLabel(book.isPublic, book.discoverable),
+                        tone = if (book.isPublic) SpaceBadgeTone.ACCENT else SpaceBadgeTone.NEUTRAL,
+                    )
+                }
+                val meta =
+                    buildString {
+                        append(strings.spaceVolumeCount(book.volumeCount.toString(), book.chapterCount.toString()))
+                        book.updatedAt?.let { append(" · ").append(formatSpaceDate(it)) }
+                    }
+                Text(
+                    text = meta,
+                    style = spaceLabelStyle(),
+                    color = spaceMutedColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (onDelete != null) {
                 Box {
-                    IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = strings.spaceMoreActions)
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(strings.spaceDeleteSpace, color = MaterialTheme.colorScheme.error) },
+                    SpaceIconButton(
+                        icon = Icons.Filled.MoreVert,
+                        contentDescription = strings.spaceMoreActions,
+                        onClick = { menu = true },
+                    )
+                    AppDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        AppDropdownMenuItem(
+                            text = strings.spaceDeleteSpace,
                             onClick = {
                                 menu = false
                                 onDelete()
                             },
+                            danger = true,
                         )
                     }
                 }
@@ -242,30 +376,110 @@ private fun SpaceSummaryRow(
 }
 
 @Composable
-internal fun SpaceLinkRow(
-    title: String,
-    onClick: () -> Unit,
-    badge: String? = null,
-    modifier: Modifier = Modifier,
+private fun BookmarksTab(
+    signedIn: Boolean,
+    bookmarks: List<ArticleBookmark>?,
+    failed: Boolean,
+    onRetry: () -> Unit,
+    onOpenSpace: (Uuid, SpaceMode, Uuid?) -> Unit,
+    onArticle: (Uuid, Uuid) -> Unit,
+    onGoDiscover: () -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val strings = LocalStrings.current
+    if (!signedIn) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            SpaceEmptyState(
+                icon = Icons.Outlined.BookmarkBorder,
+                title = strings.spaceTabBookmarks,
+                body = strings.spaceSignedOutBookmarks,
+            )
+        }
+        return
+    }
+    if (failed) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            SpaceEmptyState(
+                icon = Icons.Outlined.BookmarkBorder,
+                title = strings.spaceCouldNotLoadBookmarks,
+                body = strings.spaceCouldNotLoadBookmarks,
+                actionLabel = strings.retry,
+                onAction = onRetry,
+            )
+        }
+        return
+    }
+    if (bookmarks == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            AppProgressIndicator(size = 28.dp)
+        }
+        return
+    }
+    if (bookmarks.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            SpaceEmptyState(
+                icon = Icons.Outlined.BookmarkBorder,
+                title = strings.spaceBookmarksEmptyTitle,
+                body = strings.spaceNoBookmarksYet,
+                actionLabel = strings.spaceGoDiscover,
+                onAction = onGoDiscover,
+            )
+        }
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            text = title,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        badge?.let { SpaceBadge(it) }
+        items(bookmarks, key = { "${it.spaceId ?: "article"}-${it.entryId ?: ""}-${it.id}" }) { bookmark ->
+            SpaceCard(
+                onClick = {
+                    val spaceId = bookmark.spaceId
+                    if (spaceId != null) {
+                        onOpenSpace(spaceId, SpaceMode.PUBLIC, bookmark.entryId)
+                    } else {
+                        onArticle(bookmark.id, bookmark.authorId ?: Uuid.NIL)
+                    }
+                },
+                contentPadding = PaddingValues(14.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SpaceBadge(
+                            text = if (bookmark.spaceId != null) strings.spaceChapter else strings.spaceSectionArticles,
+                            tone = if (bookmark.spaceId != null) SpaceBadgeTone.ACCENT else SpaceBadgeTone.NEUTRAL,
+                        )
+                        bookmark.spaceTitle?.takeIf { it.isNotBlank() }?.let { title ->
+                            Text(
+                                text = "《$title》",
+                                style = spaceLabelStyle(),
+                                color = spaceMutedColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Text(
+                        text = bookmark.title,
+                        style = spaceItemStyle(),
+                        color = spaceOnSurfaceColor(),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    bookmark.authorName?.takeIf { it.isNotBlank() }?.let { author ->
+                        Text(
+                            text = author,
+                            style = spaceSmallStyle(),
+                            color = spaceMutedColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

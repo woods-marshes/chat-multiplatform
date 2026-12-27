@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -100,6 +101,7 @@ fun rememberFreshSearchBarState(): SearchBarState =
  *   [rememberSearchBarState] value to collapse programmatically, e.g. after
  *   a result is picked.
  * @param placeholder hint shown in the input field.
+ * @param windowSizeClass adaptive size class used to pick the expanded form.
  * @param navigationIcon optional icon shown at the leading edge while
  *   collapsed (e.g. a drawer menu); while expanded the bar always shows a
  *   back arrow that collapses the search view.
@@ -125,6 +127,7 @@ fun AdaptiveSearchBar(
     modifier: Modifier = Modifier,
     state: SearchBarState = rememberFreshSearchBarState(),
     placeholder: String? = null,
+    windowSizeClass: WindowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass,
     navigationIcon: ImageVector? = null,
     onNavigationIconClick: (() -> Unit)? = null,
     trailingAffordance: (@Composable () -> Unit)? = null,
@@ -144,6 +147,13 @@ fun AdaptiveSearchBar(
     val currentOnQueryChange by rememberUpdatedState(onQueryChange)
     val currentOnSearchQuery by rememberUpdatedState(onSearchQuery)
     val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
+    val latestSearchViewContent = rememberUpdatedState(searchViewContent)
+    val movableSearchViewContent =
+        remember {
+            movableContentOf<ColumnScope> { columnScope ->
+                latestSearchViewContent.value.invoke(columnScope)
+            }
+        }
 
     // Clear any saveable-restored query when arriving in a collapsed state so
     // an old query does not fire through the debounced stream behind the pill.
@@ -272,22 +282,21 @@ fun AdaptiveSearchBar(
     // Expanded search view: docked popup on medium+ widths (keeps the detail
     // pane of a list-detail layout visible), full screen otherwise.
     val useDockedSearch =
-        currentWindowAdaptiveInfoV2()
-            .windowSizeClass
-            .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+        windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
     // Expanded search owns a Dialog/Popup layout tree, not the navigation overlay's tree.
     CompositionLocalProvider(LocalAppSharedTransitionScope provides null) {
+        val content: @Composable ColumnScope.() -> Unit = { movableSearchViewContent(this) }
         if (useDockedSearch) {
             ExpandedDockedSearchBarWithGap(
                 state = state,
                 inputField = inputField,
-                content = searchViewContent,
+                content = content,
             )
         } else {
             ExpandedFullScreenSearchBar(
                 state = state,
                 inputField = inputField,
-                content = searchViewContent,
+                content = content,
             )
         }
     }

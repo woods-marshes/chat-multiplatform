@@ -328,3 +328,105 @@ internal fun editorMarksAtCursor(
     }
     return canonicalEditorMarks(content.last().editorMarks)
 }
+
+internal fun editorMarksAtCharacterOffset(
+    content: List<TiptapInline>,
+    offset: Int,
+): List<TiptapMark> {
+    if (offset < 0) return emptyList()
+    var cursor = 0
+    for (item in content) {
+        val length = item.flattenedLength()
+        if (offset < cursor + length) {
+            return canonicalEditorMarks(item.editorMarks)
+        }
+        cursor += length
+    }
+    return emptyList()
+}
+
+internal data class EditorLinkSpan(
+    val mark: TiptapMark.Link,
+    val start: Int,
+    val endExclusive: Int,
+)
+
+/**
+ * Finds the complete contiguous link run touched by an inline selection range.
+ *
+ * For a collapsed cursor the preceding character wins, matching [editorMarksAtCursor]. A non-empty
+ * selection must be covered by the same link mark throughout.
+ */
+internal fun editorLinkSpanInRange(
+    content: List<TiptapInline>,
+    start: Int,
+    endExclusive: Int,
+): EditorLinkSpan? {
+    if (content.isEmpty()) return null
+    val total = inlineLength(content)
+    if (total == 0) return null
+    val from = start.coerceIn(0, total)
+    val to = endExclusive.coerceIn(from, total)
+    val collapsed = from == to
+    val probe = if (collapsed) (if (from > 0) from - 1 else 0) else from
+    if (probe >= total) return null
+
+    data class Segment(
+        val start: Int,
+        val endExclusive: Int,
+        val link: TiptapMark.Link?,
+    )
+
+    val segments = ArrayList<Segment>()
+    var cursor = 0
+    for (item in content) {
+        val length = item.flattenedLength()
+        if (length > 0) {
+            val link =
+                canonicalEditorMarks(item.editorMarks)
+                    .filterIsInstance<TiptapMark.Link>()
+                    .firstOrNull()
+            segments += Segment(cursor, cursor + length, link)
+        }
+        cursor += length
+    }
+    if (segments.isEmpty()) return null
+
+    val probeIndex = segments.indexOfFirst { probe in it.start until it.endExclusive }
+    if (probeIndex < 0) return null
+    val link = segments[probeIndex].link ?: return null
+    if (!collapsed) {
+        var covered = false
+        for (segment in segments) {
+            if (segment.endExclusive <= from || segment.start >= to) continue
+            if (segment.link != link) return null
+            covered = true
+        }
+        if (!covered) return null
+    }
+
+    var first =
+        if (collapsed) {
+            probeIndex
+        } else {
+            segments.indexOfFirst { it.endExclusive > from && it.start < to }
+        }
+    var last =
+        if (collapsed) {
+            probeIndex
+        } else {
+            segments.indexOfLast { it.endExclusive > from && it.start < to }
+        }
+    if (first < 0 || last < first) return null
+    while (first > 0 && segments[first - 1].link == link && segments[first - 1].endExclusive == segments[first].start) {
+        first--
+    }
+    while (
+        last < segments.lastIndex &&
+        segments[last + 1].link == link &&
+        segments[last + 1].start == segments[last].endExclusive
+    ) {
+        last++
+    }
+    return EditorLinkSpan(mark = link, start = segments[first].start, endExclusive = segments[last].endExclusive)
+}

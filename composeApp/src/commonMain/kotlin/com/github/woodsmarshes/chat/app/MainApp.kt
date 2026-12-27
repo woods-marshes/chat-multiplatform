@@ -8,40 +8,29 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.WindowAdaptiveInfo
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldValue
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
@@ -51,12 +40,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavEntry
@@ -65,16 +54,13 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
 import com.github.woodsmarshes.chat.app.navigation.AppTransitions
-import com.github.woodsmarshes.chat.app.navigation.CompactNavigationLayout
 import com.github.woodsmarshes.chat.app.navigation.navConfiguration
-import com.github.woodsmarshes.chat.app.navigation.topLevelNavigationItems
 import com.github.woodsmarshes.chat.app.session.SessionManager
 import com.github.woodsmarshes.chat.app.session.SessionState
 import com.github.woodsmarshes.chat.core.navigation.Navigator
 import com.github.woodsmarshes.chat.core.navigation.rememberNavigationState
 import com.github.woodsmarshes.chat.core.navigation.toEntries
 import com.github.woodsmarshes.chat.core.ui.components.AppProgressIndicator
-import com.github.woodsmarshes.chat.core.ui.components.LocalAccountAffordance
 import com.github.woodsmarshes.chat.core.ui.components.avatar.UserAvatar
 import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarHost
 import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarState
@@ -103,8 +89,6 @@ import com.github.woodsmarshes.chat.feature.conversations.navigation.groupInfoEn
 import com.github.woodsmarshes.chat.feature.profile.navigation.ChatProfileNavKey
 import com.github.woodsmarshes.chat.feature.profile.navigation.ProfileNavKey
 import com.github.woodsmarshes.chat.feature.profile.navigation.profileEntry
-import com.github.woodsmarshes.chat.feature.search.navigation.SearchNavKey
-import com.github.woodsmarshes.chat.feature.search.navigation.SearchType
 import com.github.woodsmarshes.chat.feature.search.navigation.searchEntry
 import com.github.woodsmarshes.chat.feature.settings.model.SettingsCategory
 import com.github.woodsmarshes.chat.feature.settings.navigation.ChatEditProfileNavKey
@@ -114,10 +98,6 @@ import com.github.woodsmarshes.chat.feature.settings.navigation.SettingsDetailNa
 import com.github.woodsmarshes.chat.feature.settings.navigation.SettingsNavKey
 import com.github.woodsmarshes.chat.feature.settings.navigation.settingsEntry
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
-import top.yukonga.miuix.kmp.basic.NavigationRail as MiuixNavigationRail
-import top.yukonga.miuix.kmp.basic.NavigationRailItem as MiuixNavigationRailItem
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class, kotlin.uuid.ExperimentalUuidApi::class)
 @Composable
@@ -206,7 +186,7 @@ private fun MainContent(
             configuration = navConfiguration,
         )
 
-    val navigator = remember { Navigator(navigationState) }
+    val navigator = remember(navigationState) { Navigator(navigationState) }
 
     val currentUser by sessionManager.currentUser.collectAsStateWithLifecycle()
 
@@ -364,7 +344,10 @@ private fun MainContent(
             )
             articleSpaceEntry(
                 onBack = { navigator.goBack() },
-                onSpace = { navigator.navigate(it) },
+                onSpace = { id, mode, entry, release ->
+                    val key = if (id == null) ArticleSpaceNavKey() else ArticleSpaceNavKey(id, mode, entry, release)
+                    openDetailFromList(key)
+                },
                 onArticle = { id, author -> navigator.navigate(ArticleDetailNavKey(id, author)) },
                 metadata = detailPaneMeta,
             )
@@ -470,112 +453,37 @@ private fun MainContent(
         }
 
     val isMiuix = isMiuixTheme()
-    val sceneContent: @Composable (Modifier) -> Unit = { sceneModifier ->
-        Scaffold(
-            modifier = sceneModifier,
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onBackground,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            snackbarHost = {
-                AppSnackbarHost(
-                    snackbarState = snackbarState,
-                    modifier =
-                        Modifier.windowInsetsPadding(
-                            WindowInsets.safeDrawing.exclude(WindowInsets.ime),
-                        ),
-                )
-            },
-        ) { padding ->
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .consumeWindowInsets(padding)
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
-                        ),
-            ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .background(
-                                if (isMiuix) {
-                                    MiuixTheme.colorScheme.surface
-                                } else {
-                                    MaterialTheme.colorScheme.background
-                                },
-                            ),
-                ) {
-                    val baseDirective = calculatePaneScaffoldDirective(windowAdaptiveInfo)
-                    val isExpandedOrWider =
-                        windowAdaptiveInfo.windowSizeClass
-                            .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
-                    val directive =
-                        remember(baseDirective, isExpandedOrWider) {
-                            baseDirective.copy(
-                                maxHorizontalPartitions = if (isExpandedOrWider) 3 else baseDirective.maxHorizontalPartitions,
-                                horizontalPartitionSpacerSize = 1.dp,
-                                defaultPanePreferredWidth = 320.dp,
-                            )
-                        }
-                    val strategy =
-                        rememberListDetailSceneStrategy<NavKey>(
-                            // Compact windows use NavDisplay's single-pane scene and back transition.
-                            shouldHandleSinglePaneLayout = false,
-                            directive = directive,
-                        )
-                    // Only root entries reserve the persistent outer bar's measured height.
-                    // Details always retain full-height constraints, including during transitions.
-                    val currentEntries =
-                        navigationState.toEntries { key ->
-                            val entry = entryProvider(key)
-                            if (key in navigationState.topLevelKeys) {
-                                NavEntry(navEntry = entry) {
-                                    val compactBarHeight = LocalCompactNavigationBarHeight.current
-                                    val entryPadding = PaddingValues(bottom = compactBarHeight)
-                                    Box(Modifier.fillMaxSize().padding(entryPadding).consumeWindowInsets(entryPadding)) {
-                                        entry.Content()
-                                    }
-                                }
-                            } else {
-                                entry
-                            }
-                        }
-
-                    SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
-                        CompositionLocalProvider(LocalAppSharedTransitionScope provides this) {
-                            NavDisplay(
-                                entries = currentEntries,
-                                sceneStrategies = listOf(strategy),
-                                onBack = { navigator.goBack() },
-                                transitionSpec = {
-                                    AppTransitions.transitionSpec(
-                                        initialState.key,
-                                        targetState.key,
-                                    )
-                                },
-                                popTransitionSpec = {
-                                    AppTransitions.popTransitionSpec(
-                                        initialState.key,
-                                        targetState.key,
-                                    )
-                                },
-                                predictivePopTransitionSpec = { _ ->
-                                    AppTransitions.predictivePopTransitionSpec(
-                                        initialState.key,
-                                        targetState.key,
-                                    )
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
+    // Decorate entries, including their ViewModelStore and saveable-state holders,
+    // at this stable level so adaptive chrome changes cannot clear them.
+    val currentEntries =
+        navigationState.toEntries { key ->
+            val entry = entryProvider(key)
+            NavEntry(navEntry = entry) {
+                val compactBarHeight = LocalCompactNavigationBarHeight.current
+                if (compactBarHeight > 0.dp) {
+                    val entryPadding = PaddingValues(bottom = compactBarHeight)
+                    Box(Modifier.fillMaxSize().padding(entryPadding).consumeWindowInsets(entryPadding)) {
+                        entry.Content()
                     }
+                } else {
+                    entry.Content()
                 }
             }
         }
-    }
+    // Chrome layout switches between bottom bar and rail when the window crosses
+    // adaptive breakpoints. Movable content keeps NavDisplay and its composed
+    // screens alive across those tree moves.
+    val sceneContent =
+        rememberMovableSceneContent { sceneModifier ->
+            AppMainScene(
+                entries = currentEntries,
+                adaptiveInfo = windowAdaptiveInfo,
+                snackbarState = snackbarState,
+                navigator = navigator,
+                useMiuixSurface = isMiuix,
+                modifier = sceneModifier,
+            )
+        }
 
     Box(modifier = modifier) {
         AppNavigationChrome(
@@ -595,6 +503,115 @@ private fun MainContent(
                 openProfile = openProfile,
                 modifier = Modifier.align(Alignment.BottomStart),
             )
+        }
+    }
+}
+
+/** Keeps the navigation scene composed when the surrounding adaptive chrome changes layout. */
+@Composable
+internal fun rememberMovableSceneContent(content: @Composable (Modifier) -> Unit): @Composable (Modifier) -> Unit {
+    val latestContent = rememberUpdatedState(content)
+    return remember {
+        movableContentOf<Modifier> { modifier -> latestContent.value(modifier) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+internal fun AppMainScene(
+    entries: List<NavEntry<NavKey>>,
+    adaptiveInfo: WindowAdaptiveInfo,
+    snackbarState: AppSnackbarState,
+    navigator: Navigator,
+    useMiuixSurface: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(
+        modifier = modifier,
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            AppSnackbarHost(
+                snackbarState = snackbarState,
+                modifier =
+                    Modifier.windowInsetsPadding(
+                        WindowInsets.safeDrawing.exclude(WindowInsets.ime),
+                    ),
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                    ),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            if (useMiuixSurface) {
+                                MiuixTheme.colorScheme.surface
+                            } else {
+                                MaterialTheme.colorScheme.background
+                            },
+                        ),
+            ) {
+                val baseDirective = calculatePaneScaffoldDirective(adaptiveInfo)
+                val isExpandedOrWider =
+                    adaptiveInfo.windowSizeClass
+                        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
+                val directive =
+                    remember(baseDirective, isExpandedOrWider) {
+                        baseDirective.copy(
+                            maxHorizontalPartitions = if (isExpandedOrWider) 3 else baseDirective.maxHorizontalPartitions,
+                            horizontalPartitionSpacerSize = 1.dp,
+                            defaultPanePreferredWidth = 320.dp,
+                        )
+                    }
+                val strategy =
+                    rememberListDetailSceneStrategy<NavKey>(
+                        // Compact windows keep NavDisplay's single-pane scene and
+                        // AppTransitions; per-entry movable content preserves state
+                        // when the scene strategy switches at breakpoints.
+                        shouldHandleSinglePaneLayout = false,
+                        directive = directive,
+                    )
+                SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalAppSharedTransitionScope provides this) {
+                        NavDisplay(
+                            entries = entries,
+                            sceneStrategies = listOf(strategy),
+                            onBack = { navigator.goBack() },
+                            transitionSpec = {
+                                AppTransitions.transitionSpec(
+                                    initialState.key,
+                                    targetState.key,
+                                )
+                            },
+                            popTransitionSpec = {
+                                AppTransitions.popTransitionSpec(
+                                    initialState.key,
+                                    targetState.key,
+                                )
+                            },
+                            predictivePopTransitionSpec = { _ ->
+                                AppTransitions.predictivePopTransitionSpec(
+                                    initialState.key,
+                                    targetState.key,
+                                )
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
         }
     }
 }

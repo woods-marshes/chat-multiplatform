@@ -174,7 +174,9 @@ fun ContactsScreen(
         ListScreenScaffold(
             isLoading = uiState.isLoading,
             error = uiState.error,
-            isEmpty = false,
+            // Loading/error replace the list only while there are no contacts; the idle
+            // empty state stays inside content so management entries remain reachable.
+            isEmpty = uiState.contacts.isEmpty() && (uiState.isLoading || uiState.error != null),
             emptyMessage = strings.noContacts,
             onRetry = viewModel::refresh,
             loadingContent = {

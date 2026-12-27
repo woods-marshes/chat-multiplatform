@@ -61,6 +61,10 @@ class ArticleEditorViewModelTest {
 
     private val published = mutableListOf<Uuid>()
 
+    private val noRecoveryIndex:
+        Pair<suspend (AuthSessionSnapshot, Uuid) -> Uuid?, suspend (AuthSessionSnapshot, Uuid, Uuid) -> Unit> =
+        Pair({ _, _ -> null }, { _, _, _ -> })
+
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
@@ -143,6 +147,7 @@ class ArticleEditorViewModelTest {
                     FakeUserRepository(me()),
                     FakeAuthRepository(sessions),
                     articleId,
+                    recoveryIndex = noRecoveryIndex,
                 )
             val room = assertNotNull(vm.uiState.value.roomId)
             sessions.value = snapshot.copy(jwtToken = "new-token")
@@ -179,7 +184,8 @@ class ArticleEditorViewModelTest {
                         return if (requests.size == 1) Err(ArticleError.RevisionConflict) else Ok(Unit)
                     }
                 }
-            val vm = ArticleEditorViewModel(repo, FakeUserRepository(me()), FakeAuthRepository(), articleId)
+            val vm =
+                ArticleEditorViewModel(repo, FakeUserRepository(me()), FakeAuthRepository(), articleId, recoveryIndex = noRecoveryIndex)
             vm.onSaveReady(true)
             repeat(2) {
                 vm.saveArticle(ArticleStatus.PUBLISHED)
@@ -261,7 +267,14 @@ class ArticleEditorViewModelTest {
                         "refreshed-token"
                     },
                 )
-            val vm = ArticleEditorViewModel(FakeArticleRepository(Ok(storedArticle())), FakeUserRepository(me()), auth, articleId)
+            val vm =
+                ArticleEditorViewModel(
+                    FakeArticleRepository(Ok(storedArticle())),
+                    FakeUserRepository(me()),
+                    auth,
+                    articleId,
+                    recoveryIndex = noRecoveryIndex,
+                )
             advanceUntilIdle()
             assertEquals("token", vm.uiState.value.token)
 
@@ -285,7 +298,8 @@ class ArticleEditorViewModelTest {
                         return Err(ArticleError.Unknown("offline"))
                     }
                 }
-            val vm = ArticleEditorViewModel(repo, FakeUserRepository(me()), FakeAuthRepository(), articleId)
+            val vm =
+                ArticleEditorViewModel(repo, FakeUserRepository(me()), FakeAuthRepository(), articleId, recoveryIndex = noRecoveryIndex)
             vm.onSaveReady(true)
             vm.saveArticle(ArticleStatus.PUBLISHED)
             vm.onSaveResult(assertNotNull(vm.uiState.value.saveRequestId), Uuid.random().toString())
@@ -313,6 +327,7 @@ class ArticleEditorViewModelTest {
                     FakeAuthRepository(),
                     articleId = null,
                     invitedRoom = room,
+                    recoveryIndex = noRecoveryIndex,
                 )
             advanceUntilIdle()
             val state = vm.uiState.value
@@ -328,6 +343,7 @@ class ArticleEditorViewModelTest {
             userRepository = FakeUserRepository(me()),
             authRepository = FakeAuthRepository(),
             articleId = articleId,
+            recoveryIndex = noRecoveryIndex,
         )
 
     private fun storedArticle() =

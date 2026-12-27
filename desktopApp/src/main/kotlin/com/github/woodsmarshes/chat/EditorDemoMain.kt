@@ -86,7 +86,7 @@ fun main() {
             onCloseRequest = ::exitApplication,
             title = "Compose 原生文章编辑器测试端",
             state = rememberWindowStateWithBounds(initialSize = DpSize(1120.dp, 840.dp)),
-            minSize = DpSize(900.dp, 620.dp),
+            minSize = DpSize(420.dp, 620.dp),
             icon = painterResource(resource = Res.drawable.app_icon),
         ) {
             val client = remember { HttpClient(CIO) { install(WebSockets) } }
@@ -149,7 +149,7 @@ fun main() {
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Text(
-                                    text = "可体验：工具栏 / Markdown 输入规则 / 成对引号 / 任务勾选 / 图片 / 预览 / 版本与提案",
+                                    text = "可体验：工具栏 / Markdown 输入规则 / 成对引号 / 任务勾选 / 图片 / 快捷栏 / 版本与提案",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
@@ -209,6 +209,7 @@ fun main() {
                                 recoveryInstance = "demo-server",
                                 offlineEntry = false,
                                 httpClient = client,
+                                showCompactVisibilityControls = true,
                             )
                         }
                     }

@@ -35,8 +35,7 @@ class ArticleEditorViewModel(
     private val authRepository: AuthRepository,
     private val articleId: Uuid? = null,
     private val invitedRoom: String? = null,
-    private val recoveryIndex: Pair<suspend (AuthSessionSnapshot, Uuid) -> Uuid?, suspend (AuthSessionSnapshot, Uuid, Uuid) -> Unit> =
-        Pair({ _, _ -> null }, { _, _, _ -> }),
+    private val recoveryIndex: Pair<suspend (AuthSessionSnapshot, Uuid) -> Uuid?, suspend (AuthSessionSnapshot, Uuid, Uuid) -> Unit>,
 ) : ViewModel() {
     private val log = KotlinLogging.logger {}
 
@@ -45,6 +44,16 @@ class ArticleEditorViewModel(
 
     private val _uiState = MutableStateFlow(EditorUiState(isNew = articleId == null))
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
+
+    private val nativeEditorSessions =
+        NativeEditorSessionHolder(
+            tokenProvider = { _uiState.value.token },
+            freshTokenProvider = { rejected -> refreshCollabToken(rejected) },
+            onSaveReady = ::onSaveReady,
+            onSaveResult = ::onSaveResult,
+        )
+    internal val nativeEditorSessionProvider: NativeEditorSessionProvider
+        get() = nativeEditorSessions
 
     private var activeArticleId: Uuid? = articleId
     private var publishedRevisionId: Uuid? = null
@@ -63,6 +72,7 @@ class ArticleEditorViewModel(
                         loadJob?.cancel()
                         publicationJob?.cancel()
                         pendingPublication = null
+                        nativeEditorSessions.closeActive()
                     }
                     _uiState.update { state ->
                         when {
@@ -416,6 +426,11 @@ class ArticleEditorViewModel(
         val hash = seed.hashCode()
         val index = kotlin.math.abs(hash.toLong()) % colors.size.toLong()
         return colors[index.toInt()]
+    }
+
+    override fun onCleared() {
+        nativeEditorSessions.close()
+        super.onCleared()
     }
 
     private companion object {

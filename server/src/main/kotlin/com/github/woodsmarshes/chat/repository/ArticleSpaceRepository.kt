@@ -8,14 +8,17 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleTags
 import com.github.woodsmarshes.chat.core.contract.dto.article.SaveSpaceDraft
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceArticleChoice
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceChapter
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceDraftChapter
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceManifest
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMember
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRelease
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceReviewState
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceStatus
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceSummary
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceWorkspace
+import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.model.error.ArticleError
 import com.github.woodsmarshes.chat.exceptions.AppException
@@ -66,15 +69,29 @@ class ArticleSpaceRepository {
     ): SpaceSummary =
         dbQuery {
             val draft = normalize(SpaceManifest(title))
+            val now = Clock.System.now()
             val id =
                 ArticleSpaces
                     .insert {
                         it[ownerId] = user
                         it[ArticleSpaces.draft] = draft
                         it[draftToken] = Uuid.random()
+                        it[updatedAt] = now
                     }[ArticleSpaces.id]
                     .value
-            SpaceSummary(id, draft.title, SpaceRole.OWNER)
+            SpaceSummary(
+                id = id,
+                title = draft.title,
+                role = SpaceRole.OWNER,
+                description = draft.description,
+                owner = authorOf(user),
+                chapterCount = 0,
+                volumeCount = 0,
+                updatedAt = now,
+                status = SpaceStatus.DRAFT,
+                isPublic = draft.isPublic,
+                discoverable = draft.discoverable,
+            )
         }
 
     suspend fun delete(
@@ -93,11 +110,13 @@ class ArticleSpaceRepository {
         dbQuery {
             if (user == null) {
                 ArticleSpaces
-                    .join(ArticleSpaceReleases, JoinType.INNER, ArticleSpaces.publishedId, ArticleSpaceReleases.id)
                     .selectAll()
-                    .where {
-                        (ArticleSpaces.publishedId eq ArticleSpaceReleases.id) and (ArticleSpaceReleases.public eq true)
-                    }.map { SpaceSummary(it[ArticleSpaces.id].value, it[ArticleSpaceReleases.manifest].title) }
+                    .where { ArticleSpaces.publishedId.isNotNull() }
+                    .mapNotNull { row ->
+                        val release = getRelease(row[ArticleSpaces.id].value, row[ArticleSpaces.publishedId]) ?: return@mapNotNull null
+                        if (!release.manifest.isPublic) return@mapNotNull null
+                        summaryFor(row, role = null, author = authorOf(row[ArticleSpaces.ownerId].value))
+                    }.sortedWith(compareByDescending<SpaceSummary> { it.updatedAt ?: Instant.DISTANT_PAST }.thenBy { it.title })
             } else {
                 val memberships =
                     ArticleSpaceMembers
@@ -108,22 +127,68 @@ class ArticleSpaceRepository {
                     ArticleSpaces
                         .selectAll()
                         .where { ArticleSpaces.ownerId eq user }
-                        .map { SpaceSummary(it[ArticleSpaces.id].value, it[ArticleSpaces.draft].title, SpaceRole.OWNER) }
+                        .map { summaryFor(it, SpaceRole.OWNER, authorOf(user)) }
                 val member =
-                    ArticleSpaces.selectAll().where { ArticleSpaces.id inList memberships.keys }.map {
-                        val id = it[ArticleSpaces.id].value
-                        val role = memberships.getValue(id)
-                        val visible =
-                            when (role) {
-                                SpaceRole.EDITOR -> it[ArticleSpaces.draft].title
-                                SpaceRole.REVIEWER -> getRelease(id, it[ArticleSpaces.reviewId])?.manifest?.title
-                                else -> getRelease(id, it[ArticleSpaces.publishedId])?.manifest?.title
-                            }
-                        SpaceSummary(id, visible ?: "Untitled space", role)
+                    if (memberships.isEmpty()) {
+                        emptyList()
+                    } else {
+                        ArticleSpaces.selectAll().where { ArticleSpaces.id inList memberships.keys }.mapNotNull { row ->
+                            val id = row[ArticleSpaces.id].value
+                            val role = memberships[id] ?: return@mapNotNull null
+                            summaryFor(row, role, authorOf(row[ArticleSpaces.ownerId].value))
+                        }
                     }
-                (owned + member).sortedBy { it.title }
+                (owned + member).sortedWith(compareByDescending<SpaceSummary> { it.updatedAt ?: Instant.DISTANT_PAST }.thenBy { it.title })
             }
         }
+
+    private fun summaryFor(
+        space: ResultRow,
+        role: SpaceRole?,
+        author: ArticleAuthorDto?,
+    ): SpaceSummary {
+        val id = space[ArticleSpaces.id].value
+        val draft = space[ArticleSpaces.draft]
+        val reviewRow = space[ArticleSpaces.reviewId]?.let { releaseRow(id, it) }
+        val review = reviewRow?.toRelease()
+        val published = getRelease(id, space[ArticleSpaces.publishedId])
+        val visibleManifest =
+            when (role) {
+                SpaceRole.OWNER, SpaceRole.EDITOR -> draft
+                SpaceRole.REVIEWER -> review?.manifest ?: published?.manifest ?: SpaceManifest(draft.title)
+                SpaceRole.READER -> published?.manifest ?: SpaceManifest(draft.title)
+                null -> published?.manifest ?: SpaceManifest(draft.title)
+            }
+        val freshReviewState =
+            reviewRow
+                ?.takeIf {
+                    it[ArticleSpaceReleases.draftToken] == space[ArticleSpaces.draftToken] &&
+                        it[ArticleSpaceReleases.state] != SpaceReviewState.PUBLISHED
+                }?.get(ArticleSpaceReleases.state)
+        val status =
+            when {
+                role == null || role == SpaceRole.READER -> if (published != null) SpaceStatus.PUBLISHED else SpaceStatus.DRAFT
+                freshReviewState == SpaceReviewState.PENDING -> SpaceStatus.IN_REVIEW
+                freshReviewState == SpaceReviewState.CHANGES_REQUESTED -> SpaceStatus.CHANGES_REQUESTED
+                freshReviewState == SpaceReviewState.APPROVED -> SpaceStatus.APPROVED
+                published != null && draft == published.manifest -> SpaceStatus.PUBLISHED
+                published != null -> SpaceStatus.UPDATED
+                else -> SpaceStatus.DRAFT
+            }
+        return SpaceSummary(
+            id = id,
+            title = visibleManifest.title,
+            role = role,
+            description = visibleManifest.description,
+            owner = author,
+            chapterCount = visibleManifest.entries.count { it.articleId != null },
+            volumeCount = visibleManifest.entries.count { it.articleId == null && it.parentId == null },
+            updatedAt = space[ArticleSpaces.updatedAt],
+            status = status,
+            isPublic = visibleManifest.isPublic,
+            discoverable = visibleManifest.discoverable,
+        )
+    }
 
     suspend fun workspace(
         id: Uuid,
@@ -133,12 +198,20 @@ class ArticleSpaceRepository {
             val space = find(id, lock = true)
             val role = role(space, user) ?: fail(ArticleError.NotFound)
             val edits = role == SpaceRole.OWNER || role == SpaceRole.EDITOR
+            val ownerAuthor = authorOf(space[ArticleSpaces.ownerId].value)
+            val reviewRow = if (role != SpaceRole.READER) space[ArticleSpaces.reviewId]?.let { releaseRow(id, it) } else null
+            val review = reviewRow?.toRelease()?.copy(author = ownerAuthor)
+            val published = getRelease(id, space[ArticleSpaces.publishedId])?.copy(author = ownerAuthor)
+            val reviewStale =
+                reviewRow != null &&
+                    reviewRow[ArticleSpaceReleases.state] != SpaceReviewState.PUBLISHED &&
+                    reviewRow[ArticleSpaceReleases.draftToken] != space[ArticleSpaces.draftToken]
             SpaceWorkspace(
                 role,
                 space[ArticleSpaces.draft].takeIf { edits },
                 space[ArticleSpaces.draftToken].takeIf { edits },
-                if (role != SpaceRole.READER) getRelease(id, space[ArticleSpaces.reviewId]) else null,
-                getRelease(id, space[ArticleSpaces.publishedId]),
+                review,
+                published,
                 if (role == SpaceRole.OWNER) {
                     (ArticleSpaceMembers innerJoin Users)
                         .selectAll()
@@ -147,6 +220,8 @@ class ArticleSpaceRepository {
                 } else {
                     emptyList()
                 },
+                reviewStale = reviewStale,
+                hasUnpublishedChanges = published != null && space[ArticleSpaces.draft] != published.manifest,
             )
         }
 
@@ -170,6 +245,7 @@ class ArticleSpaceRepository {
                 ArticleSpaces.update({ ArticleSpaces.id eq id }) {
                     it[draft] = manifest
                     it[draftToken] = next
+                    it[updatedAt] = Clock.System.now()
                 }
             }
             next
@@ -215,6 +291,7 @@ class ArticleSpaceRepository {
                 it[role] = next
             }
         }
+        ArticleSpaces.update({ ArticleSpaces.id eq id }) { it[updatedAt] = Clock.System.now() }
     }
 
     suspend fun choices(
@@ -258,6 +335,13 @@ class ArticleSpaceRepository {
             validateChapters(space, manifest, role)
             val token = space[ArticleSpaces.draftToken]
             if (expectedToken != token) fail(ArticleError.RevisionConflict)
+            val currentRow = space[ArticleSpaces.reviewId]?.let { releaseRow(id, it) }
+            if (currentRow != null &&
+                currentRow[ArticleSpaceReleases.draftToken] == token &&
+                currentRow[ArticleSpaceReleases.state] == SpaceReviewState.PENDING
+            ) {
+                return@dbQuery currentRow.toRelease()
+            }
             val release =
                 ArticleSpaceReleases
                     .insert {
@@ -268,7 +352,10 @@ class ArticleSpaceRepository {
                         it[public] = manifest.isPublic
                     }[ArticleSpaceReleases.id]
                     .value
-            ArticleSpaces.update({ ArticleSpaces.id eq id }) { it[reviewId] = release }
+            ArticleSpaces.update({ ArticleSpaces.id eq id }) {
+                it[reviewId] = release
+                it[updatedAt] = Clock.System.now()
+            }
             SpaceRelease(release, manifest, SpaceReviewState.PENDING)
         }
 
@@ -294,6 +381,7 @@ class ArticleSpaceRepository {
             if (row[ArticleSpaceReleases.state] == SpaceReviewState.PUBLISHED) fail(ArticleError.RevisionConflict)
             val next = if (approved) SpaceReviewState.APPROVED else SpaceReviewState.CHANGES_REQUESTED
             ArticleSpaceReleases.update({ ArticleSpaceReleases.id eq release }) { it[state] = next }
+            ArticleSpaces.update({ ArticleSpaces.id eq id }) { it[updatedAt] = Clock.System.now() }
             SpaceRelease(release, row[ArticleSpaceReleases.manifest], next)
         }
 
@@ -341,7 +429,10 @@ class ArticleSpaceRepository {
                 }
             }
             ArticleSpaceReleases.update({ ArticleSpaceReleases.id eq release }) { it[state] = SpaceReviewState.PUBLISHED }
-            ArticleSpaces.update({ ArticleSpaces.id eq id }) { it[publishedId] = release }
+            ArticleSpaces.update({ ArticleSpaces.id eq id }) {
+                it[publishedId] = release
+                it[updatedAt] = Clock.System.now()
+            }
             SpaceRelease(release, manifest, SpaceReviewState.PUBLISHED)
         }
 
@@ -349,7 +440,11 @@ class ArticleSpaceRepository {
         id: Uuid,
         user: Uuid?,
         release: Uuid? = null,
-    ): SpaceRelease = dbQuery { readable(find(id, lock = true), user, release) }
+    ): SpaceRelease =
+        dbQuery {
+            val space = find(id, lock = true)
+            readable(space, user, release).copy(author = authorOf(space[ArticleSpaces.ownerId].value))
+        }
 
     suspend fun chapter(
         id: Uuid,
@@ -358,32 +453,49 @@ class ArticleSpaceRepository {
         user: Uuid?,
     ): SpaceChapter =
         dbQuery {
-            val publication = readable(find(id, lock = true), user, release)
+            val space = find(id, lock = true)
+            val publication = readable(space, user, release).copy(author = authorOf(space[ArticleSpaces.ownerId].value))
             val entry = publication.manifest.entries.find { it.id == entryId && it.articleId != null } ?: fail(ArticleError.NotFound)
-            val row =
-                (Articles innerJoin Users)
-                    .join(ArticleRevisions, JoinType.INNER, Articles.id, ArticleRevisions.articleId)
-                    .selectAll()
-                    .where {
-                        (ArticleRevisions.id eq checkNotNull(entry.revisionId)) and
-                            (Articles.id eq checkNotNull(entry.articleId)) and Articles.deletedAt.isNull()
-                    }.singleOrNull() ?: fail(ArticleError.NotFound)
-            val snapshot = row[ArticleRevisions.snapshot]
-            SpaceChapter(
-                publication,
-                row.toArticle().copy(
-                    title = snapshot.title,
-                    content = snapshot.content,
-                    excerpt = snapshot.excerpt,
-                    coverImage = snapshot.coverImage,
-                    status = ArticleStatus.PUBLISHED,
-                    updatedAt = row[ArticleRevisions.createdAt],
-                    publishedRevisionId = entry.revisionId,
-                    publishedAt = null,
-                    draftRoomId = null,
-                ),
-            )
+            SpaceChapter(publication, chapterArticle(entry))
         }
+
+    /** Reads one chapter from the saved draft for owner/editor preview. */
+    suspend fun draftChapter(
+        id: Uuid,
+        entryId: Uuid,
+        user: Uuid,
+    ): SpaceDraftChapter =
+        dbQuery {
+            val space = find(id, lock = true)
+            requireRole(space, user, SpaceRole.OWNER, SpaceRole.EDITOR)
+            val entry =
+                space[ArticleSpaces.draft].entries.find { it.id == entryId && it.articleId != null }
+                    ?: fail(ArticleError.NotFound)
+            SpaceDraftChapter(entry, chapterArticle(entry))
+        }
+
+    private fun chapterArticle(entry: SpaceEntry): Article {
+        val row =
+            (Articles innerJoin Users)
+                .join(ArticleRevisions, JoinType.INNER, Articles.id, ArticleRevisions.articleId)
+                .selectAll()
+                .where {
+                    (ArticleRevisions.id eq checkNotNull(entry.revisionId)) and
+                        (Articles.id eq checkNotNull(entry.articleId)) and Articles.deletedAt.isNull()
+                }.singleOrNull() ?: fail(ArticleError.NotFound)
+        val snapshot = row[ArticleRevisions.snapshot]
+        return row.toArticle().copy(
+            title = snapshot.title,
+            content = snapshot.content,
+            excerpt = snapshot.excerpt,
+            coverImage = snapshot.coverImage,
+            status = ArticleStatus.PUBLISHED,
+            updatedAt = row[ArticleRevisions.createdAt],
+            publishedRevisionId = entry.revisionId,
+            publishedAt = null,
+            draftRoomId = null,
+        )
+    }
 
     internal fun currentPublicBookmark(
         spaceId: Uuid,
@@ -394,6 +506,15 @@ class ArticleSpaceRepository {
         val release = getRelease(spaceId, space[ArticleSpaces.publishedId]) ?: return null
         if (!release.manifest.isPublic) return null
         return release.manifest.entries.firstOrNull { it.id == entry && it.articleId == article }
+    }
+
+    /** Title and owner display name shown beside a bookmarked chapter. */
+    internal fun publicBookmarkSpaceInfo(spaceId: Uuid): Pair<String, String>? {
+        val space = ArticleSpaces.selectAll().where { ArticleSpaces.id eq spaceId }.singleOrNull() ?: return null
+        val release = getRelease(spaceId, space[ArticleSpaces.publishedId]) ?: return null
+        if (!release.manifest.isPublic) return null
+        val owner = Users.selectAll().where { Users.id eq space[ArticleSpaces.ownerId] }.singleOrNull() ?: return null
+        return release.manifest.title to (owner[Users.displayName]?.takeIf { it.isNotBlank() } ?: owner[Users.username])
     }
 
     internal fun isPublicAnnotationEntry(
@@ -456,6 +577,7 @@ class ArticleSpaceRepository {
         beforeTime: String?,
         beforeId: Uuid?,
         rawTag: String?,
+        standaloneOnly: Boolean = false,
     ): ArticleFeedPage =
         dbQuery {
             val time = beforeTime?.let { runCatching { Instant.parse(it) }.getOrNull() ?: fail(ArticleError.InvalidSpace) }
@@ -498,6 +620,14 @@ class ArticleSpaceRepository {
                             it[Articles.tags],
                         )
                     }.toList()
+            if (standaloneOnly) {
+                return@dbQuery ArticleFeedPage(
+                    independent.take(20),
+                    independent.getOrNull(19)?.takeIf { independent.size > 20 }?.let {
+                        ArticleFeedCursor(it.publishedAt, it.id)
+                    },
+                )
+            }
             // Choose the canonical space before applying the cursor or tag
             // Otherwise a duplicate can appear on a later page.
             val earlier = ArticleSpaceFeed.alias("earlier")
@@ -568,7 +698,7 @@ class ArticleSpaceRepository {
             this.jsonContains(listOf(tag))
         }
 
-    private fun ResultRow.feedAuthor() =
+    private fun ResultRow.authorDto() =
         ArticleAuthorDto(
             this[Users.id].value,
             this[Users.username],
@@ -578,6 +708,22 @@ class ArticleSpaceRepository {
             this[Users.updatedAt],
             this[Users.deletedAt],
         )
+
+    private fun authorOf(userId: Uuid): ArticleAuthorDto? =
+        Users
+            .selectAll()
+            .where { Users.id eq userId }
+            .singleOrNull()
+            ?.authorDto()
+
+    private fun ResultRow.toRelease() =
+        SpaceRelease(
+            this[ArticleSpaceReleases.id].value,
+            this[ArticleSpaceReleases.manifest],
+            this[ArticleSpaceReleases.state],
+        )
+
+    private fun ResultRow.feedAuthor() = authorDto()
 
     suspend fun tags(
         article: Uuid,
@@ -747,7 +893,8 @@ internal fun normalizeTags(tags: List<String>): List<String> {
 
 private fun normalize(manifest: SpaceManifest): SpaceManifest {
     val title = manifest.title.trim()
-    if (title.length !in 1..120 || manifest.entries.size > 250 ||
+    val description = manifest.description.trim()
+    if (title.length !in 1..120 || description.length > 500 || manifest.entries.size > 250 ||
         (!manifest.isPublic && manifest.discoverable)
     ) {
         fail(ArticleError.InvalidSpace)
@@ -769,7 +916,7 @@ private fun normalize(manifest: SpaceManifest): SpaceManifest {
             parent = group.parentId
         }
     }
-    return manifest.copy(title = title, entries = entries)
+    return manifest.copy(title = title, description = description, entries = entries)
 }
 
 private fun fail(error: ArticleError): Nothing = throw AppException(error)

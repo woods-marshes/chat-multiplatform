@@ -15,6 +15,17 @@ import kotlin.uuid.Uuid
 
 @Serializable enum class SpaceReviewState { PENDING, APPROVED, CHANGES_REQUESTED, PUBLISHED }
 
+/** Effective lifecycle of a book, derived by the server from draft, review and publish state. */
+@Serializable
+enum class SpaceStatus {
+    DRAFT,
+    IN_REVIEW,
+    CHANGES_REQUESTED,
+    APPROVED,
+    PUBLISHED,
+    UPDATED,
+}
+
 /**
  * Encodes [SpaceMode] as its lowercase wire name.
  *
@@ -77,6 +88,8 @@ data class SpaceEntry(
     @ProtoNumber(4) val articleId: Uuid? = null,
     @ProtoNumber(5) val revisionId: Uuid? = null,
     @ProtoNumber(6) val tags: List<String> = emptyList(),
+    /** Chapters and whole volumes can opt out of automatic chapter numbering. */
+    @ProtoNumber(7) val numbered: Boolean = true,
 )
 
 @Serializable
@@ -85,6 +98,7 @@ data class SpaceManifest(
     @ProtoNumber(2) val isPublic: Boolean = false,
     @ProtoNumber(3) val discoverable: Boolean = false,
     @ProtoNumber(4) val entries: List<SpaceEntry> = emptyList(),
+    @ProtoNumber(5) val description: String = "",
 )
 
 @Serializable
@@ -92,6 +106,14 @@ data class SpaceSummary(
     @ProtoNumber(1) val id: Uuid,
     @ProtoNumber(2) val title: String,
     @ProtoNumber(3) val role: SpaceRole? = null,
+    @ProtoNumber(4) val description: String = "",
+    @ProtoNumber(5) val owner: ArticleAuthorDto? = null,
+    @ProtoNumber(6) val chapterCount: Int = 0,
+    @ProtoNumber(7) val volumeCount: Int = 0,
+    @ProtoNumber(8) val updatedAt: Instant? = null,
+    @ProtoNumber(9) val status: SpaceStatus = SpaceStatus.DRAFT,
+    @ProtoNumber(10) val isPublic: Boolean = false,
+    @ProtoNumber(11) val discoverable: Boolean = false,
 )
 
 @Serializable
@@ -99,6 +121,7 @@ data class SpaceRelease(
     @ProtoNumber(1) val id: Uuid,
     @ProtoNumber(2) val manifest: SpaceManifest,
     @ProtoNumber(3) val state: SpaceReviewState,
+    @ProtoNumber(4) val author: ArticleAuthorDto? = null,
 )
 
 @Serializable
@@ -109,6 +132,10 @@ data class SpaceWorkspace(
     @ProtoNumber(4) val review: SpaceRelease? = null,
     @ProtoNumber(5) val published: SpaceRelease? = null,
     @ProtoNumber(6) val members: List<SpaceMember> = emptyList(),
+    /** True when the review was made for an older draft and must be resubmitted. */
+    @ProtoNumber(7) val reviewStale: Boolean = false,
+    /** True when the draft differs from the active published release. */
+    @ProtoNumber(8) val hasUnpublishedChanges: Boolean = false,
 )
 
 @Serializable data class SpaceMember(
@@ -146,6 +173,13 @@ data class SpaceArticleChoice(
 
 @Serializable data class SpaceChapter(
     @ProtoNumber(1) val release: SpaceRelease,
+    @ProtoNumber(2) val article: Article,
+)
+
+/** Preview of a chapter in the current saved draft, available to owners and editors. */
+@Serializable
+data class SpaceDraftChapter(
+    @ProtoNumber(1) val entry: SpaceEntry,
     @ProtoNumber(2) val article: Article,
 )
 
@@ -189,4 +223,30 @@ fun SpaceManifest.outline(): List<Pair<Int, SpaceEntry>> {
         }
         visit(null, 0)
     }
+}
+
+/**
+ * Sequential chapter numbers derived from directory order.
+ *
+ * Chapters inside an unnumbered volume and chapters marked unnumbered are skipped and do not
+ * consume a number. Numbers are display-only and never written into labels.
+ */
+fun SpaceManifest.chapterNumbers(): Map<Uuid, Int> {
+    val indexed = entries.associateBy(SpaceEntry::id)
+
+    fun counts(entry: SpaceEntry): Boolean {
+        var current: SpaceEntry? = entry
+        val seen = mutableSetOf<Uuid>()
+        while (current != null) {
+            if (!current.numbered || !seen.add(current.id)) return false
+            current = current.parentId?.let(indexed::get)
+        }
+        return true
+    }
+    var next = 1
+    val numbers = linkedMapOf<Uuid, Int>()
+    outline().forEach { (_, entry) ->
+        if (entry.articleId != null && counts(entry)) numbers[entry.id] = next++
+    }
+    return numbers
 }

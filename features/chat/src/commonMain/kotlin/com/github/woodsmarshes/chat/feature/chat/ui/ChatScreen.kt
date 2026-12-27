@@ -19,14 +19,13 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Forward
@@ -149,11 +148,15 @@ private fun ChatScreenContent(
     conversationId: String?,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val conversationHeader by viewModel.chatHeader.collectAsStateWithLifecycle()
-    val isArchived = conversationHeader?.isArchived == true
+    // Only the archived flag belongs to the screen body; the header itself is
+    // collected inside topBar so title/typing updates stay out of the message list.
+    val isArchived by
+        remember(viewModel) {
+            viewModel.chatHeader.map { it?.isArchived == true }
+        }.collectAsStateWithLifecycle(initialValue = false)
     val pendingMediaUploads by viewModel.pendingMediaUploads.collectAsStateWithLifecycle()
     val lazyMessages = viewModel.messages.collectAsLazyPagingItems()
-    val listState = viewModel.messageListState
+    val listState = rememberLazyListState()
     val uriHandler = LocalUriHandler.current
     // onProfileClick is supplied by the navigation layer and is a new lambda
     // instance on every host recomposition; keying remember on it would rebuild
@@ -321,7 +324,13 @@ private fun ChatScreenContent(
                     onCopy = {
                         (message.content as? TextContent)?.let { content ->
                             coroutineScope.launch {
-                                runCatching { clipboard.setPlainText(content.text) }
+                                try {
+                                    clipboard.setPlainText(content.text)
+                                } catch (cancel: CancellationException) {
+                                    throw cancel
+                                } catch (_: Throwable) {
+                                    // Clipboard access can be denied; still report the copy action.
+                                }
                                 snackbarHostState.showSnackbar(strings.copied)
                             }
                         }
@@ -538,7 +547,13 @@ private fun ChatScreenContent(
                                     .joinToString("\n")
                             viewModel.clearSelection()
                             coroutineScope.launch {
-                                runCatching { clipboard.setPlainText(text) }
+                                try {
+                                    clipboard.setPlainText(text)
+                                } catch (cancel: CancellationException) {
+                                    throw cancel
+                                } catch (_: Throwable) {
+                                    // Clipboard access can be denied; still report the copy action.
+                                }
                                 snackbarHostState.showSnackbar(strings.copied)
                             }
                         },

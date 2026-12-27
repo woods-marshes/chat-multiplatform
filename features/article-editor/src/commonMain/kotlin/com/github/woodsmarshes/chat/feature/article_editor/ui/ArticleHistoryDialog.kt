@@ -1,1035 +1,958 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import com.github.woodsmarshes.chat.core.document.TiptapCodec
-import com.github.woodsmarshes.chat.core.document.TiptapDocument
-import com.github.woodsmarshes.chat.core.document.flattenedText
-import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentContent
-import com.github.woodsmarshes.chat.core.document.ui.rememberTiptapDocumentStyle
+import com.github.woodsmarshes.chat.core.common.AppDispatchers
+import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentLayout
+import com.github.woodsmarshes.chat.core.ui.components.AppHorizontalDivider
+import com.github.woodsmarshes.chat.core.ui.components.AppTooltip
+import com.github.woodsmarshes.chat.core.ui.components.AppTooltipPosition
+import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
+import com.github.woodsmarshes.chat.core.ui.components.ButtonStyle
+import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
+import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
-
-private data class NativeRevision(
-    val id: String,
-    val parentId: String?,
-    val mergeParentId: String?,
-    val createdAt: String,
-    val authorName: String?,
-    val title: String,
-)
-
-private data class NativeBranch(
-    val id: String,
-    val roomId: String,
-    val name: String,
-    val headRevisionId: String?,
-    val reviewRevisionId: String?,
-    val reviewStatus: String?,
-    val reviewerId: String?,
-    val editorId: String?,
-    val reviewerUsername: String?,
-)
-
-private data class ConflictChoice(
-    val side: String,
-    val manualText: String = "",
-)
 
 @Composable
 internal fun ArticleHistoryDialog(
     session: ArticleNativeEditorSession,
+    onCreateProposal: (revisionId: String, revisionTitle: String) -> Unit,
     onClose: () -> Unit,
     onSwitchRoom: (roomUuid: String, mainRoom: Boolean) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var loading by remember { mutableStateOf(true) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var listData by remember { mutableStateOf<JsonObject?>(null) }
-    var selectedRevisionId by remember { mutableStateOf<String?>(null) }
-    var snapshots by remember { mutableStateOf<Map<String, JsonObject>>(emptyMap()) }
-    var viewDiff by remember { mutableStateOf(true) }
-    var forkName by remember { mutableStateOf("") }
-    var inviteNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var reviewerNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var preview by remember { mutableStateOf<JsonObject?>(null) }
-    var previewBranchId by remember { mutableStateOf<String?>(null) }
-    var conflictChoices by remember { mutableStateOf<Map<String, ConflictChoice>>(emptyMap()) }
-    var previewBaseId by remember { mutableStateOf<String?>(null) }
+    val backDispatcher = remember { ArticleWorkspaceBackDispatcher() }
+    ArticleWorkspaceShell(
+        paneTitle = "历史详情",
+        onDismissRequest = { backDispatcher.dispatch(onClose) },
+    ) { modifier ->
+        ArticleHistoryWorkspace(
+            session = session,
+            onCreateProposal = onCreateProposal,
+            onClose = onClose,
+            onSwitchRoom = onSwitchRoom,
+            backDispatcher = backDispatcher,
+            modifier = modifier,
+        )
+    }
+}
 
-    fun runAction(block: suspend () -> Unit) {
-        if (busy) return
+private enum class HistoryViewMode(
+    val label: String,
+) {
+    DIFF("差异"),
+    CONTENT("正文"),
+}
+
+private sealed interface HistoryConfirmAction {
+    val revision: RevisionSummary
+
+    data class Restore(
+        override val revision: RevisionSummary,
+    ) : HistoryConfirmAction
+
+    data class RevertMerge(
+        override val revision: RevisionSummary,
+    ) : HistoryConfirmAction
+}
+
+@Composable
+private fun ArticleHistoryWorkspace(
+    session: ArticleNativeEditorSession,
+    onCreateProposal: (revisionId: String, revisionTitle: String) -> Unit,
+    onClose: () -> Unit,
+    onSwitchRoom: (roomUuid: String, mainRoom: Boolean) -> Unit,
+    backDispatcher: ArticleWorkspaceBackDispatcher,
+    modifier: Modifier = Modifier,
+) {
+    val currentOnSwitchRoom = rememberUpdatedState(onSwitchRoom)
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
+
+    var loading by remember(session) { mutableStateOf(true) }
+    var listData by remember(session) { mutableStateOf<ArticleHistoryList?>(null) }
+    var listError by remember(session) { mutableStateOf<String?>(null) }
+    var refreshToken by remember(session) { mutableIntStateOf(0) }
+    var busy by remember(session) { mutableStateOf(false) }
+    var actionError by remember(session) { mutableStateOf<String?>(null) }
+    var selectedRevisionId by remember(session) { mutableStateOf<String?>(null) }
+    var compactDetail by remember(session) { mutableStateOf(false) }
+    var confirmAction by remember(session) { mutableStateOf<HistoryConfirmAction?>(null) }
+    var snapshotRetryToken by remember(session) { mutableIntStateOf(0) }
+    var viewMode by remember(session) { mutableStateOf(HistoryViewMode.CONTENT) }
+    val snapshotLoads = remember(session) { mutableStateMapOf<String, SnapshotLoad>() }
+    val listState = rememberLazyListState()
+    val detailListState = rememberLazyListState()
+
+    LaunchedEffect(session, refreshToken) {
+        loading = true
+        listError = null
+        try {
+            val data =
+                session.historyCommand {
+                    put("action", "list")
+                }
+            listData = parseArticleHistoryList(data)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Throwable) {
+            listError = friendlyHistoryError(failure.message, "无法加载历史版本，请检查网络后重试。")
+        } finally {
+            loading = false
+        }
+    }
+
+    val mainLineRevisions = remember(listData) { listData?.mainLineRevisions().orEmpty() }
+    val mainLineIds = remember(mainLineRevisions) { mainLineRevisions.map { it.id } }
+    val currentSnapshot = session.binding.snapshot
+    val currentDocument = currentSnapshot.document.toTiptapDocument()
+    val currentRevision = currentSnapshot.revision
+    val currentTitle = session.title
+
+    LaunchedEffect(listData, mainLineRevisions) {
+        val data = listData ?: return@LaunchedEffect
+        val revisions = mainLineRevisions
+        if (revisions.isEmpty()) {
+            selectedRevisionId = null
+            return@LaunchedEffect
+        }
+        if (revisions.none { it.id == selectedRevisionId }) {
+            val head = data.mainHeadId
+            val headParent = revisions.firstOrNull { it.id == head }?.parentId
+            selectedRevisionId =
+                headParent?.takeIf { parent -> revisions.any { it.id == parent } }
+                    ?: revisions.firstOrNull { it.id != head }?.id
+                    ?: head
+                    ?: revisions.first().id
+        }
+    }
+
+    LaunchedEffect(session, selectedRevisionId, mainLineIds, snapshotRetryToken) {
+        val ordered =
+            buildList {
+                selectedRevisionId?.let { add(it) }
+                mainLineIds.forEach { id ->
+                    if (id != selectedRevisionId) add(id)
+                }
+            }
+        for (id in ordered) {
+            val existing = snapshotLoads[id]
+            if (existing is SnapshotLoad.Loaded || existing is SnapshotLoad.Error) continue
+            snapshotLoads[id] = SnapshotLoad.Loading
+            snapshotLoads[id] = fetchRevisionSnapshotLoad(session, id)
+        }
+    }
+
+    val selectedRevision = mainLineRevisions.firstOrNull { it.id == selectedRevisionId }
+    val selectedSnapshotLoad = selectedRevisionId?.let { snapshotLoads[it] }
+    val selectedSnapshot = (selectedSnapshotLoad as? SnapshotLoad.Loaded)?.snapshot
+    val selectedTime = remember(selectedRevision?.createdAt) { revisionTimeLabel(selectedRevision?.createdAt) }
+    val canCompareSelected = mainLineRevisions.size > 1 && selectedRevision?.id != listData?.mainHeadId
+    LaunchedEffect(selectedRevisionId, mainLineRevisions, listData) {
+        val revision = mainLineRevisions.firstOrNull { it.id == selectedRevisionId } ?: return@LaunchedEffect
+        val canDiff = mainLineRevisions.size > 1 && revision.id != listData?.mainHeadId
+        viewMode = if (canDiff) HistoryViewMode.DIFF else HistoryViewMode.CONTENT
+    }
+
+    val diffByData by
+        produceState<RevisionDiffResult?>(
+            initialValue = null,
+            selectedSnapshot,
+            selectedRevisionId,
+            currentRevision,
+            currentTitle,
+            currentDocument,
+        ) {
+            val snapshot = selectedSnapshot
+            val currentDoc = currentDocument
+            val currentDocTitle = currentTitle
+            value =
+                if (snapshot != null) {
+                    withContext(AppDispatchers.default) {
+                        buildRevisionDiff(
+                            baseTitle = snapshot.title,
+                            baseDocument = snapshot.document,
+                            targetTitle = currentDocTitle,
+                            targetDocument = currentDoc,
+                        )
+                    }
+                } else {
+                    null
+                }
+        }
+
+    fun retrySnapshot(revisionId: String) {
+        snapshotLoads.remove(revisionId)
+        snapshotRetryToken++
+    }
+
+    fun copyDiff(text: String) {
         scope.launch {
-            busy = true
-            error = null
             try {
-                block()
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                clipboard.setPlainText(text)
+                actionError = null
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Throwable) {
+                actionError = "复制失败，请选择差异文本手动复制。"
+            }
+        }
+    }
+
+    fun switchSelection(
+        revision: RevisionSummary,
+        compact: Boolean,
+    ) {
+        selectedRevisionId = revision.id
+        actionError = null
+        if (compact) compactDetail = true
+    }
+
+    fun executeConfirmedAction(action: HistoryConfirmAction) {
+        if (busy) return
+        val data = listData ?: return
+        val targetId = data.mainHeadId ?: return
+        busy = true
+        backDispatcher.isBusy = true
+        actionError = null
+        scope.launch {
+            try {
+                val result =
+                    session.historyCommand {
+                        put("action", if (action is HistoryConfirmAction.RevertMerge) "revert" else "restore")
+                        put("revisionId", action.revision.id)
+                        put("targetId", targetId)
+                    }
+                val roomId = result.stringOrNull("roomId")
+                if (roomId.isNullOrBlank()) {
+                    throw IllegalStateException("服务器未返回新的草稿房间")
+                }
+                confirmAction = null
+                currentOnSwitchRoom.value(roomId, true)
+            } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Throwable) {
-                error = failure.message ?: "操作失败，请重试。"
+                val raw = failure.message.orEmpty()
+                actionError = friendlyHistoryError(raw)
+                if (raw.contains("Main changed", ignoreCase = true)) {
+                    confirmAction = null
+                    refreshToken++
+                }
             } finally {
                 busy = false
-                loading = false
+                backDispatcher.isBusy = false
             }
         }
     }
 
-    suspend fun ensureSnapshot(revisionId: String): JsonObject {
-        snapshots[revisionId]?.let { return it }
-        val data =
-            session.historyCommand {
-                put("action", "revision")
-                put("revisionId", revisionId)
+    val articleTitle = session.title.ifBlank { "未命名" }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val compact = maxWidth < 840.dp
+        val singleRevision = mainLineRevisions.size == 1 && selectedRevision != null
+        val showCompactDetail = compact && selectedRevision != null && (compactDetail || singleRevision)
+
+        fun handleBack() {
+            if (busy) return
+            when {
+                confirmAction != null -> {
+                    confirmAction = null
+                    actionError = null
+                }
+
+                compact && compactDetail && !singleRevision -> {
+                    compactDetail = false
+                }
+
+                else -> {
+                    onClose()
+                }
             }
-        snapshots = snapshots + (revisionId to data)
-        return data
-    }
-
-    suspend fun refreshList() {
-        val data = session.historyCommand { put("action", "list") }
-        listData = data
-        val revisions = data.arrayOrEmpty("revisions").mapNotNull { it as? JsonObject }
-        val firstId = revisions.firstOrNull()?.textOrNull("id")
-        if (selectedRevisionId == null) selectedRevisionId = firstId
-        val selected = selectedRevisionId ?: firstId
-        if (selected != null) ensureSnapshot(selected)
-    }
-
-    LaunchedEffect(session) {
-        runAction { refreshList() }
-    }
-
-    val data = listData
-    val articleId = data?.textOrNull("articleId")
-    val publishedRevisionId = data?.textOrNull("publishedRevisionId")
-    val owner = (data?.get("owner") as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false
-    val branches = data?.arrayOrEmpty("branches")?.mapNotNull { it as? JsonObject }.orEmpty()
-    val mainBranch = branches.firstOrNull { it.textOrNull("id") == articleId } ?: branches.firstOrNull { it.textOrNull("name") == "main" }
-    val mainHeadId = mainBranch?.textOrNull("head_revision_id")
-    val revisions =
-        data
-            ?.arrayOrEmpty("revisions")
-            ?.mapNotNull { item ->
-                val obj = item as? JsonObject ?: return@mapNotNull null
-                val id = obj.textOrNull("id") ?: return@mapNotNull null
-                NativeRevision(
-                    id = id,
-                    parentId = obj.textOrNull("parent_id"),
-                    mergeParentId = obj.textOrNull("merge_parent_id"),
-                    createdAt = obj.textOrNull("created_at").orEmpty(),
-                    authorName = obj.textOrNull("author_name"),
-                    title = obj.textOrNull("title").orEmpty().ifBlank { "未命名" },
+        }
+        SideEffect {
+            backDispatcher.onBack = ::handleBack
+        }
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .background(workspaceSheetColor())
+                    .then(
+                        if (confirmAction != null) {
+                            Modifier.clearAndSetSemantics {}
+                        } else {
+                            Modifier
+                        },
+                    ),
+        ) {
+            ArticleWorkspaceHeader(
+                title = "历史详情",
+                subtitle =
+                    when {
+                        listData != null -> "《$articleTitle》 · ${mainLineRevisions.size} 个主线版本"
+                        else -> "《$articleTitle》"
+                    },
+                leading =
+                    if (compact && compactDetail && !singleRevision) {
+                        {
+                            BackHeaderButton(
+                                enabled = !busy,
+                                onClick = { compactDetail = false },
+                                contentDescription = "返回版本列表",
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                busy = busy,
+                loading = loading && listData != null,
+                onRefresh =
+                    if (listData != null) {
+                        {
+                            actionError = null
+                            refreshToken++
+                        }
+                    } else {
+                        null
+                    },
+                onClose = { if (!busy) onClose() },
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            if (!actionError.isNullOrBlank() && confirmAction == null) {
+                StatusBanner(
+                    message = actionError.orEmpty(),
+                    isError = true,
+                    modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp),
                 )
-            }.orEmpty()
-    val proposalBranches =
-        branches.mapNotNull { item ->
-            val id = item.textOrNull("id") ?: return@mapNotNull null
-            if (id == articleId) return@mapNotNull null
-            val name = item.textOrNull("name") ?: return@mapNotNull null
-            val roomId = item.textOrNull("room_id") ?: return@mapNotNull null
-            NativeBranch(
-                id = id,
-                roomId = roomId,
-                name = name,
-                headRevisionId = item.textOrNull("head_revision_id"),
-                reviewRevisionId = item.textOrNull("review_revision_id"),
-                reviewStatus = item.textOrNull("review_status"),
-                reviewerId = item.textOrNull("reviewer_id"),
-                editorId = item.textOrNull("editor_id"),
-                reviewerUsername = item.textOrNull("reviewer"),
+            }
+            if (!listError.isNullOrBlank() && listData != null) {
+                StatusBanner(
+                    message = listError.orEmpty(),
+                    isError = true,
+                    modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp),
+                )
+            }
+            AppHorizontalDivider()
+            val data = listData
+            when {
+                data == null && loading -> {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth().background(workspacePaperColor())) {
+                        HistoryLoadingSkeleton(modifier = Modifier.widthIn(max = 784.dp).align(Alignment.TopCenter).fillMaxWidth())
+                    }
+                }
+
+                data == null && listError != null -> {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CenteredStatePane(
+                            icon = Icons.Outlined.History,
+                            title = "无法加载历史版本",
+                            message = listError.orEmpty(),
+                            actionLabel = "重试",
+                            onAction = { refreshToken++ },
+                        )
+                    }
+                }
+
+                data == null -> {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CenteredStatePane(
+                            icon = Icons.Outlined.History,
+                            title = "还没有历史版本",
+                            message = "保存第一个版本后，可以在这里查看各版本之间的差异，并基于任意版本创建提案。",
+                        )
+                    }
+                }
+
+                mainLineRevisions.isEmpty() -> {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CenteredStatePane(
+                            icon = Icons.Outlined.History,
+                            title = "还没有历史版本",
+                            message = "保存第一个版本后，可以在这里查看各版本之间的差异，并基于任意版本创建提案。",
+                        )
+                    }
+                }
+
+                else -> {
+                    if (compact) {
+                        if (showCompactDetail) {
+                            RevisionDetailPane(
+                                data = data,
+                                revision = selectedRevision,
+                                snapshotLoad = selectedSnapshotLoad,
+                                diffResult = diffByData,
+                                selectedTime = selectedTime,
+                                viewMode = viewMode,
+                                canDiff = canCompareSelected,
+                                onViewModeChange = { viewMode = it },
+                                listState = detailListState,
+                                compact = true,
+                                busy = busy,
+                                onRestore = { confirmAction = HistoryConfirmAction.Restore(selectedRevision) },
+                                onRevertMerge = { confirmAction = HistoryConfirmAction.RevertMerge(selectedRevision) },
+                                onCreateProposal = {
+                                    onCreateProposal(selectedRevision.id, selectedRevision.displayTitle)
+                                },
+                                onRetrySnapshot = { retrySnapshot(selectedRevision.id) },
+                                onCopyDiff = ::copyDiff,
+                                modifier = Modifier.weight(1f).fillMaxWidth().background(workspacePaperColor()),
+                            )
+                        } else {
+                            RevisionListPane(
+                                revisions = mainLineRevisions,
+                                data = data,
+                                selectedRevisionId = selectedRevisionId,
+                                snapshotLoads = snapshotLoads,
+                                listState = listState,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                onSelect = { switchSelection(it, compact = true) },
+                            )
+                        }
+                    } else if (singleRevision) {
+                        RevisionDetailPane(
+                            data = data,
+                            revision = selectedRevision,
+                            snapshotLoad = selectedSnapshotLoad,
+                            diffResult = diffByData,
+                            selectedTime = selectedTime,
+                            viewMode = viewMode,
+                            canDiff = false,
+                            onViewModeChange = { viewMode = it },
+                            listState = detailListState,
+                            compact = false,
+                            busy = busy,
+                            onRestore = { confirmAction = HistoryConfirmAction.Restore(selectedRevision) },
+                            onRevertMerge = { confirmAction = HistoryConfirmAction.RevertMerge(selectedRevision) },
+                            onCreateProposal = {
+                                onCreateProposal(selectedRevision.id, selectedRevision.displayTitle)
+                            },
+                            onRetrySnapshot = { retrySnapshot(selectedRevision.id) },
+                            onCopyDiff = ::copyDiff,
+                            modifier = Modifier.weight(1f).fillMaxWidth().background(workspacePaperColor()),
+                        )
+                    } else {
+                        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            RevisionListPane(
+                                revisions = mainLineRevisions,
+                                data = data,
+                                selectedRevisionId = selectedRevisionId,
+                                snapshotLoads = snapshotLoads,
+                                listState = listState,
+                                modifier = Modifier.width(288.dp).fillMaxHeight(),
+                                onSelect = { switchSelection(it, compact = false) },
+                            )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .width(1.dp)
+                                        .fillMaxHeight()
+                                        .background(workspaceBorderColor()),
+                            )
+                            if (selectedRevision != null) {
+                                RevisionDetailPane(
+                                    data = data,
+                                    revision = selectedRevision,
+                                    snapshotLoad = selectedSnapshotLoad,
+                                    diffResult = diffByData,
+                                    selectedTime = selectedTime,
+                                    viewMode = viewMode,
+                                    canDiff = canCompareSelected,
+                                    onViewModeChange = { viewMode = it },
+                                    listState = detailListState,
+                                    compact = false,
+                                    busy = busy,
+                                    onRestore = { confirmAction = HistoryConfirmAction.Restore(selectedRevision) },
+                                    onRevertMerge = { confirmAction = HistoryConfirmAction.RevertMerge(selectedRevision) },
+                                    onCreateProposal = {
+                                        onCreateProposal(selectedRevision.id, selectedRevision.displayTitle)
+                                    },
+                                    onRetrySnapshot = { retrySnapshot(selectedRevision.id) },
+                                    onCopyDiff = ::copyDiff,
+                                    modifier = Modifier.weight(1f).fillMaxHeight().background(workspacePaperColor()),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val action = confirmAction
+        if (action != null) {
+            val time = remember(action.revision.createdAt) { revisionTimeLabel(action.revision.createdAt) }
+            val snapshot = snapshotLoads[action.revision.id]?.let { (it as? SnapshotLoad.Loaded)?.snapshot }
+            val isRevert = action is HistoryConfirmAction.RevertMerge
+            ArticleConfirmOverlay(
+                title = if (isRevert) "撤销此次合并？" else "恢复到此版本？",
+                message =
+                    if (isRevert) {
+                        "将撤销 ${time.absolute} 的合并，恢复到合并前的主线内容。合并后的版本仍保留在历史记录中；不会改变已发布文章。"
+                    } else {
+                        val wordText = snapshot?.let { "（${formatWordCount(it.wordCount)}）" }.orEmpty()
+                        "将把当前主线草稿恢复到 ${time.absolute} 保存的版本$wordText。当前版本会保留在历史记录中，之后仍可恢复；不会改变已发布文章。"
+                    },
+                confirmLabel = if (isRevert) "撤销合并" else "恢复到此版本",
+                busy = busy,
+                error = actionError,
+                onConfirm = { executeConfirmedAction(action) },
+                onDismiss = {
+                    if (!busy) {
+                        confirmAction = null
+                        actionError = null
+                    }
+                },
             )
         }
+    }
+}
 
-    Dialog(onDismissRequest = { if (!busy) onClose() }) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.92f),
-            shape = RoundedCornerShape(16.dp),
-            tonalElevation = 4.dp,
+@Composable
+private fun RevisionListPane(
+    revisions: List<RevisionSummary>,
+    data: ArticleHistoryList,
+    selectedRevisionId: String?,
+    snapshotLoads: Map<String, SnapshotLoad>,
+    listState: LazyListState,
+    onSelect: (RevisionSummary) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    LazyColumn(
+        state = listState,
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        items(items = revisions, key = { it.id }) { revision ->
+            val selected = revision.id == selectedRevisionId
+            val load = snapshotLoads[revision.id]
+            val snapshot = (load as? SnapshotLoad.Loaded)?.snapshot
+            val time = remember(revision.createdAt) { revisionTimeLabel(revision.createdAt) }
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) workspaceControlTrackColor() else Color.Transparent)
+                        .selectable(
+                            selected = selected,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(revision) },
+                        ).drawBehind {
+                            if (selected) {
+                                drawRect(
+                                    color = colors.primary,
+                                    topLeft = Offset.Zero,
+                                    size = Size(3.dp.toPx(), size.height),
+                                )
+                            }
+                        },
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = time.absolute,
+                            style = workspaceLabelStyle(),
+                            color = workspaceMutedColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        RevisionStateBadges(
+                            revision = revision,
+                            currentHeadId = data.mainHeadId,
+                            publishedRevisionId = data.publishedRevisionId,
+                            includeMerge = false,
+                        )
+                    }
+                    when (load) {
+                        is SnapshotLoad.Loaded -> {
+                            Text(
+                                text = load.snapshot.summary.ifBlank { "（无正文）" },
+                                style = workspaceSmallStyle(),
+                                color = colors.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val meta =
+                                buildList {
+                                    revision.authorName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                    snapshot?.let { add(formatWordCount(it.wordCount)) }
+                                    time.relative.takeIf { it.isNotBlank() }?.let { add(it) }
+                                }.joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Text(
+                                    text = meta,
+                                    style = workspaceLabelStyle(),
+                                    color = workspaceMutedColor(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        is SnapshotLoad.Error -> {
+                            Text(
+                                text = "无法读取此版本内容",
+                                style = workspaceSmallStyle(),
+                                color = workspaceMutedColor(),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        else -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SkeletonBlock(Modifier.fillMaxWidth(0.55f).height(12.dp))
+                                SkeletonBlock(Modifier.fillMaxWidth().height(12.dp))
+                                SkeletonBlock(Modifier.fillMaxWidth(0.72f).height(12.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RevisionDetailPane(
+    data: ArticleHistoryList,
+    revision: RevisionSummary,
+    snapshotLoad: SnapshotLoad?,
+    diffResult: RevisionDiffResult?,
+    selectedTime: RevisionTimeLabel,
+    viewMode: HistoryViewMode,
+    canDiff: Boolean,
+    onViewModeChange: (HistoryViewMode) -> Unit,
+    listState: LazyListState,
+    compact: Boolean,
+    busy: Boolean,
+    onRestore: () -> Unit,
+    onRevertMerge: () -> Unit,
+    onCreateProposal: () -> Unit,
+    onRetrySnapshot: () -> Unit,
+    onCopyDiff: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val snapshot = (snapshotLoad as? SnapshotLoad.Loaded)?.snapshot
+    val isCurrentHead = revision.id == data.mainHeadId
+    val isMergeHead = isCurrentHead && revision.mergeParentId != null
+    val initial = revision.parentId == null
+    val effectiveMode = if (canDiff) viewMode else HistoryViewMode.CONTENT
+    val diff = diffResult
+    val clipboardText =
+        remember(diff, selectedTime) {
+            diff?.asClipboardText(
+                baseLabel = "历史版本 ${selectedTime.compact}",
+                targetLabel = "当前草稿",
+            )
+        }
+    LaunchedEffect(revision.id, effectiveMode) {
+        listState.scrollToItem(0)
+    }
+    Column(modifier = modifier) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (compact) 16.dp else 24.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (isCurrentHead) "当前主线版本" else "历史版本",
+                        style = workspaceSectionTitleStyle(),
+                        color = colors.onSurface,
+                    )
+                    Text(
+                        text =
+                            buildList {
+                                add(selectedTime.absolute)
+                                revision.authorName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                snapshot?.let { add(formatWordCount(it.wordCount)) }
+                                if (initial) add("初始版本")
+                                add("只读")
+                            }.joinToString(" · "),
+                        style = workspaceSmallStyle(),
+                        color = workspaceMutedColor(),
+                    )
+                }
+                RevisionStateBadges(
+                    revision = revision,
+                    currentHeadId = data.mainHeadId,
+                    publishedRevisionId = data.publishedRevisionId,
+                    includeMerge = true,
+                )
+            }
+            if (canDiff) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "版本与提案",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                    WorkspaceUnderlineTabs(
+                        tabs = HistoryViewMode.entries.map { it.label },
+                        selectedIndex = effectiveMode.ordinal,
+                        onTabSelected = { index -> onViewModeChange(HistoryViewMode.entries[index]) },
+                        fillWidth = false,
                     )
-                    if (busy) {
-                        Text("处理中…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Box(Modifier.weight(1f))
-                    TextButton(onClick = { runAction { refreshList() } }, enabled = !busy) { Text("刷新") }
-                    TextButton(onClick = onClose, enabled = !busy) { Text("关闭") }
-                }
-                error?.let {
-                    Text(
-                        text = it,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    )
-                }
-                notice?.let {
-                    Text(
-                        text = it,
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    )
-                }
-                HorizontalDivider()
-                if (loading) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("正在加载版本记录…") }
-                } else {
-                    Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Column(
-                            modifier =
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(top = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text("版本记录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            if (revisions.isEmpty()) {
-                                Text(
-                                    "还没有保存的版本。点击顶部的保存按钮保存一个版本后，就可以在这里比较差异或创建提案。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            for (revision in revisions) {
-                                val isSelected = selectedRevisionId == revision.id
-                                Surface(
-                                    modifier =
-                                        Modifier.fillMaxWidth().clickable {
-                                            selectedRevisionId = revision.id
-                                            viewDiff = true
-                                            scope.launch {
-                                                try {
-                                                    ensureSnapshot(revision.id)
-                                                    revision.parentId?.let { parentId ->
-                                                        if (parentId != revision.id) ensureSnapshot(parentId)
-                                                    }
-                                                } catch (failure: Throwable) {
-                                                    error = failure.message ?: "加载版本失败"
-                                                }
-                                            }
-                                        },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color =
-                                        if (isSelected) {
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerLow
-                                        },
-                                ) {
-                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                revision.title,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            if (revision.id == publishedRevisionId) Badge("已发布")
-                                            if (revision.id == mainHeadId) Badge("当前")
-                                            if (revision.mergeParentId != null) Badge("合并")
-                                        }
-                                        Text(
-                                            buildString {
-                                                append(revision.id.take(8))
-                                                revision.authorName?.let { append(" · $it") }
-                                                if (revision.createdAt.isNotBlank()) append(" · ${revision.createdAt}")
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            if (owner && mainHeadId != null) {
-                                                TextButton(
-                                                    enabled = !busy,
-                                                    onClick = {
-                                                        runAction {
-                                                            val result =
-                                                                session.historyCommand {
-                                                                    put("action", "restore")
-                                                                    put("revisionId", revision.id)
-                                                                    put("targetId", mainHeadId)
-                                                                }
-                                                            result.textOrNull("roomId")?.let { onSwitchRoom(it, true) }
-                                                        }
-                                                    },
-                                                ) { Text("恢复此版本") }
-                                                if (revision.mergeParentId != null && revision.id == mainHeadId) {
-                                                    TextButton(
-                                                        enabled = !busy,
-                                                        onClick = {
-                                                            runAction {
-                                                                val result =
-                                                                    session.historyCommand {
-                                                                        put("action", "revert")
-                                                                        put("revisionId", revision.id)
-                                                                        put("targetId", mainHeadId)
-                                                                    }
-                                                                result.textOrNull("roomId")?.let { onSwitchRoom(it, true) }
-                                                            }
-                                                        },
-                                                    ) { Text("撤销合并") }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (owner) {
-                                HorizontalDivider()
-                                Text("创建协作提案", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = forkName,
-                                        onValueChange = { forkName = it.take(80) },
-                                        singleLine = true,
-                                        label = { Text("提案名称") },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Button(
-                                        enabled = !busy && forkName.isNotBlank() && selectedRevisionId != null,
-                                        onClick = {
-                                            val revisionId = selectedRevisionId ?: return@Button
-                                            runAction {
-                                                val result =
-                                                    session.historyCommand {
-                                                        put("action", "fork")
-                                                        put("revisionId", revisionId)
-                                                        put("name", forkName.trim())
-                                                    }
-                                                val roomId = result.textOrNull("roomId")
-                                                if (roomId != null) {
-                                                    forkName = ""
-                                                    onSwitchRoom(roomId, false)
-                                                }
-                                            }
-                                        },
-                                    ) { Text("从所选版本创建提案") }
-                                }
-                            }
-
-                            HorizontalDivider()
-                            Text("协作提案", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            if (proposalBranches.isEmpty()) {
-                                Text(
-                                    "还没有协作提案。可以从已保存的版本创建提案。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            for (branch in proposalBranches) {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                ) {
-                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                branch.name,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Badge(reviewStatusLabel(branch.reviewStatus))
-                                        }
-                                        Text(
-                                            buildString {
-                                                branch.headRevisionId?.let { append("版本 ${it.take(8)}") }
-                                                branch.reviewerUsername?.let { append(" · 审阅者 $it") }
-                                                branch.editorId?.let { append(" · 编辑者 ${it.take(8)}") }
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        if (owner) {
-                                            val inviteValue = inviteNames[branch.id].orEmpty()
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                OutlinedTextField(
-                                                    value = inviteValue,
-                                                    onValueChange = { inviteNames = inviteNames + (branch.id to it) },
-                                                    singleLine = true,
-                                                    label = { Text("编辑者用户名") },
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                TextButton(
-                                                    enabled = !busy,
-                                                    onClick = {
-                                                        runAction {
-                                                            session.historyCommand {
-                                                                put("action", "invite")
-                                                                put("branchId", branch.id)
-                                                                put("username", inviteValue.trim())
-                                                            }
-                                                            refreshList()
-                                                            notice = if (inviteValue.isBlank()) "已移除提案编辑者" else "已邀请编辑者"
-                                                        }
-                                                    },
-                                                ) { Text(if (inviteValue.isBlank()) "移除编辑" else "邀请编辑") }
-                                            }
-                                            val reviewerValue = reviewerNames[branch.id].orEmpty()
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                OutlinedTextField(
-                                                    value = reviewerValue,
-                                                    onValueChange = { reviewerNames = reviewerNames + (branch.id to it) },
-                                                    singleLine = true,
-                                                    label = { Text("审阅者用户名（可选）") },
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                TextButton(
-                                                    enabled = !busy && branch.headRevisionId != null,
-                                                    onClick = {
-                                                        runAction {
-                                                            session.historyCommand {
-                                                                put("action", "submit")
-                                                                put("branchId", branch.id)
-                                                                put("username", reviewerValue.trim())
-                                                            }
-                                                            refreshList()
-                                                        }
-                                                    },
-                                                ) { Text("送审") }
-                                            }
-                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                TextButton(
-                                                    enabled = !busy && branch.reviewStatus != "merged",
-                                                    onClick = {
-                                                        runAction {
-                                                            session.historyCommand {
-                                                                put("action", "withdraw")
-                                                                put("branchId", branch.id)
-                                                            }
-                                                            refreshList()
-                                                        }
-                                                    },
-                                                ) { Text("撤回审阅") }
-                                            }
-                                        }
-                                        val reviewable =
-                                            branch.headRevisionId != null &&
-                                                branch.reviewRevisionId == branch.headRevisionId &&
-                                                branch.reviewStatus == "pending"
-                                        if (reviewable) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Button(
-                                                    enabled = !busy && branch.headRevisionId != null,
-                                                    onClick = {
-                                                        val revisionId = branch.headRevisionId
-                                                        if (revisionId != null) {
-                                                            runAction {
-                                                                session.historyCommand {
-                                                                    put("action", "review")
-                                                                    put("branchId", branch.id)
-                                                                    put("revisionId", revisionId)
-                                                                    put("approve", true)
-                                                                }
-                                                                refreshList()
-                                                            }
-                                                        }
-                                                    },
-                                                ) { Text("通过审阅") }
-                                                OutlinedButton(
-                                                    enabled = !busy && branch.headRevisionId != null,
-                                                    onClick = {
-                                                        val revisionId = branch.headRevisionId
-                                                        if (revisionId != null) {
-                                                            runAction {
-                                                                session.historyCommand {
-                                                                    put("action", "review")
-                                                                    put("branchId", branch.id)
-                                                                    put("revisionId", revisionId)
-                                                                    put("approve", false)
-                                                                }
-                                                                refreshList()
-                                                            }
-                                                        }
-                                                    },
-                                                ) { Text("要求修改") }
-                                            }
-                                        }
-                                        Button(
-                                            enabled = !busy && branch.headRevisionId != null && branch.reviewStatus != "merged",
-                                            onClick = {
-                                                runAction {
-                                                    val result =
-                                                        session.historyCommand {
-                                                            put("action", "preview")
-                                                            put("branchId", branch.id)
-                                                        }
-                                                    preview = result
-                                                    previewBranchId = branch.id
-                                                    previewBaseId = null
-                                                    conflictChoices = emptyMap()
-                                                    selectedRevisionId = null
-                                                }
-                                            },
-                                        ) { Text("预览合并") }
-                                    }
-                                }
-                            }
-                        }
-
-                        Column(
-                            modifier =
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(top = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            val currentPreview = preview
-                            if (currentPreview != null && previewBranchId != null) {
-                                MergePreviewPane(
-                                    session = session,
-                                    preview = currentPreview,
-                                    branchId = previewBranchId!!,
-                                    choices = conflictChoices,
-                                    onChoicesChange = { conflictChoices = it },
-                                    onPreviewUpdate = { preview = it },
-                                    onDone = { roomId -> onSwitchRoom(roomId, true) },
-                                    onCancel = {
-                                        preview = null
-                                        previewBranchId = null
-                                        conflictChoices = emptyMap()
-                                    },
-                                    setError = { error = it },
-                                    setNotice = { notice = it },
-                                    runAction = ::runAction,
-                                )
-                            } else {
-                                val selectedId = selectedRevisionId
-                                if (selectedId == null) {
-                                    Text(
-                                        "选择一个版本查看内容或与上一版本比较差异。",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                } else {
-                                    val revision = revisions.firstOrNull { it.id == selectedId }
-                                    val snapshot = snapshots[selectedId]
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            snapshot?.textOrNull("title")?.ifBlank { "未命名" } ?: revision?.title ?: "版本",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (revision?.parentId != null) {
-                                            TextButton(onClick = { viewDiff = true }) { Text(if (viewDiff) "● 差异" else "差异") }
-                                        }
-                                        TextButton(onClick = { viewDiff = false }) { Text(if (!viewDiff) "● 内容" else "内容") }
-                                    }
-                                    if (snapshot == null) {
-                                        Text("正在加载版本…", style = MaterialTheme.typography.bodySmall)
-                                    } else if (viewDiff && revision?.parentId != null) {
-                                        val parentSnapshot = snapshots[revision.parentId]
-                                        if (parentSnapshot == null) {
-                                            LaunchedEffect(revision.parentId) {
-                                                runAction { ensureSnapshot(revision.parentId) }
-                                            }
-                                            Text("正在读取上一个版本…", style = MaterialTheme.typography.bodySmall)
-                                        } else {
-                                            RevisionDiffView(base = parentSnapshot, target = snapshot)
-                                        }
-                                    } else {
-                                        RevisionSnapshotView(snapshot = snapshot)
-                                    }
-                                    if (snapshot != null) {
-                                        Text(
-                                            "版本 ID：$selectedId",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Badge(text: String) {
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-    }
-}
-
-@Composable
-private fun MergePreviewPane(
-    session: ArticleNativeEditorSession,
-    preview: JsonObject,
-    branchId: String,
-    choices: Map<String, ConflictChoice>,
-    onChoicesChange: (Map<String, ConflictChoice>) -> Unit,
-    onPreviewUpdate: (JsonObject) -> Unit,
-    onDone: (String) -> Unit,
-    onCancel: () -> Unit,
-    setError: (String?) -> Unit,
-    setNotice: (String?) -> Unit,
-    runAction: (suspend () -> Unit) -> Unit,
-) {
-    val alternatives = preview.arrayOrEmpty("alternatives").mapNotNull { it as? JsonObject }
-    val conflicts = preview.arrayOrEmpty("conflicts").mapNotNull { it as? JsonObject }
-    val snapshot = preview["snapshot"] as? JsonObject
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("合并预览", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        TextButton(onClick = onCancel) { Text("取消预览") }
-    }
-    if (alternatives.isNotEmpty()) {
-        Text("请选择要比较的共同基础版本：", style = MaterialTheme.typography.bodySmall)
-        for (alternative in alternatives) {
-            val id = alternative.textOrNull("id") ?: continue
-            OutlinedButton(
-                onClick = {
-                    runAction {
-                        val result =
-                            session.historyCommand {
-                                put("action", "preview")
-                                put("branchId", branchId)
-                                put("baseId", id)
-                            }
-                        onPreviewUpdate(result)
-                        onChoicesChange(emptyMap())
-                    }
-                },
-            ) { Text("选择 ${alternative.textOrNull("title").orEmpty().ifBlank { id.take(8) }}") }
-        }
-        return
-    }
-
-    fun buildResolutions(): Map<String, JsonElement> {
-        val result = LinkedHashMap<String, JsonElement>()
-        for ((key, choice) in choices) {
-            result[key] =
-                buildJsonObject {
-                    put("side", choice.side)
-                    if (choice.side == "manual") {
-                        val parsed =
-                            runCatching {
-                                kotlinx.serialization.json.Json
-                                    .parseToJsonElement(choice.manualText)
-                            }.getOrElse { throw IllegalArgumentException("手动解决值不是有效的 JSON：$key") }
-                        put("value", parsed)
-                    }
-                }
-        }
-        return result
-    }
-    if (conflicts.isNotEmpty()) {
-        Text(
-            "存在 ${conflicts.size} 处冲突，请逐项选择保留主线、提案或手动编辑 JSON 值。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-        )
-        for (conflict in conflicts) {
-            val key = conflict.textOrNull("key") ?: continue
-            val choice = choices[key]
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(key, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "基础：${conflict["base"]?.toString() ?: "null"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    Text(
-                        "主线：${conflict["main"]?.toString() ?: "null"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    Text(
-                        "提案：${conflict["proposal"]?.toString() ?: "null"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { onChoicesChange(choices + (key to ConflictChoice("main"))) }) {
-                            Text(if (choice?.side == "main") "● 使用主线" else "使用主线")
-                        }
-                        TextButton(onClick = { onChoicesChange(choices + (key to ConflictChoice("proposal"))) }) {
-                            Text(if (choice?.side == "proposal") "● 使用提案" else "使用提案")
-                        }
-                        TextButton(
-                            onClick = {
-                                val defaultText =
-                                    choice?.manualText?.takeIf { it.isNotBlank() }
-                                        ?: conflict["main"]?.toString()
-                                        ?: conflict["proposal"]?.toString()
-                                        ?: "null"
-                                onChoicesChange(choices + (key to ConflictChoice("manual", defaultText)))
-                            },
-                        ) {
-                            Text(if (choice?.side == "manual") "● 手动编辑" else "手动编辑")
-                        }
-                    }
-                    if (choice?.side == "manual") {
-                        OutlinedTextField(
-                            value = choice.manualText,
-                            onValueChange = { onChoicesChange(choices + (key to ConflictChoice("manual", it))) },
-                            singleLine = false,
-                            label = { Text("手动解决 JSON") },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-        }
-        Button(
-            onClick = {
-                runAction {
-                    val resolutions =
-                        buildJsonObject {
-                            for ((key, value) in buildResolutions()) {
-                                put(key, value)
-                            }
-                        }
-                    val result =
-                        session.historyCommand {
-                            put("action", "preview")
-                            put("branchId", branchId)
-                            preview.textOrNull("baseId")?.let { put("baseId", it) }
-                            preview.textOrNull("sourceId")?.let { put("sourceId", it) }
-                            preview.textOrNull("targetId")?.let { put("targetId", it) }
-                            put("resolutions", resolutions)
-                        }
-                    onPreviewUpdate(result)
-                    setNotice(null)
-                }
-            },
-        ) { Text("应用冲突处理并重新预览") }
-        return
-    }
-    val mergedSnapshot = snapshot
-    if (mergedSnapshot != null) {
-        Text(
-            "合并结果：${mergedSnapshot.textOrNull("title").orEmpty().ifBlank { "未命名" }}",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        RevisionSnapshotView(snapshot = mergedSnapshot)
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-            onClick = {
-                runAction {
-                    val result =
-                        session.historyCommand {
-                            put("action", "merge")
-                            put("branchId", branchId)
-                            preview.textOrNull("baseId")?.let { put("baseId", it) }
-                            preview.textOrNull("sourceId")?.let { put("sourceId", it) }
-                            preview.textOrNull("targetId")?.let { put("targetId", it) }
-                            put(
-                                "resolutions",
-                                buildJsonObject {
-                                    for ((key, value) in buildResolutions()) put(key, value)
-                                },
+                    Spacer(Modifier.weight(1f))
+                    if (effectiveMode == HistoryViewMode.DIFF && clipboardText != null) {
+                        AppTooltip(text = "复制差异", position = AppTooltipPosition.Below) {
+                            WorkspaceIconButton(
+                                icon = Icons.Outlined.ContentCopy,
+                                contentDescription = "复制差异",
+                                onClick = { onCopyDiff(clipboardText) },
                             )
                         }
-                    val roomId = result.textOrNull("roomId")
-                    if (roomId != null) {
-                        onDone(roomId)
-                    } else {
-                        setError("合并未返回新的草稿房间")
                     }
                 }
-            },
-        ) { Text("合并到主线") }
-    }
-    Text(
-        "合并只更新主线草稿，不会直接发布文章。",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
-private fun RevisionSnapshotView(snapshot: JsonObject) {
-    val style = rememberTiptapDocumentStyle()
-    val document =
-        remember(snapshot) {
-            runCatching { TiptapCodec.decode(snapshot["content"] ?: JsonNull) }.getOrNull()
+            }
         }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        snapshot.textOrNull("title")?.takeIf { it.isNotBlank() }?.let { title ->
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        }
-        if (document != null) {
-            TiptapDocumentContent(
-                document = document,
-                style = style,
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
                 modifier =
                     Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(10.dp))
-                        .padding(12.dp),
-            )
-        } else {
-            Text("此版本内容为空或无法解析。", style = MaterialTheme.typography.bodySmall)
+                        .align(Alignment.TopCenter)
+                        .widthIn(max = TiptapDocumentLayout.ComfortableMaxWidth + 48.dp)
+                        .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                when (snapshotLoad) {
+                    is SnapshotLoad.Error -> {
+                        item(key = "snapshot-error") {
+                            Surface(
+                                color = colors.errorContainer,
+                                contentColor = colors.onErrorContainer,
+                                shape = MaterialTheme.shapes.medium,
+                                tonalElevation = 0.dp,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "无法读取此版本内容",
+                                        style = workspaceSectionTitleStyle(),
+                                    )
+                                    Text(
+                                        text = snapshotLoad.message,
+                                        style = workspaceSmallStyle(),
+                                        color = colors.onErrorContainer,
+                                    )
+                                    ChatAppButton(
+                                        onClick = onRetrySnapshot,
+                                        label = "重试",
+                                        style = ButtonStyle.TEXT,
+                                        size = ButtonSize.SM,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    is SnapshotLoad.Loaded -> {
+                        if (effectiveMode == HistoryViewMode.DIFF) {
+                            item(key = "diff") {
+                                if (diff == null) {
+                                    SnapshotLoadingSkeleton()
+                                } else {
+                                    RevisionDiffContent(
+                                        baseLabel = "历史版本 ${selectedTime.compact}",
+                                        targetLabel = "当前草稿",
+                                        lines = diff.lines,
+                                        emptyText = "与当前草稿没有差异。",
+                                    )
+                                }
+                            }
+                        } else {
+                            item(key = "content") {
+                                RevisionSnapshotCard(snapshot = snapshotLoad.snapshot)
+                            }
+                        }
+                    }
+
+                    else -> {
+                        item(key = "snapshot-loading") {
+                            SnapshotLoadingSkeleton()
+                        }
+                    }
+                }
+            }
         }
+        AppHorizontalDivider()
+        RevisionDetailFooter(
+            data = data,
+            snapshotLoaded = snapshot != null,
+            isCurrentHead = isCurrentHead,
+            isMergeHead = isMergeHead,
+            compact = compact,
+            busy = busy,
+            onRestore = onRestore,
+            onRevertMerge = onRevertMerge,
+            onCreateProposal = onCreateProposal,
+        )
     }
 }
 
-private sealed interface DiffOp {
-    data class Equal(
-        val text: String,
-    ) : DiffOp
-
-    data class Removed(
-        val text: String,
-    ) : DiffOp
-
-    data class Added(
-        val text: String,
-    ) : DiffOp
-
-    data class Changed(
-        val before: String,
-        val after: String,
-    ) : DiffOp
-}
-
 @Composable
-private fun RevisionDiffView(
-    base: JsonObject,
-    target: JsonObject,
+private fun RevisionDetailFooter(
+    data: ArticleHistoryList,
+    snapshotLoaded: Boolean,
+    isCurrentHead: Boolean,
+    isMergeHead: Boolean,
+    compact: Boolean,
+    busy: Boolean,
+    onRestore: () -> Unit,
+    onRevertMerge: () -> Unit,
+    onCreateProposal: () -> Unit,
 ) {
-    val ops = remember(base, target) { buildRevisionDiff(base, target) }
+    val colors = MaterialTheme.colorScheme
+    val owner = data.owner
+    val canRestore = owner && !isCurrentHead && snapshotLoaded && !busy && data.mainHeadId != null
+    val canPropose = owner && !busy
+    val canRevert = owner && isMergeHead && !busy && data.mainHeadId != null
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(10.dp))
-                .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = if (compact) 16.dp else 24.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (ops.isEmpty()) {
-            Text("这两个版本没有可见差异。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        for (op in ops) {
-            when (op) {
-                is DiffOp.Equal -> {
-                    Text(op.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!owner) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Lock,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = workspaceMutedColor(),
+                )
+                Text(
+                    text = "只读 · 仅文章所有者可以恢复版本或创建提案",
+                    style = workspaceSmallStyle(),
+                    color = workspaceMutedColor(),
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                val buttonSize = if (compact) ButtonSize.MD else ButtonSize.SM
+                if (isMergeHead) {
+                    ChatAppButton(
+                        onClick = onRevertMerge,
+                        label = "撤销合并",
+                        style = ButtonStyle.SECONDARY,
+                        size = buttonSize,
+                        enabled = canRevert,
+                        modifier = if (compact) Modifier.weight(1f) else Modifier,
+                        fullWidth = compact,
+                    )
                 }
-
-                is DiffOp.Removed -> {
-                    DiffLine("- ${op.text}", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+                if (!isCurrentHead) {
+                    ChatAppButton(
+                        onClick = onRestore,
+                        label = "恢复到此版本",
+                        style = ButtonStyle.SECONDARY,
+                        size = buttonSize,
+                        enabled = canRestore,
+                        modifier = if (compact) Modifier.weight(1f) else Modifier,
+                        fullWidth = compact,
+                    )
                 }
-
-                is DiffOp.Added -> {
-                    DiffLine("+ ${op.text}", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-
-                is DiffOp.Changed -> {
-                    DiffLine("- ${op.before}", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                    DiffLine("+ ${op.after}", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-                }
+                ChatAppButton(
+                    onClick = onCreateProposal,
+                    label = "以此版本创建提案",
+                    style = ButtonStyle.PRIMARY,
+                    size = buttonSize,
+                    enabled = canPropose,
+                    modifier = if (compact) Modifier.weight(1f) else Modifier,
+                    fullWidth = compact,
+                )
+            }
+            if (!snapshotLoaded && !isCurrentHead) {
+                Text(
+                    text = "版本内容尚未读取，暂时无法恢复。",
+                    style = workspaceLabelStyle(),
+                    color = workspaceMutedColor(),
+                )
             }
         }
     }
 }
-
-@Composable
-private fun DiffLine(
-    text: String,
-    background: androidx.compose.ui.graphics.Color,
-    foreground: androidx.compose.ui.graphics.Color,
-) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = foreground,
-        modifier = Modifier.fillMaxWidth().background(background, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-    )
-}
-
-private fun buildRevisionDiff(
-    base: JsonObject,
-    target: JsonObject,
-): List<DiffOp> {
-    val ops = mutableListOf<DiffOp>()
-    val baseTitle = base.textOrNull("title").orEmpty()
-    val targetTitle = target.textOrNull("title").orEmpty()
-    if (baseTitle != targetTitle) {
-        ops += DiffOp.Changed("标题：$baseTitle", "标题：$targetTitle")
-    }
-    val baseDoc = runCatching { TiptapCodec.decode(base["content"] ?: JsonNull) }.getOrNull()
-    val targetDoc = runCatching { TiptapCodec.decode(target["content"] ?: JsonNull) }.getOrNull()
-    if (baseDoc == null || targetDoc == null) {
-        if (baseDoc != targetDoc) ops += DiffOp.Changed(base["content"]?.toString() ?: "", target["content"]?.toString() ?: "")
-        return ops
-    }
-    val beforeBlocks = baseDoc.blocks
-    val afterBlocks = targetDoc.blocks
-    val beforeKeys = beforeBlocks.mapIndexed { index, block -> blockKey(block, index) }
-    val afterKeys = afterBlocks.mapIndexed { index, block -> blockKey(block, index) }
-    val dp = Array(beforeKeys.size + 1) { IntArray(afterKeys.size + 1) }
-    for (i in beforeKeys.lastIndex downTo 0) {
-        for (j in afterKeys.lastIndex downTo 0) {
-            dp[i][j] =
-                if (beforeKeys[i] == afterKeys[j]) {
-                    dp[i + 1][j + 1] + 1
-                } else {
-                    maxOf(dp[i + 1][j], dp[i][j + 1])
-                }
-        }
-    }
-    var i = 0
-    var j = 0
-    while (i < beforeBlocks.size || j < afterBlocks.size) {
-        when {
-            i < beforeBlocks.size && j < afterBlocks.size && beforeKeys[i] == afterKeys[j] -> {
-                if (beforeBlocks[i] != afterBlocks[j]) {
-                    ops += DiffOp.Changed(summarizeBlock(beforeBlocks[i]), summarizeBlock(afterBlocks[j]))
-                } else {
-                    ops += DiffOp.Equal(summarizeBlock(afterBlocks[j]))
-                }
-                i++
-                j++
-            }
-
-            i < beforeBlocks.size && (j >= afterBlocks.size || dp[i + 1][j] >= dp[i][j + 1]) -> {
-                ops += DiffOp.Removed(summarizeBlock(beforeBlocks[i]))
-                i++
-            }
-
-            else -> {
-                ops += DiffOp.Added(summarizeBlock(afterBlocks[j]))
-                j++
-            }
-        }
-    }
-    return ops
-}
-
-private fun blockKey(
-    block: com.github.woodsmarshes.chat.core.document.TiptapBlock,
-    index: Int,
-): String = block.blockId ?: "fallback:$index:${summarizeBlock(block)}"
-
-private fun summarizeBlock(block: com.github.woodsmarshes.chat.core.document.TiptapBlock): String {
-    val text =
-        block
-            .flattenedText()
-            .replace('\n', ' ')
-            .replace(Regex("\\s+"), " ")
-            .trim()
-    val prefix =
-        when (block) {
-            is com.github.woodsmarshes.chat.core.document.TiptapHeading -> "H${block.level} "
-            is com.github.woodsmarshes.chat.core.document.TiptapBlockquote -> "引用 "
-            is com.github.woodsmarshes.chat.core.document.TiptapBulletList -> "列表 "
-            is com.github.woodsmarshes.chat.core.document.TiptapOrderedList -> "有序列表 "
-            is com.github.woodsmarshes.chat.core.document.TiptapTaskList -> "任务 "
-            is com.github.woodsmarshes.chat.core.document.TiptapCodeBlock -> "代码 "
-            is com.github.woodsmarshes.chat.core.document.TiptapImage -> "图片 ${block.alt.orEmpty()} "
-            is com.github.woodsmarshes.chat.core.document.TiptapHorizontalRule -> "分割线"
-            else -> ""
-        }
-    return (prefix + text).take(200).ifBlank { "（空段落）" }
-}
-
-private fun reviewStatusLabel(status: String?): String =
-    when (status) {
-        "pending" -> "待审阅"
-        "approved" -> "已通过"
-        "changes_requested" -> "需修改"
-        "merged" -> "已合并"
-        "withdrawn" -> "已撤回"
-        null, "" -> "草稿"
-        else -> status
-    }
-
-private fun JsonObject.textOrNull(key: String): String? {
-    val element = this[key] ?: return null
-    if (element is JsonNull) return null
-    return (element as? JsonPrimitive)?.content
-}
-
-private fun JsonObject.arrayOrEmpty(key: String): JsonArray = this[key] as? JsonArray ?: JsonArray(emptyList())

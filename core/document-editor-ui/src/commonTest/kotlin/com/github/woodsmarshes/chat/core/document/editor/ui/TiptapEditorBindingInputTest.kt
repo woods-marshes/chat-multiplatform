@@ -99,6 +99,35 @@ class TiptapEditorBindingInputTest {
     }
 
     @Test
+    fun suppressedShortcutCharacterIsDroppedOnceAndNormalTypingStillWorks() {
+        val engine = twoParagraphEngine()
+        val binding = TiptapEditorBinding(engine)
+        binding.performCommand { setSelection(5, 5) }
+
+        binding.suppressNextTypedCharacter('1')
+        binding.state.edit {
+            replace(5, 5, "1")
+            selection = TextRange(6, 6)
+            binding.applyUserInput(this)
+        }
+
+        assertEquals("Hello\nWorld", engine.text)
+        assertEquals("Hello\nWorld", binding.state.text.toString())
+        assertEquals(TextRange(5, 5), binding.state.selection)
+        assertFalse(engine.hasPreview)
+
+        binding.state.edit {
+            replace(5, 5, "1")
+            selection = TextRange(6, 6)
+            binding.applyUserInput(this)
+        }
+
+        assertEquals("Hello1\nWorld", engine.text)
+        assertEquals("Hello1\nWorld", binding.state.text.toString())
+        assertEquals(TextRange(6, 6), binding.state.selection)
+    }
+
+    @Test
     fun pairedDelimiterCompletionStillRunsThroughBufferReconcile() {
         val engine = TiptapEditorState(TiptapDocument.blank())
         val binding = TiptapEditorBinding(engine)

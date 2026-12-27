@@ -1,16 +1,23 @@
 package com.github.woodsmarshes.chat.feature.article.ui.space
 
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleAuthorDto
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceArticleChoice
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceChange
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceChangeKind
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceReviewState
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceStatus
 import com.github.woodsmarshes.chat.core.data.repository.SpaceRequestError
+import com.github.woodsmarshes.chat.core.model.SimpleUser
 import com.github.woodsmarshes.chat.lyricist.Strings
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
+
+internal fun ArticleAuthorDto.displayNameOrUsername(): String = displayName?.takeIf { it.isNotBlank() } ?: username
+
+internal fun SimpleUser.displayNameOrUsername(): String = displayName?.takeIf { it.isNotBlank() } ?: username
 
 internal fun Strings.roleLabel(value: SpaceRole?): String =
     when (value) {
@@ -29,6 +36,36 @@ internal fun Strings.reviewLabel(value: SpaceReviewState): String =
         SpaceReviewState.PUBLISHED -> spacePublished
     }
 
+internal fun Strings.statusLabel(value: SpaceStatus): String =
+    when (value) {
+        SpaceStatus.DRAFT -> spaceStatusDraft
+        SpaceStatus.IN_REVIEW -> spaceStatusInReview
+        SpaceStatus.CHANGES_REQUESTED -> spaceStatusChangesRequested
+        SpaceStatus.APPROVED -> spaceStatusApproved
+        SpaceStatus.PUBLISHED -> spaceStatusPublished
+        SpaceStatus.UPDATED -> spaceStatusUpdated
+    }
+
+internal fun spaceStatusTone(value: SpaceStatus): SpaceBadgeTone =
+    when (value) {
+        SpaceStatus.DRAFT -> SpaceBadgeTone.NEUTRAL
+        SpaceStatus.IN_REVIEW -> SpaceBadgeTone.WARNING
+        SpaceStatus.CHANGES_REQUESTED -> SpaceBadgeTone.DANGER
+        SpaceStatus.APPROVED -> SpaceBadgeTone.SUCCESS
+        SpaceStatus.PUBLISHED -> SpaceBadgeTone.SUCCESS
+        SpaceStatus.UPDATED -> SpaceBadgeTone.ACCENT
+    }
+
+internal fun Strings.bookVisibilityLabel(
+    isPublic: Boolean,
+    discoverable: Boolean,
+): String =
+    when {
+        !isPublic -> spacePrivate
+        discoverable -> spacePublicDiscoverable
+        else -> spacePublic
+    }
+
 internal fun Strings.errorLabel(value: SpaceRequestError): String =
     when (value) {
         SpaceRequestError.LoadSpaces -> spaceErrorLoadSpaces
@@ -44,12 +81,14 @@ internal fun Strings.errorLabel(value: SpaceRequestError): String =
         SpaceRequestError.LoadFeed -> spaceErrorLoadFeed
         SpaceRequestError.LoadTags -> spaceErrorLoadTags
         SpaceRequestError.SaveTags -> spaceErrorSaveTags
+        SpaceRequestError.LoadChapter -> spaceErrorLoadChapter
     }
 
 /** Renders one structured difference; the contract no longer ships English sentences. */
 internal fun Strings.changeLabel(change: SpaceChange): String =
     when (change.kind) {
         SpaceChangeKind.TITLE -> "$spaceChangeTitle：${change.before ?: "—"} → ${change.after ?: change.label}"
+        SpaceChangeKind.DESCRIPTION -> "$spaceChangeDescription：${change.after?.ifBlank { "—" } ?: "—"}"
         SpaceChangeKind.VISIBILITY -> if (change.after == "true") spaceChangeVisibilityPublic else spaceChangeVisibilityPrivate
         SpaceChangeKind.DISCOVERABLE -> if (change.after == "true") spaceChangeDiscoverableOn else spaceChangeDiscoverableOff
         SpaceChangeKind.ADDED -> spaceChangeAdded(change.label)

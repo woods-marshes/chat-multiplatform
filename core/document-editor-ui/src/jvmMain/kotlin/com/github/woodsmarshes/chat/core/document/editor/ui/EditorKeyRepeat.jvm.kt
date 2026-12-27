@@ -5,4 +5,4 @@ import dev.nucleusframework.window.ExperimentalNucleusApi
 import dev.nucleusframework.window.tao.isRepeat
 
 @OptIn(ExperimentalNucleusApi::class)
-internal actual fun isAutoRepeatKeyEvent(event: KeyEvent): Boolean = event.isRepeat
+actual fun isAutoRepeatKeyEvent(event: KeyEvent): Boolean = event.isRepeat

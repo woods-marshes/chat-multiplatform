@@ -5,6 +5,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleFeedPage
 import com.github.woodsmarshes.chat.core.contract.dto.article.SaveSpaceDraft
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceArticleChoice
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceChapter
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceDraftChapter
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceManifest
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMember
@@ -115,7 +116,7 @@ class SpaceScreenStateHolderTest {
         }
 
     @Test
-    fun `reopening the workspace drops local edits and trusts the server`() =
+    fun `reopening the same workspace keeps unsaved local edits`() =
         runTest {
             val repository = FakeSpaceRepository(workspace())
             val holder = SpaceScreenStateHolder(repository)
@@ -124,7 +125,23 @@ class SpaceScreenStateHolderTest {
 
             holder.manage(spaceId)
 
+            assertEquals(edited, holder.state.value.draft)
+        }
+
+    @Test
+    fun `loading a different workspace trusts the server draft`() =
+        runTest {
+            val repository = FakeSpaceRepository(workspace())
+            val holder = SpaceScreenStateHolder(repository)
+            holder.manage(spaceId)
+            holder.change(edited)
+
+            val otherId = Uuid.parse("00000000-0000-0000-0000-0000000000c9")
+            repository.workspace = workspace().copy(draft = saved, draftToken = token)
+            holder.manage(otherId)
+
             assertEquals(saved, holder.state.value.draft)
+            assertEquals(otherId, holder.state.value.activeSpaceId)
         }
 
     // ── publish ──────────────────────────────────────────────────────────
@@ -241,6 +258,11 @@ class SpaceScreenStateHolderTest {
             return emptyList()
         }
 
+        override suspend fun draftChapter(
+            id: Uuid,
+            entry: Uuid,
+        ): SpaceDraftChapter = error("not used")
+
         override suspend fun save(
             id: Uuid,
             draft: SaveSpaceDraft,
@@ -288,6 +310,7 @@ class SpaceScreenStateHolderTest {
         override suspend fun feed(
             cursor: ArticleFeedCursor?,
             tag: String?,
+            standalone: Boolean,
         ): ArticleFeedPage {
             check()
             return ArticleFeedPage(emptyList(), null)

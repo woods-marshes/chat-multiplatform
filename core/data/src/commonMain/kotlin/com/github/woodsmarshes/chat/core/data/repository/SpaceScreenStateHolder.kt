@@ -5,6 +5,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleFeedItem
 import com.github.woodsmarshes.chat.core.contract.dto.article.SaveSpaceDraft
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceArticleChoice
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceChapter
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceDraftChapter
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceManifest
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMember
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRelease
@@ -33,16 +34,21 @@ enum class SpaceRequestError {
     LoadFeed,
     LoadTags,
     SaveTags,
+    LoadChapter,
 }
 
 data class SpaceScreenState(
     val publicSpaces: List<SpaceSummary> = emptyList(),
     val mySpaces: List<SpaceSummary> = emptyList(),
     val workspace: SpaceWorkspace? = null,
+    val activeSpaceId: Uuid? = null,
     val draft: SpaceManifest? = null,
     val choices: List<SpaceArticleChoice> = emptyList(),
     val release: SpaceRelease? = null,
     val chapter: SpaceChapter? = null,
+    val chapterEntryId: Uuid? = null,
+    val draftChapter: SpaceDraftChapter? = null,
+    val draftChapterEntryId: Uuid? = null,
     val feed: List<ArticleFeedItem> = emptyList(),
     val cursor: ArticleFeedCursor? = null,
     val filter: String? = null,
@@ -76,11 +82,28 @@ class SpaceScreenStateHolder(
                 current.copy(
                     mySpaces = current.mySpaces.filterNot { it.id == id },
                     publicSpaces = current.publicSpaces.filterNot { it.id == id },
+                    activeSpaceId = current.activeSpaceId.takeUnless { it == id },
+                    workspace = current.workspace.takeUnless { current.activeSpaceId == id },
+                    draft = current.draft.takeUnless { current.activeSpaceId == id },
+                    draftChapter = current.draftChapter.takeUnless { current.activeSpaceId == id },
+                    draftChapterEntryId = current.draftChapterEntryId.takeUnless { current.activeSpaceId == id },
                 )
             }
         } != null
 
-    suspend fun manage(id: Uuid) = request(SpaceRequestError.OpenWorkspace) { reload(id) }
+    suspend fun manage(id: Uuid) =
+        request(SpaceRequestError.OpenWorkspace) {
+            // Returning from a preview routes through manage() again; keep unsaved local edits.
+            val keepDraft = state.value.activeSpaceId == id
+            reload(id, keepDraft = keepDraft)
+            mutable.update {
+                it.copy(
+                    activeSpaceId = id,
+                    draftChapter = it.draftChapter.takeIf { chapter -> keepDraft && it.draftChapterEntryId != null },
+                    draftChapterEntryId = it.draftChapterEntryId.takeIf { keepDraft },
+                )
+            }
+        }
 
     private suspend fun reload(
         id: Uuid,
@@ -92,6 +115,10 @@ class SpaceScreenStateHolder(
         val local = state.value.draft
         val draft = if (keepDraft && local != null && workspace.draft != null) local else workspace.draft
         mutable.update { it.copy(workspace = workspace, draft = draft, choices = choices) }
+    }
+
+    fun clearError() {
+        mutable.update { it.copy(error = null) }
     }
 
     fun change(draft: SpaceManifest) {
@@ -163,11 +190,23 @@ class SpaceScreenStateHolder(
     ) = request(SpaceRequestError.Unavailable) {
         if (entry == null) {
             val snapshot = repository.read(id, restricted, release)
-            mutable.update { it.copy(release = snapshot, chapter = null) }
+            mutable.update { it.copy(release = snapshot, chapter = null, chapterEntryId = null) }
         } else {
             val chapter = repository.chapter(id, entry, release, restricted)
-            mutable.update { it.copy(release = chapter.release, chapter = chapter) }
+            mutable.update { it.copy(release = chapter.release, chapter = chapter, chapterEntryId = entry) }
         }
+    }
+
+    suspend fun loadDraftChapter(
+        id: Uuid,
+        entryId: Uuid,
+    ) = request(SpaceRequestError.LoadChapter) {
+        val chapter = repository.draftChapter(id, entryId)
+        mutable.update { it.copy(draftChapter = chapter, draftChapterEntryId = entryId) }
+    }
+
+    fun clearDraftChapter() {
+        mutable.update { it.copy(draftChapter = null, draftChapterEntryId = null) }
     }
 
     suspend fun feed(
@@ -176,7 +215,7 @@ class SpaceScreenStateHolder(
     ) = request(SpaceRequestError.LoadFeed) {
         val current = state.value
         if (more && current.cursor == null) return@request
-        val result = repository.feed(current.cursor.takeIf { more }, tag)
+        val result = repository.feed(current.cursor.takeIf { more }, tag, standalone = true)
         val items = (if (more) current.feed + result.items else result.items).distinctBy { it.id }
         mutable.update { it.copy(feed = items, cursor = result.next, filter = tag) }
     }

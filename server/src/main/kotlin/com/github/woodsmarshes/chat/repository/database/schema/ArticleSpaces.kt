@@ -15,6 +15,7 @@ object ArticleSpaces : UuidTable("article_spaces") {
     val draftToken = uuid("draft_token")
     val reviewId = uuid("review_id").nullable()
     val publishedId = uuid("published_id").nullable()
+    val updatedAt = timestamp("updated_at").nullable()
 }
 
 object ArticleSpaceMembers : Table("article_space_members") {

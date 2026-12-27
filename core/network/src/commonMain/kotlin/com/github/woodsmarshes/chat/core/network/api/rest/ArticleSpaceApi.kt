@@ -7,6 +7,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleTags
 import com.github.woodsmarshes.chat.core.contract.dto.article.SaveSpaceDraft
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceArticleChoice
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceChapter
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceDraftChapter
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceDraftToken
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMember
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRelease
@@ -89,6 +90,18 @@ class ArticleSpaceApi(
         draft: SaveSpaceDraft,
     ): SpaceDraftToken = client.post(V1.Spaces.Id.Draft(V1.Spaces.Id(id = id))) { setBody(draft) }.body()
 
+    suspend fun draftChapter(
+        id: Uuid,
+        entryId: Uuid,
+    ): SpaceDraftChapter =
+        client
+            .get(
+                V1.Spaces.Id.Draft.Chapter(
+                    V1.Spaces.Id.Draft(V1.Spaces.Id(id = id)),
+                    entryId,
+                ),
+            ).body()
+
     suspend fun member(
         id: Uuid,
         member: SpaceMember,
@@ -131,5 +144,15 @@ class ArticleSpaceApi(
     suspend fun feed(
         cursor: ArticleFeedCursor?,
         tag: String?,
-    ): ArticleFeedPage = client.get(V1.ArticleFeed(beforeTime = cursor?.time?.toString(), beforeId = cursor?.id, tag = tag)).body()
+        standalone: Boolean = false,
+    ): ArticleFeedPage =
+        client
+            .get(
+                V1.ArticleFeed(
+                    beforeTime = cursor?.time?.toString(),
+                    beforeId = cursor?.id,
+                    tag = tag,
+                    standalone = standalone.takeIf { it },
+                ),
+            ).body()
 }

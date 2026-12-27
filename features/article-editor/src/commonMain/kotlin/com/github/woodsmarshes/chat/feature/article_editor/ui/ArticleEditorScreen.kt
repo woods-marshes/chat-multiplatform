@@ -13,24 +13,37 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
-import com.github.woodsmarshes.chat.core.ui.components.AppProgressIndicator
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.state.ErrorContent
 import com.github.woodsmarshes.chat.core.ui.components.state.LoadingContent
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarConfig
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarDataSource
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarScope
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.defaultEditorQuickBarConfig
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.normalizeEditorQuickBarConfig
+import kotlinx.coroutines.flow.collect
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import kotlin.uuid.Uuid
@@ -43,126 +56,194 @@ fun ArticleEditorScreen(
     modifier: Modifier = Modifier,
     articleId: Uuid? = null,
     invitedRoom: String? = null,
-    viewModel: ArticleEditorViewModel = koinViewModel { parametersOf(articleId, invitedRoom) },
+    viewModel: ArticleEditorViewModel =
+        koinViewModel(
+            key = "editor_${articleId}_$invitedRoom",
+        ) {
+            parametersOf(articleId, invitedRoom)
+        },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val quickBarStore = koinInject<EditorQuickBarDataSource>()
     val strings = LocalStrings.current
     val currentOnPublished by rememberUpdatedState(onPublished)
+    val quickBarScope =
+        remember(uiState.serverInstance, uiState.accountId) {
+            EditorQuickBarScope(serverBaseUrl = uiState.serverInstance, actorId = uiState.accountId)
+        }
+    var quickBarConfig by remember(quickBarStore, quickBarScope) {
+        mutableStateOf<EditorQuickBarConfig?>(null)
+    }
+    var pendingConfigWrites by remember(quickBarStore, quickBarScope) {
+        mutableIntStateOf(0)
+    }
+    LaunchedEffect(quickBarStore, quickBarScope) {
+        quickBarStore.config(quickBarScope).collect { loaded ->
+            if (pendingConfigWrites == 0) {
+                quickBarConfig = loaded
+            }
+        }
+    }
+
+    fun updateQuickBarConfig(config: EditorQuickBarConfig) {
+        val normalized = normalizeEditorQuickBarConfig(config)
+        quickBarConfig = normalized
+        pendingConfigWrites += 1
+        quickBarStore.saveInBackground(quickBarScope, normalized) {
+            pendingConfigWrites = (pendingConfigWrites - 1).coerceAtLeast(0)
+        }
+    }
 
     val canSave = uiState.canSave && !uiState.isSaving
     val imageUploadUrl = uiState.serverInstance?.trimEnd('/')?.let { "$it/v1/files/article-image" }
     val isReviewInvite = invitedRoom?.startsWith("review:") == true
     val canEdit = !isReviewInvite
     val canPublish = invitedRoom == null && !uiState.isProposalRoom
+    val loadFailed = uiState.error != null && uiState.roomId == null
+    val activeQuickBarConfig = quickBarConfig
+    val showViewControls =
+        isNativeArticleEditorEnabled() &&
+            activeQuickBarConfig != null &&
+            uiState.roomId != null &&
+            !loadFailed
+    val windowInfo = LocalWindowInfo.current
+    val density = LocalDensity.current
+    val compactChrome by remember(windowInfo, density) {
+        derivedStateOf {
+            isCompactEditorChrome(windowInfo.containerSize.width, density)
+        }
+    }
 
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            ChatTopAppBar(
-                title =
-                    when {
-                        isReviewInvite -> strings.spaceReview
-                        invitedRoom != null -> strings.articleEditTitle
-                        uiState.isNew -> strings.articleNewTitle
-                        else -> strings.articleEditTitle
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                ChatTopAppBar(
+                    title =
+                        when {
+                            isReviewInvite -> strings.spaceReview
+                            invitedRoom != null -> strings.articleEditTitle
+                            uiState.isNew -> strings.articleNewTitle
+                            else -> strings.articleEditTitle
+                        },
+                    showBackButton = true,
+                    onBackClick = onBack,
+                    actions = {
+                        if (showViewControls && !compactChrome) {
+                            EditorVisibilityButtons(
+                                config = activeQuickBarConfig,
+                                showFormatToggle = !isReviewInvite,
+                                onConfigChange = ::updateQuickBarConfig,
+                            )
+                        }
+                        if (canEdit) {
+                            TextButton(
+                                onClick = { viewModel.saveArticle(ArticleStatus.DRAFT) },
+                                enabled = canSave,
+                            ) { Text(strings.articleSaveVersion) }
+                        }
+                        if (canPublish) {
+                            androidx.compose.material3.Button(
+                                onClick = { viewModel.saveArticle(ArticleStatus.PUBLISHED) },
+                                enabled = canSave,
+                            ) { Text(strings.articlePublish) }
+                        }
                     },
-                showBackButton = true,
-                onBackClick = onBack,
-                actions = {
-                    if (canEdit) {
-                        TextButton(
-                            onClick = { viewModel.saveArticle(ArticleStatus.DRAFT) },
-                            enabled = canSave,
-                        ) { Text(strings.articleSaveVersion) }
+                )
+            },
+        ) { innerPadding ->
+            if (uiState.isLoading || activeQuickBarConfig == null) {
+                LoadingContent(modifier = Modifier.fillMaxSize().padding(innerPadding))
+            } else if (loadFailed) {
+                ErrorContent(
+                    message = uiState.error.orEmpty(),
+                    modifier = Modifier.fillMaxSize().padding(innerPadding),
+                    onRetry = viewModel::reload,
+                )
+            } else {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .consumeWindowInsets(innerPadding)
+                            .imePadding(),
+                ) {
+                    key(uiState.sessionGeneration, uiState.serverInstance, uiState.accountId, uiState.roomId) {
+                        if (isNativeArticleEditorEnabled()) {
+                            val nativeEditorSessionProvider = viewModel.nativeEditorSessionProvider
+                            CompositionLocalProvider(
+                                LocalNativeEditorSessionProvider provides nativeEditorSessionProvider,
+                            ) {
+                                NativeArticleEditorHost(
+                                    initialTitle = "",
+                                    initialJsonStr = "{}",
+                                    saveRequestId = uiState.saveRequestId,
+                                    onSaveReady = viewModel::onSaveReady,
+                                    onSaveResult = viewModel::onSaveResult,
+                                    onMainRoomChanged = viewModel::onMainRoomChanged,
+                                    onProposalRoomOpened = viewModel::onProposalRoomOpened,
+                                    collabUrl = uiState.collabUrl,
+                                    roomId = uiState.roomId,
+                                    token = uiState.token,
+                                    refreshToken = viewModel::refreshCollabToken,
+                                    imageUploadUrl = imageUploadUrl,
+                                    userInfoName = uiState.userInfoName,
+                                    userInfoColor = uiState.userInfoColor,
+                                    modifier = Modifier.fillMaxSize(),
+                                    recoveryActor = uiState.accountId,
+                                    recoveryInstance = uiState.serverInstance,
+                                    offlineEntry = !uiState.isLoaded,
+                                    quickBarConfig = activeQuickBarConfig,
+                                    onQuickBarConfigChange = ::updateQuickBarConfig,
+                                    showCompactVisibilityControls = compactChrome,
+                                    errorMessage = uiState.error,
+                                    initialMainRoomId = if (invitedRoom == null) uiState.roomId else null,
+                                )
+                            }
+                        } else {
+                            TiptapEditorWebView(
+                                initialTitle = "",
+                                initialJsonStr = "{}",
+                                saveRequestId = uiState.saveRequestId,
+                                onSaveReady = viewModel::onSaveReady,
+                                onSaveResult = viewModel::onSaveResult,
+                                onMainRoomChanged = viewModel::onMainRoomChanged,
+                                collabUrl = uiState.collabUrl,
+                                roomId = uiState.roomId,
+                                token = uiState.token,
+                                imageUploadUrl = imageUploadUrl,
+                                userInfoName = uiState.userInfoName,
+                                userInfoColor = uiState.userInfoColor,
+                                modifier = Modifier.fillMaxSize(),
+                                recoveryActor = uiState.accountId,
+                                recoveryInstance = uiState.serverInstance,
+                                offlineEntry = !uiState.isLoaded,
+                            )
+                        }
                     }
-                    if (canPublish) {
-                        androidx.compose.material3.Button(
-                            onClick = { viewModel.saveArticle(ArticleStatus.PUBLISHED) },
-                            enabled = canSave,
-                        ) { Text(strings.articlePublish) }
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        val loadFailed = uiState.error != null && uiState.roomId == null
-        if (uiState.isLoading) {
-            LoadingContent(modifier = Modifier.fillMaxSize().padding(innerPadding))
-        } else if (loadFailed) {
-            ErrorContent(
-                message = uiState.error.orEmpty(),
-                modifier = Modifier.fillMaxSize().padding(innerPadding),
-                onRetry = viewModel::reload,
-            )
-        } else {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .consumeWindowInsets(innerPadding)
-                        .imePadding(),
-            ) {
-                key(uiState.sessionGeneration, uiState.serverInstance, uiState.accountId, uiState.roomId) {
-                    if (isNativeArticleEditorEnabled()) {
-                        NativeArticleEditorHost(
-                            initialTitle = "",
-                            initialJsonStr = "{}",
-                            saveRequestId = uiState.saveRequestId,
-                            onSaveReady = viewModel::onSaveReady,
-                            onSaveResult = viewModel::onSaveResult,
-                            onMainRoomChanged = viewModel::onMainRoomChanged,
-                            onProposalRoomOpened = viewModel::onProposalRoomOpened,
-                            collabUrl = uiState.collabUrl,
-                            roomId = uiState.roomId,
-                            token = uiState.token,
-                            refreshToken = viewModel::refreshCollabToken,
-                            imageUploadUrl = imageUploadUrl,
-                            userInfoName = uiState.userInfoName,
-                            userInfoColor = uiState.userInfoColor,
-                            modifier = Modifier.fillMaxSize(),
-                            recoveryActor = uiState.accountId,
-                            recoveryInstance = uiState.serverInstance,
-                            offlineEntry = !uiState.isLoaded,
-                        )
-                    } else {
-                        TiptapEditorWebView(
-                            initialTitle = "",
-                            initialJsonStr = "{}",
-                            saveRequestId = uiState.saveRequestId,
-                            onSaveReady = viewModel::onSaveReady,
-                            onSaveResult = viewModel::onSaveResult,
-                            onMainRoomChanged = viewModel::onMainRoomChanged,
-                            collabUrl = uiState.collabUrl,
-                            roomId = uiState.roomId,
-                            token = uiState.token,
-                            imageUploadUrl = imageUploadUrl,
-                            userInfoName = uiState.userInfoName,
-                            userInfoColor = uiState.userInfoColor,
-                            modifier = Modifier.fillMaxSize(),
-                            recoveryActor = uiState.accountId,
-                            recoveryInstance = uiState.serverInstance,
-                            offlineEntry = !uiState.isLoaded,
-                        )
-                    }
-                }
-                val error = uiState.error
-                if (error != null) {
-                    Surface(
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp).padding(bottom = 56.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        tonalElevation = 2.dp,
-                    ) {
-                        Text(
-                            text = error,
-                            style = MaterialTheme.typography.bodySmall,
+                    val error = uiState.error
+                    if (error != null && !isNativeArticleEditorEnabled()) {
+                        Surface(
                             modifier =
                                 Modifier
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                                    .semantics { liveRegion = LiveRegionMode.Polite },
-                        )
+                                    .align(Alignment.BottomCenter)
+                                    .padding(horizontal = 16.dp)
+                                    .padding(bottom = 96.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            tonalElevation = 2.dp,
+                        ) {
+                            Text(
+                                text = error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier =
+                                    Modifier
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
                     }
                 }
             }

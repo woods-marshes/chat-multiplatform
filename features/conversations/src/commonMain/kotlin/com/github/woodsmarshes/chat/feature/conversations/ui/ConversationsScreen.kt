@@ -79,6 +79,7 @@ import io.github.vinceglb.filekit.dialogs.FileKitMode
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.readBytes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -111,9 +112,16 @@ fun ConversationsScreen(
             onResult = { file ->
                 if (file != null) {
                     scope.launch {
-                        runCatching { file.readBytes() }
-                            .onSuccess { bytes -> viewModel.onGroupAvatarSelected(bytes) }
-                            .onFailure { e -> log.warn(e) { "failed to read picked group avatar" } }
+                        val bytes =
+                            try {
+                                file.readBytes()
+                            } catch (cancel: CancellationException) {
+                                throw cancel
+                            } catch (e: Throwable) {
+                                log.warn(e) { "failed to read picked group avatar" }
+                                return@launch
+                            }
+                        viewModel.onGroupAvatarSelected(bytes)
                     }
                 }
             },

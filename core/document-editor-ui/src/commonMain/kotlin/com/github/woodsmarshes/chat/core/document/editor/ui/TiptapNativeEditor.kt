@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,13 +31,19 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
@@ -56,14 +63,20 @@ import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.document.TiptapCodeToken
 import com.github.woodsmarshes.chat.core.document.TiptapCodeTokenCache
 import com.github.woodsmarshes.chat.core.document.TiptapImage
+import com.github.woodsmarshes.chat.core.document.TiptapMark
 import com.github.woodsmarshes.chat.core.document.editor.EditorClipboardContent
 import com.github.woodsmarshes.chat.core.document.editor.TiptapEditorState
+import com.github.woodsmarshes.chat.core.document.editor.linkAtCharacterOffset
 import com.github.woodsmarshes.chat.core.document.editor.toggleTaskItemCheckedAt
 import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentLineHeightStyle
 import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentStyle
 import com.github.woodsmarshes.chat.core.document.ui.rememberTiptapDocumentStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.input.key.isAltPressed as keyIsAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed as keyIsCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed as keyIsMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed as keyIsShiftPressed
 
 /** Remembers a binding for [engine] and starts its state observers. */
 @Composable
@@ -112,7 +125,12 @@ fun TiptapNativeEditor(
     clipboard: EditorClipboard? = null,
     focusRequester: FocusRequester? = null,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
+    onShortcutKeyEvent: ((KeyEvent) -> Boolean)? = null,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
+    onLinkClick: ((TiptapMark.Link) -> Unit)? = null,
 ) {
+    val currentShortcutKeyEvent = rememberUpdatedState(onShortcutKeyEvent)
+    val currentOnLinkClick = rememberUpdatedState(onLinkClick)
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val platformClipboard = rememberEditorClipboard()
@@ -196,6 +214,11 @@ fun TiptapNativeEditor(
                         var activeTargetRect: Rect? = null
                         var activeTapAction: (() -> Unit)? = null
                         var activeDownUptimeMillis = 0L
+                        var pendingLinkPointerId: PointerId? = null
+                        var pendingLinkTracker: EditorTapGestureTracker? = null
+                        var pendingLinkRawOffset: Int? = null
+                        var pendingLinkMark: TiptapMark.Link? = null
+                        var pendingLinkDownUptimeMillis = 0L
 
                         fun rootPositionOf(position: Offset): Offset? = editorCoordinates?.takeIf { it.isAttached }?.localToRoot(position)
 
@@ -208,6 +231,62 @@ fun TiptapNativeEditor(
                             )
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val pendingLinkId = pendingLinkPointerId
+                            if (pendingLinkId != null) {
+                                val tracker = pendingLinkTracker
+                                val change = event.changes.firstOrNull { it.id == pendingLinkId }
+                                if (tracker == null) {
+                                    pendingLinkPointerId = null
+                                    pendingLinkTracker = null
+                                    pendingLinkRawOffset = null
+                                    pendingLinkMark = null
+                                    continue
+                                }
+                                if (change == null) {
+                                    if (event.changes.none { it.pressed }) {
+                                        pendingLinkPointerId = null
+                                        pendingLinkTracker = null
+                                        pendingLinkRawOffset = null
+                                        pendingLinkMark = null
+                                    }
+                                    continue
+                                }
+                                if (event.changes.any { it.id != pendingLinkId && it.pressed }) {
+                                    tracker.cancel()
+                                }
+                                if (
+                                    change.uptimeMillis - pendingLinkDownUptimeMillis >=
+                                    viewConfiguration.longPressTimeoutMillis
+                                ) {
+                                    tracker.cancel()
+                                }
+                                if (change.pressed) {
+                                    tracker.move(
+                                        positionInRoot = rootPositionOf(change.position),
+                                        positionLocal = change.position,
+                                    )
+                                } else {
+                                    val triggered =
+                                        tracker.finish(
+                                            upInRoot = rootPositionOf(change.position),
+                                            upLocal = change.position,
+                                            upInsideTarget = true,
+                                            upConsumed = false,
+                                            upUptimeMillis = change.uptimeMillis,
+                                        )
+                                    val link = pendingLinkMark
+                                    val rawOffset = pendingLinkRawOffset
+                                    pendingLinkPointerId = null
+                                    pendingLinkTracker = null
+                                    pendingLinkRawOffset = null
+                                    pendingLinkMark = null
+                                    if (triggered && link != null && rawOffset != null) {
+                                        binding.performCommand { setSelection(rawOffset, rawOffset) }
+                                        currentOnLinkClick.value?.invoke(link)
+                                    }
+                                }
+                                continue
+                            }
                             val pointerId = activePointerId
                             if (pointerId == null) {
                                 val down =
@@ -239,7 +318,43 @@ fun TiptapNativeEditor(
                                     } else {
                                         null
                                     }
-                                if (copyTarget == null && checkboxTarget == null) continue
+                                if (copyTarget == null && checkboxTarget == null) {
+                                    if (!readOnly && currentOnLinkClick.value != null) {
+                                        val linkTracker =
+                                            EditorTapGestureTracker(
+                                                touchSlop = viewConfiguration.touchSlop,
+                                                longPressTimeoutMillis = viewConfiguration.longPressTimeoutMillis,
+                                            )
+                                        linkTracker.begin(
+                                            primaryPress =
+                                                down.type != PointerType.Mouse ||
+                                                    event.buttons.isPrimaryPressed,
+                                            shiftPressed = event.keyboardModifiers.isShiftPressed,
+                                            stoppedByScroll =
+                                                down.isConsumed || scrollState.isScrollInProgress,
+                                            downInRoot = rootPositionOf(down.position),
+                                            downLocal = down.position,
+                                            uptimeMillis = down.uptimeMillis,
+                                        )
+                                        if (linkTracker.isTapCandidateSoFar) {
+                                            val hit =
+                                                findEditorLinkHit(
+                                                    layout = layout,
+                                                    plan = plan,
+                                                    position = pointerLayoutPosition,
+                                                    engine = binding.engine,
+                                                )
+                                            if (hit != null) {
+                                                pendingLinkPointerId = down.id
+                                                pendingLinkTracker = linkTracker
+                                                pendingLinkRawOffset = hit.rawOffset
+                                                pendingLinkMark = hit.link
+                                                pendingLinkDownUptimeMillis = down.uptimeMillis
+                                            }
+                                        }
+                                    }
+                                    continue
+                                }
                                 val tracker =
                                     EditorTapGestureTracker(
                                         touchSlop = viewConfiguration.touchSlop,
@@ -369,8 +484,20 @@ fun TiptapNativeEditor(
                         } else {
                             Modifier
                         },
+                    ).then(
+                        if (onFocusChanged != null) {
+                            Modifier.onFocusChanged { onFocusChanged(it.isFocused) }
+                        } else {
+                            Modifier
+                        },
                     ).onPreviewKeyEvent { event ->
-                        if (
+                        if (event.type == KeyEventType.KeyDown) {
+                            binding.clearSuppressedTypedCharacter()
+                        }
+                        if (currentShortcutKeyEvent.value?.invoke(event) == true) {
+                            altDigitCharacter(event)?.let(binding::suppressNextTypedCharacter)
+                            true
+                        } else if (
                             handleEditorArrowKeyEvent(
                                 binding = binding,
                                 event = event,
@@ -493,6 +620,70 @@ fun TiptapNativeEditor(
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp),
             )
         }
+    }
+}
+
+private data class EditorLinkHit(
+    val rawOffset: Int,
+    val link: TiptapMark.Link,
+)
+
+/**
+ * Resolves the exact text character under a pointer position before reading its link mark.
+ *
+ * [TextLayoutResult.getOffsetForPosition] returns the nearest caret boundary, which is ambiguous
+ * on the left edge of a link or just after its last character. Checking the bounding boxes of the
+ * boundary-adjacent characters avoids treating the preceding character's mark as a hit.
+ */
+private fun findEditorLinkHit(
+    layout: TextLayoutResult,
+    plan: EditorDisplayPlan,
+    position: Offset,
+    engine: TiptapEditorState,
+): EditorLinkHit? {
+    val boundary = layout.getOffsetForPosition(position)
+    val textLength = layout.layoutInput.text.length
+    for (index in intArrayOf(boundary - 1, boundary)) {
+        if (index !in 0 until textLength) continue
+        val box = layout.getBoundingBox(index)
+        if (box.width <= 0f) continue
+        val inside =
+            position.x >= box.left &&
+                position.x <= box.right &&
+                position.y >= box.top &&
+                position.y <= box.bottom
+        if (!inside) continue
+        val rawOffset = plan.displayOffsetToRaw(index)
+        if (rawOffset !in 0 until plan.rawText.length) continue
+        if (plan.rawOffsetToDisplay(rawOffset) != index) continue
+        val link = engine.linkAtCharacterOffset(rawOffset) ?: continue
+        return EditorLinkHit(rawOffset = rawOffset, link = link)
+    }
+    return null
+}
+
+private fun altDigitCharacter(event: KeyEvent): Char? {
+    if (
+        event.type != KeyEventType.KeyDown ||
+        !event.keyIsAltPressed ||
+        event.keyIsCtrlPressed ||
+        event.keyIsMetaPressed ||
+        event.keyIsShiftPressed
+    ) {
+        return null
+    }
+    return when (event.key) {
+        Key.One -> '1'
+        Key.Two -> '2'
+        Key.Three -> '3'
+        Key.Four -> '4'
+        Key.Five -> '5'
+        Key.Six -> '6'
+        Key.Seven -> '7'
+        Key.Eight -> '8'
+        Key.Nine -> '9'
+        Key.Zero -> '0'
+        else -> null
     }
 }
 

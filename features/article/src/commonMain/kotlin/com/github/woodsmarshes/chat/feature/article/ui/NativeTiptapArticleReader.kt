@@ -53,6 +53,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleAnnotation
 import com.github.woodsmarshes.chat.core.contract.dto.article.TextSelection
 import com.github.woodsmarshes.chat.core.document.TiptapDocument
 import com.github.woodsmarshes.chat.core.document.ui.TiptapBlockContent
+import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentLayout
 import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentStyle
 import com.github.woodsmarshes.chat.core.document.ui.TiptapInlineMarker
 import com.github.woodsmarshes.chat.core.document.ui.TiptapTextAnchor
@@ -562,7 +563,7 @@ internal fun NativeTiptapArticleReader(
                         modifier =
                             Modifier
                                 .align(Alignment.TopCenter)
-                                .widthIn(max = 720.dp)
+                                .widthIn(max = TiptapDocumentLayout.ComfortableMaxWidth)
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp, vertical = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(style.spacing.blockSpacing),

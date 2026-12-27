@@ -21,6 +21,9 @@ import com.github.woodsmarshes.chat.core.document.editor.TiptapEditorSubscriptio
 import com.github.woodsmarshes.chat.core.document.editor.TiptapEditorTransaction
 import com.github.woodsmarshes.chat.core.document.editor.deleteSelection
 import com.github.woodsmarshes.chat.core.document.editor.insertText
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * Bridges one [TiptapEditorState] engine with the Compose [TextFieldState] rendered by a single
@@ -63,6 +66,8 @@ class TiptapEditorBinding(
     private var syncingFromEngine = false
     private var disposed = false
     private var reportedPreviewActive = false
+    private var suppressedTypedChar: Char? = null
+    private var suppressedTypedUntil: TimeMark? = null
     private val subscription: TiptapEditorSubscription = engine.subscribe(::onEngineTransaction)
 
     private fun notifyPreviewState() {
@@ -74,6 +79,38 @@ class TiptapEditorBinding(
 
     /** Input transformation to pass to `BasicTextField`. */
     val inputTransformation: InputTransformation = InputTransformation { applyUserInput(this) }
+
+    /**
+     * Drops a stray platform text-input character produced alongside an Alt+digit shortcut.
+     *
+     * AWT can emit a separate KEY_TYPED for Alt+digit on Windows even when the key-down shortcut was
+     * consumed, which would otherwise insert the digit after the shortcut action.
+     */
+    fun suppressNextTypedCharacter(char: Char) {
+        suppressedTypedChar = char
+        suppressedTypedUntil = TimeSource.Monotonic.markNow() + 300.milliseconds
+    }
+
+    fun clearSuppressedTypedCharacter() {
+        suppressedTypedChar = null
+        suppressedTypedUntil = null
+    }
+
+    private fun consumeSuppressedTypedCharacter(
+        rawReplacement: String?,
+        oldSelection: TextRange,
+    ): Boolean {
+        val suppressed = suppressedTypedChar ?: return false
+        val deadline = suppressedTypedUntil
+        val matches =
+            deadline != null &&
+                deadline.hasNotPassedNow() &&
+                !oldSelection.reversed &&
+                oldSelection.collapsed &&
+                rawReplacement == suppressed.toString()
+        clearSuppressedTypedCharacter()
+        return matches
+    }
 
     private fun onEngineTransaction(transaction: TiptapEditorTransaction) {
         snapshot = engine.snapshot
@@ -96,6 +133,10 @@ class TiptapEditorBinding(
         val proposedSelection = buffer.selection
         val oldSelection = buffer.originalSelection
         val rawReplacement = buffer.insertedTextSnapshot()
+        if (consumeSuppressedTypedCharacter(rawReplacement, oldSelection)) {
+            buffer.revertAllChanges()
+            return
+        }
 
         val existingChar = currentText.getOrNull(oldSelection.start)
         val singleTypedChar =

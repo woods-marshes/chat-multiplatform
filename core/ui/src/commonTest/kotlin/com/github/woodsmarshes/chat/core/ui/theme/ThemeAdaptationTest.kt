@@ -30,6 +30,7 @@ class ThemeAdaptationTest {
         assertEquals(miuixLight.error, bridgedLight.error)
         assertEquals(miuixLight.primary, bridgedLight.inversePrimary)
         assertEquals(miuixLight.onSurface, bridgedLight.inverseSurface)
+        assertEquals(miuixLight.surface, bridgedLight.surfaceTint)
         assertNotEquals(m3LightColorScheme.primary, bridgedLight.primary)
         assertNotEquals(m3LightColorScheme.inversePrimary, bridgedLight.inversePrimary)
 
@@ -41,6 +42,7 @@ class ThemeAdaptationTest {
         assertEquals(miuixDark.error, bridgedDark.error)
         assertEquals(miuixDark.primary, bridgedDark.inversePrimary)
         assertEquals(miuixDark.onSurface, bridgedDark.inverseSurface)
+        assertEquals(miuixDark.surface, bridgedDark.surfaceTint)
         assertNotEquals(m3DarkColorScheme.primary, bridgedDark.primary)
         assertNotEquals(m3DarkColorScheme.inversePrimary, bridgedDark.inversePrimary)
     }

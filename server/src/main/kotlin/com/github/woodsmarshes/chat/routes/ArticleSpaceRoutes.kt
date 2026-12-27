@@ -25,7 +25,7 @@ fun Route.articleSpaceRoutes() {
     get<V1.Spaces.Id> { call.respond(spaces.read(it.id, null)) }
     get<V1.Spaces.Id.Release> { call.respond(spaces.read(it.parent.id, null, it.releaseId)) }
     get<V1.Spaces.Id.Chapter> { call.respond(spaces.chapter(it.parent.id, it.entryId, it.releaseId, null)) }
-    get<V1.ArticleFeed> { call.respond(spaces.feed(it.beforeTime, it.beforeId, it.tag)) }
+    get<V1.ArticleFeed> { call.respond(spaces.feed(it.beforeTime, it.beforeId, it.tag, it.standalone == true)) }
     authenticate {
         get<V1.Spaces.Mine> { call.respond(spaces.list(call.extractUserId())) }
         post<V1.Spaces> { call.respond(spaces.create(call.extractUserId(), call.receive<SpaceTitle>().title)) }
@@ -41,6 +41,9 @@ fun Route.articleSpaceRoutes() {
         }
         post<V1.Spaces.Id.Draft> {
             call.respond(SpaceDraftToken(spaces.saveDraft(it.parent.id, call.extractUserId(), call.receive<SaveSpaceDraft>())))
+        }
+        get<V1.Spaces.Id.Draft.Chapter> {
+            call.respond(spaces.draftChapter(it.parent.parent.id, it.entryId, call.extractUserId()))
         }
         post<V1.Spaces.Id.Members> {
             spaces.updateMember(it.parent.id, call.extractUserId(), call.receive<SpaceMember>())

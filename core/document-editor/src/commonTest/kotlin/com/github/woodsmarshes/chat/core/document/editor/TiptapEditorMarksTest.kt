@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TiptapEditorMarksTest {
@@ -316,6 +317,206 @@ class TiptapEditorMarksTest {
         state.toggleSubscript()
         assertEquals(
             listOf(TiptapText("x", listOf(TiptapMark.Superscript))),
+            (state.tiptapDocument.blocks.single() as TiptapParagraph).content,
+        )
+    }
+
+    @Test
+    fun updateActiveLinkExpandsWholeLinkRunAndKeepsCollapsedSelection() {
+        val oldLink = TiptapMark.Link(href = "https://old.example")
+        val newLink = TiptapMark.Link(href = "https://new.example")
+        val state =
+            TiptapEditorState(
+                testDocument(
+                    TiptapParagraph(
+                        blockId = "p",
+                        content =
+                            listOf(
+                                TiptapText("before "),
+                                TiptapText("link", listOf(oldLink, TiptapMark.Bold)),
+                                TiptapText("ed", listOf(oldLink, TiptapMark.Italic)),
+                                TiptapText(" after"),
+                            ),
+                    ),
+                ),
+                testConfig(),
+            )
+        state.setSelection(9, 9)
+        assertTrue(state.isMarkTypeActive(TiptapMark.LINK))
+
+        assertTrue(state.updateActiveLink("https://new.example"))
+
+        assertEquals(EditorSelection(9, 9), state.selection)
+        val paragraph = state.tiptapDocument.blocks.single() as TiptapParagraph
+        assertEquals(
+            listOf(
+                TiptapText("before "),
+                TiptapText("link", listOf(newLink, TiptapMark.Bold)),
+                TiptapText("ed", listOf(newLink, TiptapMark.Italic)),
+                TiptapText(" after"),
+            ),
+            paragraph.content,
+        )
+    }
+
+    @Test
+    fun partialSelectionStillUpdatesWholeLinkRun() {
+        val oldLink = TiptapMark.Link(href = "https://old.example")
+        val newLink = TiptapMark.Link(href = "https://new.example")
+        val state =
+            TiptapEditorState(
+                testDocument(
+                    TiptapParagraph(
+                        blockId = "p",
+                        content = listOf(TiptapText("linked", listOf(oldLink))),
+                    ),
+                ),
+                testConfig(),
+            )
+        state.setSelection(1, 3)
+        assertTrue(state.updateActiveLink("https://new.example"))
+        assertEquals(EditorSelection(1, 3), state.selection)
+        assertEquals(
+            listOf(TiptapText("linked", listOf(newLink))),
+            (state.tiptapDocument.blocks.single() as TiptapParagraph).content,
+        )
+    }
+
+    @Test
+    fun removeActiveLinkRemovesWholeRunFromCollapsedCursor() {
+        val link = TiptapMark.Link(href = "https://example.com")
+        val state =
+            TiptapEditorState(
+                testDocument(
+                    TiptapParagraph(
+                        blockId = "p",
+                        content = listOf(TiptapText("before "), TiptapText("linked", listOf(link)), TiptapText(" after")),
+                    ),
+                ),
+                testConfig(),
+            )
+        state.setSelection(9, 9)
+
+        assertTrue(state.removeActiveLink())
+
+        assertEquals(EditorSelection(9, 9), state.selection)
+        assertEquals(
+            listOf(TiptapText("before linked after")),
+            (state.tiptapDocument.blocks.single() as TiptapParagraph).content,
+        )
+    }
+
+    @Test
+    fun activeLinkOperationsOnlyTouchTheRunUnderTheSelection() {
+        val first = TiptapMark.Link(href = "https://first.example")
+        val second = TiptapMark.Link(href = "https://second.example")
+        val updatedFirst = TiptapMark.Link(href = "https://updated.example")
+        val state =
+            TiptapEditorState(
+                testDocument(
+                    TiptapParagraph(
+                        blockId = "p",
+                        content =
+                            listOf(
+                                TiptapText("first", listOf(first)),
+                                TiptapText("second", listOf(second)),
+                            ),
+                    ),
+                ),
+                testConfig(),
+            )
+        state.setSelection(1, 1)
+        assertTrue(state.updateActiveLink("https://updated.example"))
+        assertEquals(
+            listOf(
+                TiptapText("first", listOf(updatedFirst)),
+                TiptapText("second", listOf(second)),
+            ),
+            (state.tiptapDocument.blocks.single() as TiptapParagraph).content,
+        )
+
+        state.setSelection(7, 7)
+        assertTrue(state.removeActiveLink())
+        assertEquals(
+            listOf(
+                TiptapText("first", listOf(updatedFirst)),
+                TiptapText("second"),
+            ),
+            (state.tiptapDocument.blocks.single() as TiptapParagraph).content,
+        )
+    }
+
+    @Test
+    fun linkAtCharacterOffsetFindsLinkForTapHitTesting() {
+        val link = TiptapMark.Link(href = "https://example.com")
+        val state =
+            TiptapEditorState(
+                testDocument(
+                    TiptapParagraph(
+                        blockId = "p",
+                        content =
+                            listOf(
+                                TiptapText("Hello "),
+                                TiptapText("Example", listOf(link)),
+                                TiptapText(" world"),
+                            ),
+                    ),
+                ),
+                testConfig(),
+            )
+        assertEquals(link, state.linkAtCharacterOffset(6))
+        assertEquals(link, state.linkAtCharacterOffset(8))
+        assertEquals(link, state.linkAtCharacterOffset(12))
+        assertNull(state.linkAtCharacterOffset(2))
+        assertNull(state.linkAtCharacterOffset(13))
+        assertNull(state.linkAtCharacterOffset(14))
+    }
+
+    @Test
+    fun removeActiveLinkPreservesOtherInlineMarks() {
+        val link = TiptapMark.Link(href = "https://example.com")
+        val state =
+            TiptapEditorState(
+                testDocument(
+                    testParagraph(
+                        "linked",
+                        blockId = "p",
+                        marks = listOf(link, TiptapMark.Bold, TiptapMark.Italic),
+                    ),
+                ),
+                testConfig(),
+            )
+        state.setSelection(3, 3)
+        assertTrue(state.removeActiveLink())
+        assertEquals(
+            listOf(TiptapText("linked", listOf(TiptapMark.Bold, TiptapMark.Italic))),
+            (state.tiptapDocument.blocks.single() as TiptapParagraph).content,
+        )
+    }
+
+    @Test
+    fun activeLinkOperationsReturnFalseOutsideLinksAndRejectUnsafeHref() {
+        val link = TiptapMark.Link(href = "https://example.com")
+        val state =
+            TiptapEditorState(
+                testDocument(
+                    TiptapParagraph(
+                        blockId = "p",
+                        content = listOf(TiptapText("before "), TiptapText("linked", listOf(link))),
+                    ),
+                ),
+                testConfig(),
+            )
+        state.setSelection(2, 2)
+        assertFalse(state.updateActiveLink("https://new.example"))
+        assertFalse(state.removeActiveLink())
+
+        state.setSelection(8, 8)
+        assertFailsWith<TiptapDocumentException> {
+            state.updateActiveLink("javascript:alert(1)")
+        }
+        assertEquals(
+            listOf(TiptapText("before "), TiptapText("linked", listOf(link))),
             (state.tiptapDocument.blocks.single() as TiptapParagraph).content,
         )
     }

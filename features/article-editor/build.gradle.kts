@@ -30,7 +30,9 @@ kotlin {
                 implementation(projects.core.collab)
 
                 implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.datetime)
                 implementation(libs.kotlinx.serialization.json)
+                implementation(libs.androidx.datastore.preferences.core)
                 implementation(libs.androidx.paging.compose)
                 implementation(libs.filekit.core)
                 implementation(libs.filekit.dialogs)
@@ -48,6 +50,8 @@ kotlin {
         jvmTest.dependencies {
             implementation(ktorLibs.client.cio)
             implementation(ktorLibs.client.okhttp)
+            implementation(libs.compose.ui.test)
+            implementation(libs.compose.ui.test.junit4)
         }
         jsMain.dependencies { implementation(libs.kotlinx.browser) }
         matching { it.name == "androidMain" }.configureEach {

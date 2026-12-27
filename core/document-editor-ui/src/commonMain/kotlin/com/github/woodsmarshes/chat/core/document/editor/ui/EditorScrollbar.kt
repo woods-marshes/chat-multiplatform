@@ -47,8 +47,9 @@ internal fun editorScrollbarGeometry(
     )
 }
 
+/** Draggable vertical scrollbar bound to an editor viewport's [ScrollState]. */
 @Composable
-internal fun EditorScrollbar(
+fun EditorScrollbar(
     scrollState: ScrollState,
     viewportHeightPx: Int,
     thumbColor: Color,

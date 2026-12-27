@@ -10,6 +10,7 @@ import com.github.woodsmarshes.chat.core.model.ConversationType
 import com.github.woodsmarshes.chat.core.model.presentation.ContactUiModel
 import com.github.woodsmarshes.chat.core.model.presentation.ConversationUiModel
 import com.github.woodsmarshes.chat.core.ui.resources.getLocaleStrings
+import com.github.woodsmarshes.chat.feature.search.model.SEARCH_MIN_QUERY_LENGTH
 import com.github.woodsmarshes.chat.feature.search.model.SearchResultUiModel
 import com.github.woodsmarshes.chat.feature.search.model.SearchUiState
 import com.github.woodsmarshes.chat.feature.search.navigation.SearchType
@@ -39,7 +40,7 @@ class SearchViewModel(
         _uiState.value = _uiState.value.copy(query = query)
         // Below the minimum length: drop stale results immediately instead of
         // waiting for the debounced flow to catch up.
-        if (query.trim().length < 2) {
+        if (query.trim().length < SEARCH_MIN_QUERY_LENGTH) {
             searchJob?.cancel()
             _uiState.value =
                 _uiState.value.copy(
@@ -58,7 +59,8 @@ class SearchViewModel(
      */
     fun onSearchQuery(query: String) {
         searchJob?.cancel()
-        if (query.isBlank()) {
+        val trimmed = query.trim()
+        if (trimmed.length < SEARCH_MIN_QUERY_LENGTH) {
             _uiState.value =
                 _uiState.value.copy(
                     results = emptyList(),
@@ -67,13 +69,13 @@ class SearchViewModel(
                 )
             return
         }
-        performSearch(query)
+        performSearch(trimmed)
     }
 
     /** Re-runs the search for the current query (error retry affordance). */
     fun retry() {
         val query = _uiState.value.query.trim()
-        if (query.length >= 2) {
+        if (query.length >= SEARCH_MIN_QUERY_LENGTH) {
             performSearch(query)
         }
     }

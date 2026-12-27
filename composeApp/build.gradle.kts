@@ -113,6 +113,8 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.sqldelight.sqlite.driver)
             implementation(libs.mockk)
+            implementation(libs.compose.ui.test)
+            implementation(libs.compose.ui.test.junit4)
         }
     }
 }

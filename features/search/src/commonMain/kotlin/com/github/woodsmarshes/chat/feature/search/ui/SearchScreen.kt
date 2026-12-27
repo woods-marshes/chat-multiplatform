@@ -23,6 +23,7 @@ import com.github.woodsmarshes.chat.core.ui.components.state.EmptyContent
 import com.github.woodsmarshes.chat.core.ui.components.state.ErrorContent
 import com.github.woodsmarshes.chat.core.ui.components.state.LoadingContent
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.feature.search.model.SEARCH_MIN_QUERY_LENGTH
 import com.github.woodsmarshes.chat.feature.search.model.SearchResultUiModel
 import com.github.woodsmarshes.chat.feature.search.navigation.SearchType
 import org.koin.compose.viewmodel.koinViewModel
@@ -36,7 +37,11 @@ fun SearchScreen(
     onOpenProfile: (userId: String) -> Unit,
     onOpenGroupInfo: (conversationId: String) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: SearchViewModel = koinViewModel(parameters = { parametersOf(type) }),
+    viewModel: SearchViewModel =
+        koinViewModel(
+            key = "search_${type.name}",
+            parameters = { parametersOf(type) },
+        ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
@@ -47,6 +52,7 @@ fun SearchScreen(
             AdaptiveSearchBar(
                 onQueryChange = viewModel::onQueryChanged,
                 onSearchQuery = viewModel::onSearchQuery,
+                minQueryLength = SEARCH_MIN_QUERY_LENGTH,
                 placeholder = strings.searchPlaceholder,
                 navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
                 onNavigationIconClick = onBack,
@@ -57,7 +63,7 @@ fun SearchScreen(
                                 .fillMaxSize()
                                 .windowInsetsPadding(WindowInsets.ime),
                     ) {
-                        val hasQuery = uiState.query.trim().length >= 2
+                        val hasQuery = uiState.query.trim().length >= SEARCH_MIN_QUERY_LENGTH
                         when {
                             uiState.isLoading && uiState.results.isEmpty() -> {
                                 LoadingContent(

@@ -50,7 +50,7 @@ fun EntryProviderScope<NavKey>.articleDetailEntry(
             articleId = key.id,
             viewModel =
                 koinViewModel(
-                    key = "article_detail_${key.id}_${key.authorPreview}",
+                    key = "article_detail_${key.id}_${key.authorId}_${key.authorPreview}",
                     parameters = { parametersOf(key.id, key.authorId, key.authorPreview) },
                 ),
             onBack = onBack,
@@ -69,7 +69,7 @@ data class ArticleSpaceNavKey(
 
 fun EntryProviderScope<NavKey>.articleSpaceEntry(
     onBack: () -> Unit,
-    onSpace: (ArticleSpaceNavKey) -> Unit,
+    onSpace: (Uuid?, SpaceMode, Uuid?, Uuid?) -> Unit,
     onArticle: (Uuid, Uuid) -> Unit,
     metadata: Map<String, Any>,
 ) {
@@ -80,7 +80,7 @@ fun EntryProviderScope<NavKey>.articleSpaceEntry(
             key.release,
             key.mode,
             onBack,
-            { id, mode, entry, release -> onSpace(ArticleSpaceNavKey(id, mode, entry, release)) },
+            { id, mode, entry, release -> onSpace(id, mode, entry, release) },
             onArticle,
             koinViewModel(key = "space_$key"),
         )

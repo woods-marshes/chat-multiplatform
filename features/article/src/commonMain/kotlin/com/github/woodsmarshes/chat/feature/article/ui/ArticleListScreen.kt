@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,7 +50,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.paging.LoadState
-import androidx.paging.PagingData
+import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.github.woodsmarshes.chat.core.model.presentation.ArticleListUiModel
 import com.github.woodsmarshes.chat.core.ui.components.AppAlertDialog
@@ -69,7 +70,7 @@ import com.github.woodsmarshes.chat.core.ui.components.state.ErrorContent
 import com.github.woodsmarshes.chat.core.ui.components.state.LoadingContent
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import io.github.oshai.kotlinlogging.KotlinLogging
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.uuid.Uuid
 
@@ -87,6 +88,8 @@ fun ArticleListScreen(
     viewModel: ArticleListViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val allArticles = viewModel.allArticles.collectAsLazyPagingItems()
+    val myArticles = viewModel.myArticles.collectAsLazyPagingItems()
     var reviewCode by remember { mutableStateOf<String?>(null) }
     var more by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(pageCount = { 2 })
@@ -110,15 +113,19 @@ fun ArticleListScreen(
         viewModel.consumeNotice()
     }
 
-    // Sync tab → pager
+    // Sync tab -> pager
     LaunchedEffect(uiState.selectedTabIndex) {
         pagerState.animateScrollToPage(uiState.selectedTabIndex)
     }
-    // Sync pager → tab (only after scroll settles)
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage != uiState.selectedTabIndex) {
-            viewModel.selectTab(pagerState.currentPage)
-        }
+    // Sync settled pager -> tab. Skip the initial snapshot so restoring a
+    // non-default tab is not overwritten by page 0, and observe every scroll
+    // completion so an interrupted tab animation still reconciles the selection.
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress to pagerState.settledPage }
+            .drop(1)
+            .collect { (scrolling, page) ->
+                if (!scrolling) viewModel.selectTab(page)
+            }
     }
 
     reviewCode?.let { code ->
@@ -131,7 +138,7 @@ fun ArticleListScreen(
             }
         val id =
             Uuid.parseOrNull(input.substringAfter(':')).let { uuid ->
-                uuid?.takeIf { ':' !in input || input.startsWith("draft:") }
+                uuid?.takeIf { ':' !in input || input.startsWith("draft:") || input.startsWith("review:") }
             }
         AlertDialog(
             onDismissRequest = { reviewCode = null },
@@ -259,14 +266,9 @@ fun ArticleListScreen(
                         .fillMaxWidth()
                         .weight(1f),
             ) { page ->
-                val flow =
-                    when (page) {
-                        0 -> viewModel.allArticles
-                        1 -> viewModel.myArticles
-                        else -> viewModel.allArticles
-                    }
+                val articles = if (page == 1) myArticles else allArticles
                 ArticleListContent(
-                    articlesFlow = flow,
+                    articles = articles,
                     selectedArticleId = if (inMultiPane) selectedArticleId else null,
                     selectionMode = page == 1 && uiState.selectionMode,
                     selectedArticleIds = if (page == 1) uiState.selectedArticleIds else emptySet(),
@@ -299,7 +301,7 @@ fun ArticleListScreen(
 
 @Composable
 private fun ArticleListContent(
-    articlesFlow: Flow<PagingData<ArticleListUiModel>>,
+    articles: LazyPagingItems<ArticleListUiModel>,
     selectedArticleId: Uuid? = null,
     selectionMode: Boolean = false,
     selectedArticleIds: Set<Uuid> = emptySet(),
@@ -308,7 +310,6 @@ private fun ArticleListContent(
     onDelete: ((Uuid) -> Unit)? = null,
     onMultiSelect: ((Uuid) -> Unit)? = null,
 ) {
-    val articles = articlesFlow.collectAsLazyPagingItems()
     val strings = LocalStrings.current
 
     val refreshState = articles.loadState.refresh

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -45,6 +46,7 @@ import com.github.woodsmarshes.chat.core.document.TiptapCodec
 import com.github.woodsmarshes.chat.core.document.TiptapDocument
 import com.github.woodsmarshes.chat.core.document.TiptapParagraph
 import com.github.woodsmarshes.chat.core.document.TiptapText
+import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentLayout
 import com.github.woodsmarshes.chat.core.model.DarkThemeConfig
 import com.github.woodsmarshes.chat.core.model.ThemeBrand
 import com.github.woodsmarshes.chat.core.ui.theme.LocalThemeConfig
@@ -107,7 +109,6 @@ class NativeArticleReaderTest {
                     ArticleReader(
                         content = TiptapCodec.encode(document),
                         target = null,
-                        actor = null,
                         modifier = Modifier.width(480.dp),
                         title = "Article Title",
                         author = "Alice",
@@ -1088,7 +1089,6 @@ class NativeArticleReaderTest {
                                     Uuid.random(),
                                     revision,
                                 ),
-                            actor = Uuid.random(),
                             modifier = Modifier.width(480.dp),
                             title = "Article Title",
                             author = "Alice",
@@ -1159,7 +1159,6 @@ class NativeArticleReaderTest {
                                     Uuid.random(),
                                     revision,
                                 ),
-                            actor = Uuid.random(),
                             modifier = Modifier.width(480.dp),
                             title = "Article Title",
                             author = "Alice",
@@ -1370,5 +1369,37 @@ class NativeArticleReaderTest {
 
             onNodeWithText(ZhStrings.readerLine).assertIsDisplayed()
             onNodeWithText("Thread body").assertIsDisplayed()
+        }
+
+    @Test
+    fun readerColumnUsesShared736DpWidth() =
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(
+                    LocalThemeConfig provides ThemeConfig(ThemeBrand.MATERIAL3, DarkThemeConfig.LIGHT),
+                ) {
+                    MaterialTheme(colorScheme = lightColorScheme()) {
+                        Box(modifier = Modifier.size(1200.dp, 800.dp)) {
+                            NativeTiptapArticleReader(
+                                document = document,
+                                title = "Article Title",
+                                author = "Alice",
+                                date = null,
+                                modifier = Modifier.fillMaxSize(),
+                                interactive = false,
+                            )
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+
+            val rootBounds = onRoot().getUnclippedBoundsInRoot()
+            val expectedLeft =
+                (rootBounds.right - rootBounds.left - TiptapDocumentLayout.ComfortableMaxWidth) * 0.5f + 20.dp
+            val titleLeft = onNodeWithText("Article Title").getUnclippedBoundsInRoot().left
+            val bodyLeft = onNodeWithText("Hello world").getUnclippedBoundsInRoot().left
+            assertEquals(expectedLeft, titleLeft)
+            assertEquals(expectedLeft, bodyLeft)
         }
 }

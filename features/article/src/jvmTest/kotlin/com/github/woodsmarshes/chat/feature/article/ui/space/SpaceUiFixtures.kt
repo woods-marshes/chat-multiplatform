@@ -11,6 +11,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleShareConver
 import com.github.woodsmarshes.chat.core.contract.dto.article.SaveSpaceDraft
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceArticleChoice
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceChapter
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceDraftChapter
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceManifest
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMember
@@ -63,7 +64,7 @@ internal object SpaceFixtures {
             draftToken = draftToken,
             review = review,
             published = published,
-            members = listOf(SpaceMember("alice", SpaceRole.OWNER)),
+            members = emptyList(),
         )
 
     fun release(manifest: SpaceManifest = manifest()): SpaceRelease = SpaceRelease(releaseId, manifest, SpaceReviewState.PUBLISHED)
@@ -104,6 +105,11 @@ internal class StubSpaceRepository(
 
     override suspend fun choices(id: Uuid): List<SpaceArticleChoice> = SpaceFixtures.choices()
 
+    override suspend fun draftChapter(
+        id: Uuid,
+        entry: Uuid,
+    ): SpaceDraftChapter = error("the offscreen tests never load draft chapter content")
+
     override suspend fun save(
         id: Uuid,
         draft: SaveSpaceDraft,
@@ -133,6 +139,7 @@ internal class StubSpaceRepository(
     override suspend fun feed(
         cursor: ArticleFeedCursor?,
         tag: String?,
+        standalone: Boolean,
     ): ArticleFeedPage = ArticleFeedPage(emptyList(), null)
 
     override suspend fun tags(id: Uuid): List<String> = emptyList()

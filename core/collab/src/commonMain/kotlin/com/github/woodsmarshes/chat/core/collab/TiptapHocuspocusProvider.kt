@@ -443,7 +443,7 @@ class TiptapHocuspocusProvider(
                 isSynced = false
                 authorizedScope = null
                 callbacks.onDisconnect()
-                if (awareness != null) {
+                if (!destroyed && awareness != null) {
                     val remoteIds = awareness.getStates().keys.filter { it != awareness.clientId }
                     if (remoteIds.isNotEmpty()) {
                         awareness.removeStates(remoteIds, RemoteAwarenessOrigin)

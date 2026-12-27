@@ -20,9 +20,10 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.toMutableStateList
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavEntry
@@ -91,7 +92,7 @@ class NavigationState(
  * remember state (an expanded search bar) leaked across switches.
  */
 @Composable
-fun NavigationState.toEntries(entryProvider: (NavKey) -> NavEntry<NavKey>): SnapshotStateList<NavEntry<NavKey>> {
+fun NavigationState.toEntries(entryProvider: (NavKey) -> NavEntry<NavKey>): List<NavEntry<NavKey>> {
     val decoratedEntries =
         subStacks.mapValues { (_, stack) ->
             val decorators =
@@ -106,5 +107,14 @@ fun NavigationState.toEntries(entryProvider: (NavKey) -> NavEntry<NavKey>): Snap
             )
         }
 
-    return decoratedEntries.getValue(currentTopLevelKey).toMutableStateList()
+    return decoratedEntries.getValue(currentTopLevelKey).map { entry ->
+        key(entry.contentKey) {
+            val latestEntry = rememberUpdatedState(entry)
+            val movableContent =
+                remember {
+                    movableContentOf<Unit> { latestEntry.value.Content() }
+                }
+            NavEntry(navEntry = entry) { movableContent(Unit) }
+        }
+    }
 }

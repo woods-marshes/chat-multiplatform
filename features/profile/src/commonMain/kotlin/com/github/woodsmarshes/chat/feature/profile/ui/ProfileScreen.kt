@@ -57,6 +57,7 @@ import com.github.woodsmarshes.chat.core.ui.components.state.ErrorContent
 import com.github.woodsmarshes.chat.core.ui.components.state.LoadingContent
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -70,7 +71,11 @@ fun ProfileScreen(
     modifier: Modifier = Modifier,
     onEditProfile: (() -> Unit)? = null,
     isExtraPane: Boolean = false,
-    viewModel: ProfileViewModel = koinViewModel(parameters = { parametersOf(userId) }),
+    viewModel: ProfileViewModel =
+        koinViewModel(
+            key = "profile_$userId",
+            parameters = { parametersOf(userId) },
+        ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
@@ -296,7 +301,13 @@ fun ProfileScreen(
                                         )
                                         IconButton(onClick = {
                                             scope.launch {
-                                                runCatching { clipboard.setPlainText(savedUserId) }
+                                                try {
+                                                    clipboard.setPlainText(savedUserId)
+                                                } catch (cancel: CancellationException) {
+                                                    throw cancel
+                                                } catch (_: Throwable) {
+                                                    // Clipboard access can be denied; still report the copy action.
+                                                }
                                                 snackbarHostState.showSnackbar(strings.copied)
                                             }
                                         }) {

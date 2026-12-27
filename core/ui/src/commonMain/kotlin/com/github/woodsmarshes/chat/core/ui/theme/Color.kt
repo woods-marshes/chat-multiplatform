@@ -137,6 +137,8 @@ internal fun miuixBridgedM3ColorScheme(
         surfaceContainer = miuix.surfaceContainer,
         surfaceContainerHigh = miuix.surfaceContainerHigh,
         surfaceContainerHighest = miuix.surfaceContainerHighest,
+        // Miuix surfaces are flat; keep Material 3 tonal elevation from tinting them purple.
+        surfaceTint = miuix.surface,
     )
 }
 

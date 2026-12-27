@@ -365,7 +365,13 @@ class V1 {
             @Resource("/draft")
             class Draft(
                 val parent: Id,
-            )
+            ) {
+                @Resource("/chapters/{entryId}")
+                class Chapter(
+                    val parent: Draft,
+                    val entryId: Uuid,
+                )
+            }
 
             @Resource("/members")
             class Members(
@@ -427,6 +433,7 @@ class V1 {
         val beforeTime: String? = null,
         val beforeId: Uuid? = null,
         val tag: String? = null,
+        val standalone: Boolean? = null,
     )
 
     @Resource("/articles")

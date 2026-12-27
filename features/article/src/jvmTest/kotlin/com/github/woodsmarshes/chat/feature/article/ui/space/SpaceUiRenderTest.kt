@@ -1,18 +1,14 @@
 package com.github.woodsmarshes.chat.feature.article.ui.space
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
-import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceManifest
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceStatus
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceSummary
 import com.github.woodsmarshes.chat.core.data.repository.ArticleAnnotationRepository
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenState
@@ -23,15 +19,11 @@ import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
-import kotlin.uuid.Uuid
 
 /**
- * Renders the rebuilt space screens offscreen.
- *
- * These screens replaced a 791-line screen and were only ever compile-checked: composition errors
- * (a missing local, a bad Modifier chain, a resource that cannot resolve) would have shipped.
- * Every test here fails if composition throws, and asserts the semantics the redesign depends on:
- * the four publish stages, the unsaved badge, and the explicit article + version picker.
+ * Renders the rebuilt book screens offscreen. Every test fails if composition throws, and asserts
+ * the semantics the redesign depends on: three hub tabs, auto chapter numbering, and the concrete
+ * book page layout.
  */
 @OptIn(ExperimentalTestApi::class)
 class SpaceUiRenderTest {
@@ -46,55 +38,107 @@ class SpaceUiRenderTest {
     }
 
     @Test
-    fun spacesHomeRendersMySpacesAndTheCreateAction() =
+    fun homeShowsThreeTabsAndABookCard() =
         runComposeUiTest {
+            val summary =
+                SpaceSummary(
+                    id = SpaceFixtures.spaceId,
+                    title = SpaceFixtures.SPACE_TITLE,
+                    role = SpaceRole.OWNER,
+                    description = "A short guide",
+                    chapterCount = 1,
+                    volumeCount = 1,
+                    status = SpaceStatus.DRAFT,
+                    isPublic = false,
+                )
             setContent {
                 SpaceHome(
-                    state =
-                        SpaceScreenState(
-                            mySpaces = listOf(SpaceSummary(SpaceFixtures.spaceId, SpaceFixtures.SPACE_TITLE, SpaceRole.OWNER)),
-                        ),
+                    state = SpaceScreenState(mySpaces = listOf(summary)),
                     signedIn = true,
-                    onFeed = {},
+                    viewer = null,
+                    controller = SpaceFixtures.controller(),
+                    runAction = {},
                     onCreate = {},
                     onDelete = {},
-                    onOpen = { _, _ -> },
+                    onOpenSpace = { _, _, _ -> },
                     onArticle = { _, _ -> },
+                    tagEditor = null,
+                    onOpenTagEditor = {},
+                    onCloseTagEditor = {},
+                    onSaveTags = { _, _ -> },
                 )
             }
 
-            onNodeWithText(ZhStrings.spaceHomeTitle).assertIsDisplayed()
-            onNodeWithText(ZhStrings.spaceMySpaces).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceTabMyBooks).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceTabDiscover).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceTabBookmarks).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceBookCount("1")).assertIsDisplayed()
             onNodeWithText(SpaceFixtures.SPACE_TITLE).assertIsDisplayed()
+            onNodeWithText("A short guide").assertIsDisplayed()
             onNodeWithText(ZhStrings.spaceCreateSpace).assertIsDisplayed()
-            onNodeWithText(ZhStrings.spaceNoBookmarksYet).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceStatusDraft).assertIsDisplayed()
         }
 
     @Test
-    fun workspaceShowsTheFourPublishStages() =
+    fun emptyHomeOffersToCreateTheFirstBook() =
+        runComposeUiTest {
+            var created = 0
+            setContent {
+                SpaceHome(
+                    state = SpaceScreenState(),
+                    signedIn = true,
+                    viewer = null,
+                    controller = SpaceFixtures.controller(),
+                    runAction = {},
+                    onCreate = { created++ },
+                    onDelete = {},
+                    onOpenSpace = { _, _, _ -> },
+                    onArticle = { _, _ -> },
+                    tagEditor = null,
+                    onOpenTagEditor = {},
+                    onCloseTagEditor = {},
+                    onSaveTags = { _, _ -> },
+                )
+            }
+
+            onNodeWithText(ZhStrings.spaceMyBooksEmptyTitle).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceCreateSpace).performClick()
+            assert(created == 1)
+        }
+
+    @Test
+    fun workspaceShowsBookTabsDirectoryAndAutoNumbering() =
         runComposeUiTest {
             val workspace = SpaceFixtures.workspace()
             setContent {
                 SpaceWorkspace(
                     spaceId = SpaceFixtures.spaceId,
-                    state = SpaceScreenState(workspace = workspace, draft = workspace.draft, choices = SpaceFixtures.choices()),
+                    state =
+                        SpaceScreenState(
+                            workspace = workspace,
+                            draft = workspace.draft,
+                            choices = SpaceFixtures.choices(),
+                        ),
                     controller = SpaceFixtures.controller(),
+                    runAction = {},
                     onOpen = { _, _, _ -> },
                 )
             }
 
-            onNodeWithText(ZhStrings.spacePipelineTitle).assertIsDisplayed()
-            onNodeWithText(ZhStrings.spaceStageDraft).assertIsDisplayed()
-            onNodeWithText(ZhStrings.spaceStageReview).assertIsDisplayed()
-            onNodeWithText(ZhStrings.spaceStageApproved).assertIsDisplayed()
-            onNodeWithText(ZhStrings.spaceStagePublished).assertIsDisplayed()
-            // A fresh draft reports the draft hint and nothing else.
-            onNodeWithText(ZhStrings.spaceStageDraftHint).assertIsDisplayed()
-            onNodeWithText(ZhStrings.spaceAllSaved).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceTabDirectory).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceTabPreview).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceTabPublish).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceTabMembers).assertIsDisplayed()
+            onNodeWithText(SpaceFixtures.GROUP_LABEL).assertIsDisplayed()
+            onNodeWithText(SpaceFixtures.CHAPTER_LABEL).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceChapterPrefix("1")).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceAddChapter).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceNewVolume).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceAllSaved, substring = true).assertDoesNotExist()
         }
 
     @Test
-    fun workspaceFlagsUnsavedDirectoryChanges() =
+    fun workspaceFlagsUnsavedDirectoryChangesAndShowsSave() =
         runComposeUiTest {
             val workspace = SpaceFixtures.workspace()
             setContent {
@@ -107,47 +151,37 @@ class SpaceUiRenderTest {
                             choices = SpaceFixtures.choices(),
                         ),
                     controller = SpaceFixtures.controller(),
+                    runAction = {},
                     onOpen = { _, _, _ -> },
                 )
             }
 
-            // Both the pipeline card and the directory header flag the dirty state.
-            onAllNodesWithText(ZhStrings.spaceUnsavedChanges).assertCountEquals(2)
-            // The save action only becomes usable once the directory is dirty.
-            onNodeWithText(ZhStrings.spaceSaveDirectory).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceUnsavedChanges).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceSave).assertIsDisplayed()
         }
 
     @Test
-    fun chapterDialogPicksAnArticleAndLabelsVersionsBySaveTime() =
+    fun articlePickerUsesLatestSavedVersionAndRoutesSelection() =
         runComposeUiTest {
-            var editor by mutableStateOf(EntryEditor(SpaceEntry(Uuid.random(), ""), chapter = true))
+            var picked: String? = null
             setContent {
-                SpaceEntryDialog(
+                SpaceArticlePickerDialog(
                     draft = SpaceFixtures.manifest(entries = emptyList()),
-                    editor = editor,
                     choices = SpaceFixtures.choices(),
-                    onChange = { editor = it },
-                    onConfirm = {},
+                    onSelect = { picked = it.revisionId.toString() },
                     onDismiss = {},
                 )
             }
 
-            // Nothing is preselected: the old dialog silently took the first article.
-            onNodeWithText(ZhStrings.spacePickArticle, substring = true).assertIsDisplayed()
-            onNodeWithText(ZhStrings.spaceArticleVersion, substring = true).assertIsDisplayed()
-
-            onNodeWithText(ZhStrings.spacePickArticle, substring = true).performClick()
+            onNodeWithText(ZhStrings.spacePickerSummary).assertIsDisplayed()
             onNodeWithText(SpaceFixtures.ARTICLE_TITLE).performClick()
-
-            // After the pick the version dropdown names the published version by save time,
-            // never by a truncated revision id.
-            onNodeWithText(ZhStrings.spaceVersionPublished, substring = true).assertIsDisplayed()
-            onNodeWithText(ZhStrings.spaceVersionSavedAt(""), substring = true).assertIsDisplayed()
+            assert(picked == SpaceFixtures.publishedRevision.toString())
         }
 
     @Test
-    fun readerListsChaptersAndOffersToStartReading() =
+    fun readerBookPageShowsAuthorDescriptionAndChapters() =
         runComposeUiTest {
+            var opened: SpaceMode? = null
             setContent {
                 SpaceReader(
                     spaceId = SpaceFixtures.spaceId,
@@ -155,16 +189,57 @@ class SpaceUiRenderTest {
                     entryId = null,
                     state = SpaceScreenState(release = SpaceFixtures.release()),
                     controller = SpaceFixtures.controller(),
-                    viewer = null,
-                    onOpen = { _, _, _ -> },
+                    runAction = {},
+                    onOpen = { mode, _, _ -> opened = mode },
                 )
             }
 
             onNodeWithText(SpaceFixtures.SPACE_TITLE).assertIsDisplayed()
-            onNodeWithText(ZhStrings.spacePublished).assertIsDisplayed()
-            onNodeWithText(ZhStrings.spaceChapterCount("1")).assertIsDisplayed()
             onNodeWithText(ZhStrings.spaceStartReading).assertIsDisplayed()
             onNodeWithText(SpaceFixtures.GROUP_LABEL).assertIsDisplayed()
             onNodeWithText(SpaceFixtures.CHAPTER_LABEL).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceChapterPrefix("1")).assertIsDisplayed()
+            onNodeWithText(SpaceFixtures.CHAPTER_LABEL).performClick()
+            assert(opened == SpaceMode.PUBLIC)
+        }
+
+    @Test
+    fun publishTabShowsVisibilityTogglesForOwners() =
+        runComposeUiTest {
+            val workspace = SpaceFixtures.workspace()
+            setContent {
+                SpaceWorkspacePublishTab(
+                    spaceId = SpaceFixtures.spaceId,
+                    state = SpaceScreenState(workspace = workspace, draft = workspace.draft),
+                    workspace = workspace,
+                    draft = workspace.draft,
+                    dirty = false,
+                    controller = SpaceFixtures.controller(),
+                    runAction = {},
+                    onOpen = { _, _, _ -> },
+                )
+            }
+
+            onNodeWithText(ZhStrings.spacePublishBookInfo).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spacePublishVisibility).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceInFeed).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceSubmitForReview).assertIsDisplayed()
+        }
+
+    @Test
+    fun chapterEditDialogSavesLabelAndTags() =
+        runComposeUiTest {
+            var saved: Pair<String, List<String>>? = null
+            setContent {
+                SpaceChapterEditDialog(
+                    entry = SpaceFixtures.chapter(),
+                    busy = false,
+                    onSave = { nextLabel, tags -> saved = nextLabel to tags },
+                    onDismiss = {},
+                )
+            }
+            onNodeWithText(ZhStrings.spaceChapterEditorSummary).assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceApply).performClick()
+            assert(saved == (SpaceFixtures.CHAPTER_LABEL to emptyList<String>()))
         }
 }

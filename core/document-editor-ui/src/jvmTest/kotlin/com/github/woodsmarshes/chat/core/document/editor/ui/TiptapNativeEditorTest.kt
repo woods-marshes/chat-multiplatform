@@ -1,9 +1,12 @@
 package com.github.woodsmarshes.chat.core.document.editor.ui
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -671,6 +674,47 @@ class TiptapNativeEditorTest {
             }
             waitForIdle()
             assertTrue(state.value > 0, "Dragging the scrollbar must scroll the editor")
+        }
+
+    @Test
+    fun editorInsideParentVerticalScrollLeavesOuterScrollInControl() =
+        runComposeUiTest {
+            val engine =
+                TiptapEditorState(
+                    TiptapDocument(
+                        (1..30).map { index ->
+                            TiptapParagraph(content = listOf(TiptapText("Line $index")))
+                        },
+                    ),
+                )
+            val binding = TiptapEditorBinding(engine)
+            val outer = ScrollState(0)
+            val inner = ScrollState(0)
+            setContent {
+                MaterialTheme {
+                    LaunchedEffect(binding) { binding.observeStateChanges() }
+                    Box(
+                        modifier =
+                            Modifier
+                                .width(420.dp)
+                                .height(200.dp)
+                                .verticalScroll(outer),
+                    ) {
+                        TiptapNativeEditor(
+                            binding = binding,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = testEditorDocumentStyle(),
+                            scrollState = inner,
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+            assertTrue(outer.maxValue > 0, "Expected the parent scroll container to own the content height")
+            assertEquals(0, inner.maxValue, "The editor should not keep an internal scroll range when unconstrained")
+            runOnIdle { outer.dispatchRawDelta(120f) }
+            waitForIdle()
+            assertTrue(outer.value > 0, "Expected parent scroll state to move")
         }
 
     @Test

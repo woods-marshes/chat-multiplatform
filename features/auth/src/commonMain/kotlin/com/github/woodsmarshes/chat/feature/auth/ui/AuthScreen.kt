@@ -1,13 +1,7 @@
 package com.github.woodsmarshes.chat.feature.auth.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.BoundsTransform
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.ArcMode
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -51,8 +45,10 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -140,28 +136,27 @@ fun AuthScreen(
         }
     }
 
-    SharedTransitionLayout(modifier = modifier) {
-        AuthScreenContent(
-            uiState = uiState,
-            windowSizeClass = windowSizeClass,
-            onModeChange = viewModel::setMode,
-            onNameChange = viewModel::updateName,
-            onEmailChange = viewModel::updateEmail,
-            onPasswordChange = viewModel::updatePassword,
-            onConfirmPasswordChange = viewModel::updateConfirmPassword,
-            onServerAddressChange = viewModel::updateServerAddress,
-            onServerProtocolChange = viewModel::updateServerProtocol,
-            onSubmit = viewModel::submit,
-            oidcContent = oidcContent,
-            snackbarHostState = snackbarHostState,
-            sharedTransitionScope = this,
-        )
-    }
+    AuthScreenContent(
+        modifier = modifier,
+        uiState = uiState,
+        windowSizeClass = windowSizeClass,
+        onModeChange = viewModel::setMode,
+        onNameChange = viewModel::updateName,
+        onEmailChange = viewModel::updateEmail,
+        onPasswordChange = viewModel::updatePassword,
+        onConfirmPasswordChange = viewModel::updateConfirmPassword,
+        onServerAddressChange = viewModel::updateServerAddress,
+        onServerProtocolChange = viewModel::updateServerProtocol,
+        onSubmit = viewModel::submit,
+        oidcContent = oidcContent,
+        snackbarHostState = snackbarHostState,
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AuthScreenContent(
+    modifier: Modifier,
     uiState: AuthUiState,
     windowSizeClass: WindowSizeClass,
     onModeChange: (AuthMode) -> Unit,
@@ -173,8 +168,7 @@ private fun AuthScreenContent(
     onServerProtocolChange: (Boolean) -> Unit,
     onSubmit: () -> Unit,
     oidcContent: @Composable () -> Unit,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    sharedTransitionScope: SharedTransitionScope,
+    snackbarHostState: SnackbarHostState,
 ) {
     // 使用 androidx.window.core.layout.WindowSizeClass 提供的断点判断方法
     // WIDTH_DP_MEDIUM_LOWER_BOUND = 600
@@ -182,160 +176,86 @@ private fun AuthScreenContent(
         windowSizeClass
             .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
 
-    val brandingBoundsTransform =
-        BoundsTransform { initialBounds, targetBounds ->
-            keyframes {
-                durationMillis = 320
-                initialBounds at 0 using ArcMode.ArcAbove using FastOutSlowInEasing
-                targetBounds at 320
-            }
-        }
-
-    val formBoundsTransform =
-        BoundsTransform { initialBounds, targetBounds ->
-            keyframes {
-                durationMillis = 320
-                initialBounds at 0 using ArcMode.ArcBelow using FastOutSlowInEasing
-                targetBounds at 320
+    val scrollState = rememberScrollState()
+    val latestUiState = rememberUpdatedState(uiState)
+    val latestOnModeChange = rememberUpdatedState(onModeChange)
+    val latestOnNameChange = rememberUpdatedState(onNameChange)
+    val latestOnEmailChange = rememberUpdatedState(onEmailChange)
+    val latestOnPasswordChange = rememberUpdatedState(onPasswordChange)
+    val latestOnConfirmPasswordChange = rememberUpdatedState(onConfirmPasswordChange)
+    val latestOnServerAddressChange = rememberUpdatedState(onServerAddressChange)
+    val latestOnServerProtocolChange = rememberUpdatedState(onServerProtocolChange)
+    val latestOnSubmit = rememberUpdatedState(onSubmit)
+    val latestOidcContent = rememberUpdatedState(oidcContent)
+    val formContent =
+        remember {
+            movableContentOf {
+                AuthFormContent(
+                    uiState = latestUiState.value,
+                    onModeChange = latestOnModeChange.value,
+                    onNameChange = latestOnNameChange.value,
+                    onEmailChange = latestOnEmailChange.value,
+                    onPasswordChange = latestOnPasswordChange.value,
+                    onConfirmPasswordChange = latestOnConfirmPasswordChange.value,
+                    onServerAddressChange = latestOnServerAddressChange.value,
+                    onServerProtocolChange = latestOnServerProtocolChange.value,
+                    onSubmit = latestOnSubmit.value,
+                    oidcContent = latestOidcContent.value,
+                )
             }
         }
 
     Box(
         modifier =
-            Modifier
+            modifier
                 .fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedContent(
-            modifier = Modifier.fillMaxSize().imePadding(),
-            targetState = isDesktopOrTablet,
-            label = "Auth-LayoutTransition",
-            transitionSpec = {
-                fadeIn(animationSpec = tween(220)) togetherWith
-                    fadeOut(animationSpec = tween(220))
-            },
-        ) { targetIsDesktopOrTablet ->
-
-            if (targetIsDesktopOrTablet) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+        if (isDesktopOrTablet) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .verticalScroll(scrollState)
+                        .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(0.8f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(48.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(0.8f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(48.dp),
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        AuthBrandingSection()
+                    }
+                    ChatAppCard(
+                        modifier = Modifier.weight(1.2f),
+                        cornerRadius = 16.dp,
                     ) {
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            with(sharedTransitionScope) {
-                                AuthBrandingSection(
-                                    modifier =
-                                        Modifier
-                                            .sharedBounds(
-                                                sharedContentState = rememberSharedContentState(key = "branding_section"),
-                                                animatedVisibilityScope = this@AnimatedContent,
-                                                boundsTransform = brandingBoundsTransform,
-                                                resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
-                                            ).skipToLookaheadSize(),
-                                )
-                            }
-                        }
-                        ChatAppCard(
-                            modifier =
-                                Modifier
-                                    .weight(1.2f)
-                                    .then(
-                                        with(sharedTransitionScope) {
-                                            Modifier
-                                                .sharedBounds(
-                                                    sharedContentState = rememberSharedContentState(key = "form_container"),
-                                                    animatedVisibilityScope = this@AnimatedContent,
-                                                    boundsTransform = formBoundsTransform,
-                                                    resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
-                                                )
-                                        },
-                                    ),
-                            cornerRadius = 16.dp,
-                        ) {
-                            with(sharedTransitionScope) {
-                                Box(modifier = Modifier.skipToLookaheadSize()) {
-                                    AuthFormContent(
-                                        uiState = uiState,
-                                        onModeChange = onModeChange,
-                                        onNameChange = onNameChange,
-                                        onEmailChange = onEmailChange,
-                                        onPasswordChange = onPasswordChange,
-                                        onConfirmPasswordChange = onConfirmPasswordChange,
-                                        onServerAddressChange = onServerAddressChange,
-                                        onServerProtocolChange = onServerProtocolChange,
-                                        onSubmit = onSubmit,
-                                        oidcContent = oidcContent,
-                                    )
-                                }
-                            }
-                        }
+                        formContent()
                     }
                 }
-            } else {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+            }
+        } else {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .verticalScroll(scrollState)
+                        .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                AuthBrandingSection()
+                Spacer(modifier = Modifier.height(32.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 ) {
-                    with(sharedTransitionScope) {
-                        AuthBrandingSection(
-                            modifier =
-                                Modifier
-                                    .sharedBounds(
-                                        sharedContentState = rememberSharedContentState(key = "branding_section"),
-                                        animatedVisibilityScope = this@AnimatedContent,
-                                        boundsTransform = brandingBoundsTransform,
-                                        resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
-                                    ).skipToLookaheadSize(),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(32.dp))
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                        modifier =
-                            Modifier.then(
-                                with(sharedTransitionScope) {
-                                    Modifier.sharedBounds(
-                                        sharedContentState = rememberSharedContentState(key = "form_container"),
-                                        animatedVisibilityScope = this@AnimatedContent,
-                                        boundsTransform = formBoundsTransform,
-                                        resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
-                                    )
-                                },
-                            ),
-                    ) {
-                        with(sharedTransitionScope) {
-                            Box(modifier = Modifier.skipToLookaheadSize()) {
-                                AuthFormContent(
-                                    uiState = uiState,
-                                    onModeChange = onModeChange,
-                                    onNameChange = onNameChange,
-                                    onEmailChange = onEmailChange,
-                                    onPasswordChange = onPasswordChange,
-                                    onConfirmPasswordChange = onConfirmPasswordChange,
-                                    onServerAddressChange = onServerAddressChange,
-                                    onServerProtocolChange = onServerProtocolChange,
-                                    onSubmit = onSubmit,
-                                    oidcContent = oidcContent,
-                                )
-                            }
-                        }
-                    }
+                    formContent()
                 }
             }
         }
@@ -684,7 +604,7 @@ private fun OidcControls(
     onCancel: () -> Unit,
 ) {
     val strings = LocalStrings.current
-    var code by remember(pending) { mutableStateOf("") }
+    var code by rememberSaveable(pending) { mutableStateOf("") }
     if (pending) {
         AppTextField(value = code, onValueChange = { code = it.take(64) }, label = strings.oidcCompletionCode, enabled = !busy)
         TextButton(onClick = { onRedeem(code) }, enabled = !busy && isOidcCompletionCode(code.trim())) { Text(strings.oidcComplete) }

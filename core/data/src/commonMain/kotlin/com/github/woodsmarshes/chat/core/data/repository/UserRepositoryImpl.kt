@@ -19,6 +19,7 @@ import com.github.woodsmarshes.chat.core.network.api.rest.FileApi
 import com.github.woodsmarshes.chat.core.network.api.rest.UserApi
 import com.github.woodsmarshes.chat.core.network.ktor.bindApi
 import io.github.woodsmarshes.chat.db.ChatDatabase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,8 +60,13 @@ class UserRepositoryImpl(
                     database = userDb,
                     boundDao = pinnedUserDao,
                     credentialIdentity =
-                        runCatching { userSettingDataSource.captureCredentialIdentity() }
-                            .getOrElse { BoundCredentialIdentity() },
+                        try {
+                            userSettingDataSource.captureCredentialIdentity()
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            BoundCredentialIdentity()
+                        },
                 )
             },
             isSameState = { existing, candidate ->

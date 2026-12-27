@@ -98,6 +98,77 @@ fun TiptapEditorState.setLink(
 
 fun TiptapEditorState.removeLink() = removeMark(TiptapMark.LINK)
 
+/** Returns the link mark carried by the exact text character at [offset], ignoring boundaries. */
+fun TiptapEditorState.linkAtCharacterOffset(offset: Int): TiptapMark.Link? {
+    val doc = document
+    val position = doc.resolve(offset) ?: return null
+    val leaf = doc.leafAtLine(position.lineIndex)
+    if (position.offset >= leaf.line.length) return null
+    val block = leaf.block
+    val content =
+        when (block) {
+            is TiptapParagraph -> block.content
+            is TiptapHeading -> block.content
+            else -> return null
+        }
+    return editorMarksAtCharacterOffset(content, position.offset).filterIsInstance<TiptapMark.Link>().firstOrNull()
+}
+
+/**
+ * Updates the complete link run containing the current selection, keeping the caret/selection.
+ *
+ * Returns false when the selection is not inside an existing link run that can be expanded in one
+ * inline block; callers can then fall back to [setLink].
+ */
+fun TiptapEditorState.updateActiveLink(
+    href: String,
+    target: String? = "_blank",
+    rel: String? = "noopener noreferrer nofollow",
+    className: String? = null,
+    title: String? = null,
+): Boolean {
+    val link =
+        TiptapMark.Link(
+            href = href,
+            target = target,
+            rel = rel,
+            className = className,
+            title = title,
+        )
+    val range = activeLinkRange() ?: return false
+    return applyMarksToRange(range, outcomeSelection = selection) { marks -> withEditorMark(marks, link) }
+}
+
+/**
+ * Removes the complete link run containing the current selection, keeping the caret/selection.
+ *
+ * Returns false when the selection is not inside an existing link run that can be expanded in one
+ * inline block; callers can then fall back to [removeLink].
+ */
+fun TiptapEditorState.removeActiveLink(): Boolean {
+    val range = activeLinkRange() ?: return false
+    return applyMarksToRange(range, outcomeSelection = selection) { marks -> withoutEditorMark(marks, TiptapMark.LINK) }
+}
+
+private fun TiptapEditorState.activeLinkRange(): EditorSelection? {
+    val doc = document
+    val selection = selection
+    val resolved = doc.resolveSelection(selection) ?: return null
+    if (resolved.start.lineIndex != resolved.end.lineIndex) return null
+    val leaf = doc.leafAtLine(resolved.start.lineIndex)
+    val content =
+        when (val block = leaf.block) {
+            is TiptapParagraph -> block.content
+            is TiptapHeading -> block.content
+            else -> return null
+        }
+    val span = editorLinkSpanInRange(content, resolved.start.offset, resolved.end.offset) ?: return null
+    return EditorSelection(
+        anchor = leaf.line.start + span.start,
+        focus = leaf.line.start + span.endExclusive,
+    )
+}
+
 private fun TiptapEditorState.applyStoredMarks(transform: (List<TiptapMark>) -> List<TiptapMark>): Boolean {
     val currentStored = storedMarks
     val base = activeMarks
@@ -150,12 +221,13 @@ private fun inlineRangeTargets(
 }
 
 private fun TiptapEditorState.applyMarksToRange(
-    selectionBefore: EditorSelection,
+    range: EditorSelection,
+    outcomeSelection: EditorSelection = range,
     transform: (List<TiptapMark>) -> List<TiptapMark>,
 ): Boolean =
     commitEdit(EditorTrigger.FORMAT, EditorHistoryContext.Isolated) { doc ->
-        val newDoc = applyEditorMarksToSelection(doc, selectionBefore, transform) ?: return@commitEdit null
-        EditorEditOutcome(document = newDoc, selection = selectionBefore, storedMarks = null)
+        val newDoc = applyEditorMarksToSelection(doc, range, transform) ?: return@commitEdit null
+        EditorEditOutcome(document = newDoc, selection = outcomeSelection, storedMarks = null)
     }
 
 private fun applyEditorMarksToSelection(

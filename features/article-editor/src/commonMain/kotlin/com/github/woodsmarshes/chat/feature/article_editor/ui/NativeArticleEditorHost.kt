@@ -1,17 +1,22 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +24,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.AltRoute
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,33 +40,69 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.woodsmarshes.chat.core.common.AppDispatchers
 import com.github.woodsmarshes.chat.core.document.editor.insertImage
+import com.github.woodsmarshes.chat.core.document.editor.ui.EditorScrollbar
+import com.github.woodsmarshes.chat.core.document.editor.ui.LinkEditorRequest
 import com.github.woodsmarshes.chat.core.document.editor.ui.TiptapEditorToolbar
+import com.github.woodsmarshes.chat.core.document.editor.ui.TiptapLinkEditorOverlay
 import com.github.woodsmarshes.chat.core.document.editor.ui.TiptapNativeEditor
-import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentContent
+import com.github.woodsmarshes.chat.core.document.editor.ui.rememberEditorClipboard
 import com.github.woodsmarshes.chat.core.document.ui.rememberTiptapDocumentStyle
+import com.github.woodsmarshes.chat.core.ui.components.AppTooltip
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBar
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarConfig
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarItem
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarItemDialog
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarKeyTracker
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.defaultEditorQuickBarConfig
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.executeEditorQuickBarItem
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.handleEditorQuickBarKeyEvent
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.normalizeEditorQuickBarConfig
 import io.github.vinceglb.filekit.dialogs.FileKitMode
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
@@ -72,11 +120,11 @@ import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -87,7 +135,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.koin.compose.koinInject
+import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
 @Composable
@@ -111,7 +161,15 @@ fun NativeArticleEditorHost(
     recoveryInstance: String? = null,
     offlineEntry: Boolean = false,
     httpClient: HttpClient? = null,
+    quickBarConfig: EditorQuickBarConfig? = null,
+    onQuickBarConfigChange: ((EditorQuickBarConfig) -> Unit)? = null,
+    showCompactVisibilityControls: Boolean = false,
+    errorMessage: String? = null,
+    initialMainRoomId: String? = roomId,
 ) {
+    require((quickBarConfig == null) == (onQuickBarConfigChange == null)) {
+        "quickBarConfig and onQuickBarConfigChange must be provided together."
+    }
     if (collabUrl == null || roomId == null) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("正在准备协作编辑…", style = MaterialTheme.typography.bodyMedium)
@@ -129,43 +187,73 @@ fun NativeArticleEditorHost(
     val currentOnMainRoomChanged = rememberUpdatedState(onMainRoomChanged)
     val currentOnProposalRoomOpened = rememberUpdatedState(onProposalRoomOpened)
 
-    val initialMainRoomId = roomId
-    var mainRoomId by remember(initialMainRoomId) { mutableStateOf(initialMainRoomId) }
-    var activeRoomId by remember(initialMainRoomId) { mutableStateOf(initialMainRoomId) }
+    var mainRoomId by rememberSaveable(initialMainRoomId) { mutableStateOf<String?>(initialMainRoomId) }
+    var activeRoomId by rememberSaveable(roomId) { mutableStateOf(roomId) }
+    LaunchedEffect(activeRoomId, mainRoomId) {
+        if (activeRoomId != mainRoomId) {
+            currentOnProposalRoomOpened.value()
+        }
+    }
     val recoveryKey =
         remember(recoveryInstance, recoveryActor, activeRoomId) {
             articleRecoveryKey(recoveryInstance, recoveryActor, activeRoomId)
         }
 
-    val sessionScope = remember(activeRoomId) { CoroutineScope(SupervisorJob() + AppDispatchers.main) }
+    val externalSessionProvider = LocalNativeEditorSessionProvider.current
+    val fallbackSessionHolder =
+        remember(externalSessionProvider) {
+            if (externalSessionProvider == null) {
+                NativeEditorSessionHolder(
+                    tokenProvider = { currentToken.value },
+                    freshTokenProvider = { rejectedAccessToken ->
+                        currentRefreshToken.value?.invoke(rejectedAccessToken)
+                    },
+                    onSaveReady = { ready -> currentOnSaveReady.value(ready) },
+                    onSaveResult = { id, revision -> currentOnSaveResult.value(id, revision) },
+                )
+            } else {
+                null
+            }
+        }
+    DisposableEffect(fallbackSessionHolder) {
+        onDispose { fallbackSessionHolder?.close() }
+    }
+    val sessionProvider = externalSessionProvider ?: fallbackSessionHolder!!
     val session =
-        remember(activeRoomId, collabUrl, recoveryKey, resolvedHttpClient, recoveryStore) {
-            ArticleNativeEditorSession(
-                scope = sessionScope,
-                httpClient = resolvedHttpClient,
-                recoveryStore = recoveryStore,
-                recoveryKey = recoveryKey,
-                collabUrl = collabUrl,
-                roomId = activeRoomId,
-                tokenProvider = { currentToken.value },
-                freshTokenProvider = { rejectedAccessToken ->
-                    currentRefreshToken.value?.invoke(rejectedAccessToken)
-                },
-                userInfoName = userInfoName,
-                userInfoColor = userInfoColor,
-                offlineEntry = offlineEntry,
-                initialTitle = initialTitle,
-                initialJsonStr = initialJsonStr,
-                onSaveReady = { ready -> currentOnSaveReady.value(ready) },
-                onSaveResult = { id, revision -> currentOnSaveResult.value(id, revision) },
+        remember(
+            activeRoomId,
+            collabUrl,
+            recoveryKey,
+            resolvedHttpClient,
+            recoveryStore,
+            offlineEntry,
+            initialTitle,
+            initialJsonStr,
+            userInfoName,
+            userInfoColor,
+            sessionProvider,
+        ) {
+            sessionProvider.acquire(
+                NativeEditorSessionRequest(
+                    roomId = activeRoomId,
+                    collabUrl = collabUrl,
+                    recoveryKey = recoveryKey,
+                    userInfoName = userInfoName,
+                    userInfoColor = userInfoColor,
+                    offlineEntry = offlineEntry,
+                    initialTitle = initialTitle,
+                    initialJsonStr = initialJsonStr,
+                    httpClient = resolvedHttpClient,
+                    recoveryStore = recoveryStore,
+                ),
             )
         }
     val currentSession = rememberUpdatedState(session)
-
-    DisposableEffect(session, sessionScope) {
-        onDispose {
-            session.close()
-            sessionScope.cancel()
+    val quickBarKeyTracker = remember(session) { EditorQuickBarKeyTracker() }
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(windowInfo, session) {
+        snapshotFlow { windowInfo.isWindowFocused }.collect { focused ->
+            if (!focused) quickBarKeyTracker.clearShortcuts()
         }
     }
 
@@ -205,14 +293,13 @@ fun NativeArticleEditorHost(
                         if (started) {
                             started = false
                             appForegrounded.value = false
+                            quickBarKeyTracker.clearShortcuts()
                             session.onAppBackgrounded()
                             foregroundHandledOnStart = false
                         }
                     }
 
-                    else -> {
-                        Unit
-                    }
+                    else -> {}
                 }
             }
         lifecycle.addObserver(observer)
@@ -291,7 +378,7 @@ fun NativeArticleEditorHost(
             session.updateTitle(latestTitle)
         }
         session.binding.commitPendingPreview()
-        session.saveVersion(requestId)
+        sessionProvider.requestSaveVersion(session, requestId)
     }
 
     val uploadScope = remember(session) { CoroutineScope(SupervisorJob() + AppDispatchers.main) }
@@ -365,13 +452,123 @@ fun NativeArticleEditorHost(
             },
         )
 
-    var showHistory by remember(session) { mutableStateOf(false) }
-    var showPreview by remember(session) { mutableStateOf(false) }
-    val editorFocusRequester =
-        remember(session) {
-            androidx.compose.ui.focus
-                .FocusRequester()
+    val editorScrollState = rememberScrollState()
+    val editorClipboard = rememberEditorClipboard()
+    val interactionScope = rememberCoroutineScope()
+    var localQuickBarConfig by remember { mutableStateOf(defaultEditorQuickBarConfig()) }
+    val externalQuickBarConfig = quickBarConfig
+    val externalQuickBarChange = onQuickBarConfigChange
+    val currentQuickBarConfig =
+        if (externalQuickBarConfig != null && externalQuickBarChange != null) {
+            externalQuickBarConfig
+        } else {
+            localQuickBarConfig
         }
+    var quickBarDialogOpen by remember { mutableStateOf(false) }
+    var quickBarEditingItem by remember { mutableStateOf<EditorQuickBarItem?>(null) }
+    var linkEditorRequest by remember(session) { mutableStateOf<LinkEditorRequest?>(null) }
+    var linkEditorRequestId by remember(session) { mutableLongStateOf(0L) }
+    var linkEditorAnchor by remember(session) { mutableStateOf<Rect?>(null) }
+    var linkEditorVisible by remember(session) { mutableStateOf(false) }
+    var linkEditorDismissId by remember(session) { mutableLongStateOf(0L) }
+    var linkEditorPointerDownId by remember(session) { mutableLongStateOf(0L) }
+    var linkEditorPointerDownPosition by remember(session) { mutableStateOf(Offset.Zero) }
+    var hostOriginInRoot by remember { mutableStateOf(IntOffset.Zero) }
+    var hostSize by remember { mutableStateOf(IntSize.Zero) }
+    var overlay by remember(session) { mutableStateOf<ArticleEditorOverlay?>(null) }
+    var proposalAttentionCount by remember(session) { mutableStateOf(0) }
+    var activeProposalBranch by remember(session) { mutableStateOf<ProposalBranch?>(null) }
+    val editorFocusRequester = remember(session) { FocusRequester() }
+
+    fun commitPendingTitle() {
+        val latestTitle = titleState.text.toString()
+        if (latestTitle != session.title) {
+            lastLocalTitle = latestTitle
+            session.updateTitle(latestTitle)
+        }
+    }
+
+    fun switchEditorRoom(
+        roomUuid: String,
+        mainRoom: Boolean,
+    ) {
+        val next = "draft:$roomUuid"
+        if (mainRoom) {
+            mainRoomId = next
+            activeRoomId = next
+            currentOnMainRoomChanged.value(next)
+        } else {
+            activeRoomId = next
+            currentOnProposalRoomOpened.value()
+        }
+    }
+
+    fun updateQuickBarConfig(config: EditorQuickBarConfig) {
+        val normalized = normalizeEditorQuickBarConfig(config)
+        if (externalQuickBarConfig != null && externalQuickBarChange != null) {
+            externalQuickBarChange(normalized)
+        } else {
+            localQuickBarConfig = normalized
+        }
+    }
+
+    fun runQuickBarItem(item: EditorQuickBarItem) {
+        executeEditorQuickBarItem(
+            item = item,
+            binding = session.binding,
+            clipboard = editorClipboard,
+            scrollState = editorScrollState,
+            writable = session.isWritable,
+            scope = interactionScope,
+            focusRequester = editorFocusRequester,
+        )
+    }
+    LaunchedEffect(
+        session,
+        recoveryActor,
+        activeRoomId,
+        overlay,
+        session.isConnected,
+        session.isAuthenticated,
+        session.isRevoked,
+    ) {
+        if (
+            overlay != null ||
+            !session.isConnected ||
+            !session.isAuthenticated ||
+            session.isRevoked
+        ) {
+            return@LaunchedEffect
+        }
+        var failures = 0
+        while (isActive) {
+            val data =
+                try {
+                    parseArticleHistoryList(
+                        session.historyCommand {
+                            put("action", "list")
+                        },
+                    )
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Throwable) {
+                    null
+                }
+            if (data != null) {
+                proposalAttentionCount = proposalAttentionCount(data, recoveryActor)
+                activeProposalBranch =
+                    data.findProposalForRoom(activeRoomId)
+                        ?: if (session.isReadOnlyRoom) data.findProposalForReviewRoom(activeRoomId) else null
+                return@LaunchedEffect
+            }
+            failures++
+            if (failures >= 3) return@LaunchedEffect
+            delay(1500L * failures)
+            if (!session.isConnected || !session.isAuthenticated || session.isRevoked) {
+                return@LaunchedEffect
+            }
+        }
+    }
     val wordCountForDocument = session.binding.snapshot.document
     val wordCount = remember(wordCountForDocument) { countEditorWords(wordCountForDocument.text) }
 
@@ -382,7 +579,11 @@ fun NativeArticleEditorHost(
             session.authorizedScope == "readonly" -> "只读模式"
             else -> null
         }
-    val statusText = connectionUi.statusText ?: session.statusNotice ?: modeLabel
+    val statusText =
+        listOfNotNull(modeLabel, connectionUi.statusText ?: session.statusNotice)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+            .ifBlank { null }
     val statusColor =
         if (connectionUi.isRevoked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     val uploadNotice = editorNotice ?: if (uploadingImage) "正在上传图片…" else null
@@ -390,12 +591,45 @@ fun NativeArticleEditorHost(
     val checkpointColor =
         if (editorNotice != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
 
-    Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface)
+                .onGloballyPositioned { coordinates ->
+                    val origin = coordinates.positionInRoot()
+                    val originOffset = IntOffset(origin.x.roundToInt(), origin.y.roundToInt())
+                    if (hostOriginInRoot != originOffset) hostOriginInRoot = originOffset
+                    if (hostSize != coordinates.size) hostSize = coordinates.size
+                }.pointerInput(session) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type == PointerEventType.Press) {
+                                val pressed = event.changes.firstOrNull { it.pressed } ?: continue
+                                linkEditorPointerDownId += 1L
+                                linkEditorPointerDownPosition = pressed.position
+                            }
+                        }
+                    }
+                }.onPreviewKeyEvent { event ->
+                    if (
+                        linkEditorVisible &&
+                        event.type == KeyEventType.KeyDown &&
+                        event.key == Key.Escape
+                    ) {
+                        linkEditorDismissId += 1L
+                        true
+                    } else {
+                        false
+                    }
+                },
+    ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            if (!session.isReadOnlyRoom) {
+            if (!session.isReadOnlyRoom && currentQuickBarConfig.showFormatToolbar) {
                 TiptapEditorToolbar(
                     binding = session.binding,
-                    enabled = session.isWritable,
+                    enabled = session.isWritable && !session.isReadOnlyRoom,
                     editorFocusRequester = editorFocusRequester,
                     onRequestImage =
                         if (imageUploadUrl != null) {
@@ -403,206 +637,543 @@ fun NativeArticleEditorHost(
                         } else {
                             null
                         },
+                    onLinkEditorToggle = { href ->
+                        linkEditorRequestId += 1L
+                        linkEditorRequest =
+                            LinkEditorRequest(
+                                id = linkEditorRequestId,
+                                href = href,
+                                autoFocusInput = true,
+                                toggle = true,
+                            )
+                    },
+                    onLinkEditorAnchorChanged = { anchor ->
+                        if (linkEditorAnchor != anchor) linkEditorAnchor = anchor
+                    },
                 )
             }
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp)
-                        .padding(top = 18.dp, bottom = 4.dp),
-            ) {
-                if (titleState.text.isEmpty()) {
-                    Text(
-                        text = "文章标题…",
-                        style = style.heading(1).copy(fontWeight = FontWeight.Bold),
-                        color = style.colors.muted.copy(alpha = 0.7f),
-                    )
+            if (session.isReadOnlyRoom) {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text =
+                                buildString {
+                                    append("只读审阅")
+                                    activeProposalBranch?.let { append("：${it.displayName}") }
+                                },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        activeProposalBranch?.let { ProposalStatusBadge(it.status()) }
+                        TextButton(
+                            onClick = {
+                                overlay = ArticleEditorOverlay.Proposals(initialBranchId = activeProposalBranch?.id)
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(28.dp),
+                        ) {
+                            Text("审阅提案", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
-                BasicTextField(
-                    state = titleState,
-                    readOnly = !session.isWritable,
-                    textStyle = style.heading(1).copy(fontWeight = FontWeight.Bold),
-                    cursorBrush = SolidColor(style.colors.accent),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            } else if (activeRoomId != mainRoomId) {
+                val branch = activeProposalBranch
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.AltRoute,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = branch?.let { "正在编辑提案：${it.displayName}" } ?: "正在编辑提案分支",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        branch?.let { ProposalStatusBadge(it.status()) }
+                        if (branch != null) {
+                            TextButton(
+                                onClick = {
+                                    overlay = ArticleEditorOverlay.Proposals(initialBranchId = branch.id)
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp),
+                            ) {
+                                Text("查看提案", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        if (mainRoomId != null) {
+                            val mainRoom = mainRoomId
+                            TextButton(
+                                onClick = {
+                                    if (mainRoom != null) {
+                                        activeRoomId = mainRoom
+                                        currentOnMainRoomChanged.value(mainRoom)
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(28.dp),
+                            ) {
+                                Text("返回主线", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
             }
-            Box(
+            BoxWithConstraints(
                 modifier =
                     Modifier
                         .weight(1f)
                         .fillMaxWidth(),
             ) {
-                TiptapNativeEditor(
-                    binding = session.binding,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 10.dp),
-                    style = style,
-                    readOnly = !session.isWritable,
-                    placeholder = "开始写作…",
-                    remoteCursors = session.remoteCursors,
-                    focusRequester = editorFocusRequester,
-                )
-            }
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(modifier = Modifier.width(76.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(
-                        text = "字数 $wordCount",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                val contentLayout =
+                    editorContentColumnLayout(
+                        mode = currentQuickBarConfig.contentWidth,
+                        availableWidth = maxWidth,
                     )
-                }
-                Box(modifier = Modifier.width(148.dp), contentAlignment = Alignment.CenterStart) {
-                    if (statusText != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(editorScrollState),
+                ) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .then(
+                                    if (contentLayout.maxWidth != null) {
+                                        Modifier.widthIn(max = contentLayout.maxWidth)
+                                    } else {
+                                        Modifier
+                                    },
+                                ).fillMaxWidth()
+                                .padding(horizontal = contentLayout.horizontalPadding),
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 18.dp, bottom = 4.dp),
                         ) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(statusColor)
-                                        .clearAndSetSemantics {},
-                            )
-                            Text(
-                                text = statusText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = statusColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            if (titleState.text.isEmpty()) {
+                                Text(
+                                    text = "文章标题…",
+                                    style = style.heading(1).copy(fontWeight = FontWeight.Bold),
+                                    color = style.colors.muted.copy(alpha = 0.7f),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            BasicTextField(
+                                state = titleState,
+                                readOnly = !session.isWritable,
+                                textStyle =
+                                    style.heading(1).copy(
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                    ),
+                                cursorBrush = SolidColor(style.colors.accent),
+                                lineLimits = TextFieldLineLimits.SingleLine,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                    }
-                }
-                Box(modifier = Modifier.width(112.dp), contentAlignment = Alignment.CenterStart) {
-                    if (checkpointText.isNotEmpty()) {
-                        Text(
-                            text = checkpointText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = checkpointColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier =
-                                if (uploadNotice != null) {
-                                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                        TiptapNativeEditor(
+                            binding = session.binding,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                            style = style,
+                            readOnly = !session.isWritable,
+                            placeholder = "开始写作…",
+                            remoteCursors = session.remoteCursors,
+                            clipboard = editorClipboard,
+                            focusRequester = editorFocusRequester,
+                            onShortcutKeyEvent = { event ->
+                                handleEditorQuickBarKeyEvent(
+                                    event = event,
+                                    items = currentQuickBarConfig.items,
+                                    compositionActive = session.binding.state.composition != null,
+                                    onExecute = ::runQuickBarItem,
+                                    tracker = quickBarKeyTracker,
+                                )
+                            },
+                            onFocusChanged = { focused ->
+                                if (!focused) quickBarKeyTracker.clearShortcuts()
+                            },
+                            onLinkClick =
+                                if (session.isWritable && !session.isReadOnlyRoom && currentQuickBarConfig.showFormatToolbar) {
+                                    { link ->
+                                        linkEditorRequestId += 1L
+                                        linkEditorRequest =
+                                            LinkEditorRequest(
+                                                id = linkEditorRequestId,
+                                                href = link.href,
+                                                autoFocusInput = false,
+                                                toggle = false,
+                                            )
+                                    }
                                 } else {
-                                    Modifier
+                                    null
                                 },
                         )
                     }
                 }
-                if (activeRoomId != mainRoomId) {
-                    TextButton(
-                        onClick = {
-                            activeRoomId = mainRoomId
-                            currentOnMainRoomChanged.value(mainRoomId)
-                        },
+                val recoveredNotice = connectionUi.recoveredNotice
+                if (recoveredNotice != null || errorMessage != null) {
+                    Column(
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("返回主线")
+                        if (errorMessage != null) {
+                            Surface(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                tonalElevation = 2.dp,
+                            ) {
+                                Text(
+                                    text = errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier =
+                                        Modifier
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            }
+                        }
+                        if (recoveredNotice != null) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.inverseSurface,
+                                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                                tonalElevation = 3.dp,
+                            ) {
+                                Text(
+                                    text = recoveredNotice,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier =
+                                        Modifier
+                                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                                            .semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            }
+                        }
                     }
                 }
-                TextButton(onClick = { showPreview = true }) { Text("预览") }
-                TextButton(onClick = { showHistory = true }) {
-                    Text("版本与提案")
+                val viewportHeightPx = with(LocalDensity.current) { maxHeight.roundToPx() }
+                if (viewportHeightPx > 0 && editorScrollState.maxValue in 1 until Int.MAX_VALUE) {
+                    EditorScrollbar(
+                        scrollState = editorScrollState,
+                        viewportHeightPx = viewportHeightPx,
+                        thumbColor = style.colors.muted.copy(alpha = 0.5f),
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp),
+                    )
                 }
-                Box(modifier = Modifier.width(74.dp), contentAlignment = Alignment.CenterStart) {
-                    if (session.collaborators > 0) {
+            }
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                if (currentQuickBarConfig.showQuickBar) {
+                    EditorQuickBar(
+                        items = currentQuickBarConfig.items,
+                        writable = session.isWritable,
+                        onRestoreEditorFocus = { editorFocusRequester.requestFocus() },
+                        onExecute = ::runQuickBarItem,
+                        onAdd = {
+                            quickBarEditingItem = null
+                            quickBarDialogOpen = true
+                        },
+                        onEdit = { item ->
+                            quickBarEditingItem = item
+                            quickBarDialogOpen = true
+                        },
+                        onMove = { item, delta ->
+                            val items = currentQuickBarConfig.items.toMutableList()
+                            val from = items.indexOfFirst { it.id == item.id }
+                            val to = (from + delta).coerceIn(0, items.lastIndex)
+                            if (from >= 0 && from != to) {
+                                items.removeAt(from)
+                                items.add(to, item)
+                                updateQuickBarConfig(currentQuickBarConfig.copy(items = items))
+                            }
+                        },
+                        onDelete = { item ->
+                            updateQuickBarConfig(
+                                currentQuickBarConfig.copy(
+                                    items = currentQuickBarConfig.items.filterNot { it.id == item.id },
+                                ),
+                            )
+                        },
+                    )
+                }
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 34.dp)
+                            .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         Text(
-                            text = "协作中 ${session.collaborators}",
+                            text = "字数 $wordCount",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (checkpointText.isNotEmpty()) {
+                            Text(
+                                text = checkpointText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = checkpointColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier =
+                                    if (uploadNotice != null) {
+                                        Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    } else {
+                                        Modifier
+                                    },
+                            )
+                        }
+                        if (statusText != null) {
+                            Row(
+                                modifier = Modifier.weight(1f, fill = false),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(statusColor)
+                                            .clearAndSetSemantics {},
+                                )
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        if (session.collaborators > 0) {
+                            Text(
+                                text = "协作 ${session.collaborators}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                }
-            }
-        }
-        val recoveredNotice = connectionUi.recoveredNotice
-        if (recoveredNotice != null) {
-            Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp),
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.inverseSurface,
-                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                tonalElevation = 3.dp,
-            ) {
-                Text(
-                    text = recoveredNotice,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier =
-                        Modifier
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-        }
-    }
-
-    if (showPreview) {
-        val previewSnapshot = session.binding.snapshot
-        val previewDocument = previewSnapshot.document.document
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showPreview = false }) {
-            Surface(modifier = Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.88f), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxSize().padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = session.title.ifBlank { "文章预览" },
-                            style = style.heading(1),
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { showPreview = false }) { Text("关闭预览") }
-                    }
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState())
-                                .padding(top = 8.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        TiptapDocumentContent(
-                            document = previewDocument,
-                            style = style,
-                            modifier = Modifier.fillMaxWidth(),
+                        if (showCompactVisibilityControls) {
+                            EditorVisibilityButtons(
+                                config = currentQuickBarConfig,
+                                showFormatToggle = !session.isReadOnlyRoom,
+                                onConfigChange = ::updateQuickBarConfig,
+                                statusBar = true,
+                                onAfterToggle = { editorFocusRequester.requestFocus() },
+                            )
+                        }
+                        if (!session.isReadOnlyRoom && activeRoomId == mainRoomId) {
+                            ArticleStatusBarIconButton(
+                                icon = Icons.Outlined.History,
+                                label = "历史详情",
+                                onClick = {
+                                    commitPendingTitle()
+                                    session.binding.commitPendingPreview()
+                                    overlay = ArticleEditorOverlay.History
+                                },
+                            )
+                        }
+                        ArticleStatusBarIconButton(
+                            icon = Icons.AutoMirrored.Outlined.AltRoute,
+                            label = "协作提案",
+                            badgeCount = proposalAttentionCount,
+                            onClick = {
+                                commitPendingTitle()
+                                session.binding.commitPendingPreview()
+                                overlay = ArticleEditorOverlay.Proposals(initialBranchId = activeProposalBranch?.id)
+                            },
                         )
                     }
                 }
             }
         }
+        TiptapLinkEditorOverlay(
+            binding = session.binding,
+            enabled = session.isWritable && !session.isReadOnlyRoom && currentQuickBarConfig.showFormatToolbar,
+            request = linkEditorRequest,
+            onRequestHandled = { linkEditorRequest = null },
+            pointerDownId = linkEditorPointerDownId,
+            pointerDownPosition = linkEditorPointerDownPosition,
+            dismissRequestId = linkEditorDismissId,
+            anchorInRoot = linkEditorAnchor,
+            hostOriginInRoot = hostOriginInRoot,
+            hostSize = hostSize,
+            onVisibleChanged = { linkEditorVisible = it },
+            editorFocusRequester = editorFocusRequester,
+        )
     }
 
-    if (showHistory) {
-        ArticleHistoryDialog(
-            session = session,
-            onClose = { showHistory = false },
-            onSwitchRoom = { roomUuid, mainRoom ->
-                showHistory = false
-                val next = "draft:$roomUuid"
-                if (mainRoom) {
-                    mainRoomId = next
-                    activeRoomId = next
-                    currentOnMainRoomChanged.value(next)
-                } else {
-                    activeRoomId = next
-                    currentOnProposalRoomOpened.value()
-                }
+    if (quickBarDialogOpen) {
+        EditorQuickBarItemDialog(
+            initial = quickBarEditingItem,
+            onDismiss = {
+                quickBarDialogOpen = false
+                quickBarEditingItem = null
+                editorFocusRequester.requestFocus()
+            },
+            onSave = { item ->
+                val nextItems =
+                    if (quickBarEditingItem == null) {
+                        currentQuickBarConfig.items + item
+                    } else {
+                        currentQuickBarConfig.items.map { existing ->
+                            if (existing.id == item.id) item else existing
+                        }
+                    }
+                updateQuickBarConfig(currentQuickBarConfig.copy(items = nextItems))
+                quickBarDialogOpen = false
+                quickBarEditingItem = null
+                editorFocusRequester.requestFocus()
             },
         )
+    }
+
+    when (val currentOverlay = overlay) {
+        ArticleEditorOverlay.History -> {
+            ArticleHistoryDialog(
+                session = session,
+                onCreateProposal = { revisionId, revisionTitle ->
+                    overlay =
+                        ArticleEditorOverlay.Proposals(
+                            initialBaseRevisionId = revisionId,
+                            initialBaseTitle = revisionTitle,
+                        )
+                },
+                onClose = { overlay = null },
+                onSwitchRoom = { roomUuid, mainRoom ->
+                    overlay = null
+                    switchEditorRoom(roomUuid, mainRoom)
+                },
+            )
+        }
+
+        is ArticleEditorOverlay.Proposals -> {
+            ArticleProposalDialog(
+                session = session,
+                currentUserId = recoveryActor,
+                initialBaseRevisionId = currentOverlay.initialBaseRevisionId,
+                initialBaseTitle = currentOverlay.initialBaseTitle,
+                initialBranchId = currentOverlay.initialBranchId ?: activeProposalBranch?.id,
+                initialRoomId = activeRoomId,
+                onClose = { overlay = null },
+                onSwitchRoom = { roomUuid, mainRoom ->
+                    overlay = null
+                    switchEditorRoom(roomUuid, mainRoom)
+                },
+            )
+        }
+
+        null -> {}
+    }
+}
+
+private sealed interface ArticleEditorOverlay {
+    data object History : ArticleEditorOverlay
+
+    data class Proposals(
+        val initialBaseRevisionId: String? = null,
+        val initialBaseTitle: String? = null,
+        val initialBranchId: String? = null,
+    ) : ArticleEditorOverlay
+}
+
+@Composable
+private fun ArticleStatusBarIconButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    badgeCount: Int = 0,
+) {
+    val colors = MaterialTheme.colorScheme
+    AppTooltip(
+        text = if (badgeCount > 0) "$label（$badgeCount 项待处理）" else label,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            IconButton(
+                onClick = onClick,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = if (badgeCount > 0) "$label，$badgeCount 项待处理" else label,
+                    modifier = Modifier.size(18.dp),
+                    tint = colors.onSurfaceVariant,
+                )
+            }
+            if (badgeCount > 0) {
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(15.dp)
+                            .clip(CircleShape)
+                            .background(colors.error),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = badgeCount.coerceAtMost(99).toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 10.sp),
+                        color = colors.onError,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -660,38 +1231,6 @@ private fun checkpointLabel(session: ArticleNativeEditorSession): String =
         "failed" -> "草稿保存失败"
         else -> ""
     }
-
-private fun countEditorWords(text: String): Int {
-    var count = 0
-    var inWord = false
-    for (char in text) {
-        when {
-            char.isWhitespace() -> {
-                inWord = false
-            }
-
-            isCjkCharacter(char) -> {
-                count++
-                inWord = false
-            }
-
-            char.isLetterOrDigit() -> {
-                if (!inWord) {
-                    count++
-                    inWord = true
-                }
-            }
-
-            else -> {
-                inWord = false
-            }
-        }
-    }
-    return count
-}
-
-private fun isCjkCharacter(char: Char): Boolean =
-    char in '\u4E00'..'\u9FFF' || char in '\u3400'..'\u4DBF' || char in '\u3040'..'\u30FF' || char in '\uAC00'..'\uD7AF'
 
 internal suspend fun uploadArticleImage(
     client: HttpClient,

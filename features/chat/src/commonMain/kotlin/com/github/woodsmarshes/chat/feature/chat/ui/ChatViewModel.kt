@@ -1,6 +1,5 @@
 package com.github.woodsmarshes.chat.feature.chat.ui
 
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -64,9 +63,6 @@ class ChatViewModel(
     private val conversationRepository: ConversationRepository,
     private val fileApi: FileApi,
 ) : ViewModel() {
-    // Retain the keyed viewport with the conversation while a detail entry covers it.
-    val messageListState = LazyListState()
-
     val connectionState = messageRepository.connectionState
 
     private val log = KotlinLogging.logger {}

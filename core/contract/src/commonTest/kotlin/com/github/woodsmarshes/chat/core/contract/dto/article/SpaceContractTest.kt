@@ -24,6 +24,7 @@ class SpaceContractTest {
         parentId: Uuid? = null,
         revisionId: Uuid? = null,
         tags: List<String> = emptyList(),
+        numbered: Boolean = true,
     ) = SpaceEntry(
         id = Uuid.parse("00000000-0000-0000-0000-00000000000$id"),
         label = label,
@@ -31,6 +32,7 @@ class SpaceContractTest {
         articleId = Uuid.parse("00000000-0000-0000-0000-0000000000a$id"),
         revisionId = revisionId,
         tags = tags,
+        numbered = numbered,
     )
 
     private fun release(
@@ -250,5 +252,54 @@ class SpaceContractTest {
         assertNull(decoded.createdAt)
         assertFalse(decoded.published)
         assertEquals(legacy, decoded)
+    }
+
+    @Test
+    fun `chapter numbers follow directory order and skip opted out entries`() {
+        val volume = entry(1, "Volume one").copy(articleId = null, revisionId = null)
+        val first = entry(2, "One", parentId = volume.id)
+        val skipped = entry(3, "Skipped", numbered = false)
+        val second = entry(4, "Two", parentId = volume.id)
+        val hiddenVolume = entry(5, "Appendix").copy(articleId = null, revisionId = null, numbered = false)
+        val hidden = entry(6, "Hidden", parentId = hiddenVolume.id)
+        val manifest =
+            SpaceManifest(
+                title = "Book",
+                entries = listOf(volume, first, second, skipped, hiddenVolume, hidden),
+            )
+
+        val numbers = manifest.chapterNumbers()
+
+        assertEquals(mapOf(first.id to 1, second.id to 2), numbers)
+    }
+
+    @Test
+    fun `insert and move helpers keep explicit positions`() {
+        val first = entry(1, "One")
+        val second = entry(2, "Two")
+        val inserted = entry(3, "Inserted")
+        val base = SpaceManifest(title = "Book", entries = listOf(first, second))
+
+        val withInsert = base.insertEntry(inserted, beforeId = second.id)
+        assertEquals(listOf(first.id, inserted.id, second.id), withInsert.entries.map { it.id })
+
+        val volume = entry(4, "Volume").copy(articleId = null, revisionId = null)
+        val withVolume = withInsert.insertEntry(volume)
+        val moved = withVolume.moveEntryTo(inserted.id, volume.id)
+        assertEquals(volume.id, moved.entries.first { it.id == inserted.id }.parentId)
+        assertEquals(inserted.id, moved.entries.last().id)
+        assertEquals(moved, moved.moveEntryTo(volume.id, inserted.id), "moving a parent under its child must be rejected")
+    }
+
+    @Test
+    fun `description changes are part of release diffs`() {
+        val previous = release(SpaceManifest(title = "Book", description = "Old"))
+        val current = release(SpaceManifest(title = "Book", description = "New"))
+
+        val change = current.changes(previous).single()
+
+        assertEquals(SpaceChangeKind.DESCRIPTION, change.kind)
+        assertEquals("Old", change.before)
+        assertEquals("New", change.after)
     }
 }

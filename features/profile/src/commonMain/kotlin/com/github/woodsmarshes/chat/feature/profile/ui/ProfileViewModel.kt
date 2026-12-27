@@ -26,7 +26,7 @@ class ProfileViewModel(
     userId: String,
     private val userRepository: UserRepository,
     private val conversationRepository: ConversationRepository,
-    private val contactRepository: ContactRepository? = null,
+    private val contactRepository: ContactRepository,
 ) : ViewModel() {
     private val strings
         get() = getLocaleStrings()
@@ -77,42 +77,39 @@ class ProfileViewModel(
                 }
             }
         }
-        val repo = contactRepository
-        if (repo != null) {
-            viewModelScope.launch {
-                repo
-                    .getContactFlow(userId)
-                    .catch { }
-                    .collect { contact ->
-                        _uiState.update {
-                            it.copy(
-                                contactStatus = contact?.status,
-                                remark =
-                                    contact?.alias?.takeIf { s -> s.isNotBlank() }
-                                        ?: contact?.nickname?.takeIf { s -> s.isNotBlank() },
-                            )
-                        }
+        viewModelScope.launch {
+            contactRepository
+                .getContactFlow(userId)
+                .catch { }
+                .collect { contact ->
+                    _uiState.update {
+                        it.copy(
+                            contactStatus = contact?.status,
+                            remark =
+                                contact?.alias?.takeIf { s -> s.isNotBlank() }
+                                    ?: contact?.nickname?.takeIf { s -> s.isNotBlank() },
+                        )
                     }
-            }
-            viewModelScope.launch {
-                combine(repo.observeAllRequests(), userRepository.getMeFlow()) { requests, me ->
-                    requests to me
-                }.catch { }
-                    .collect { (requests, me) ->
-                        val myId = me?.id
-                        _uiState.update {
-                            it.copy(
-                                isFriendRequestPending =
-                                    myId != null &&
-                                        requests.any {
-                                            it.senderId == myId &&
-                                                it.receiverId == userId &&
-                                                it.status == RequestStatus.PENDING
-                                        },
-                            )
-                        }
+                }
+        }
+        viewModelScope.launch {
+            combine(contactRepository.observeAllRequests(), userRepository.getMeFlow()) { requests, me ->
+                requests to me
+            }.catch { }
+                .collect { (requests, me) ->
+                    val myId = me?.id
+                    _uiState.update {
+                        it.copy(
+                            isFriendRequestPending =
+                                myId != null &&
+                                    requests.any {
+                                        it.senderId == myId &&
+                                            it.receiverId == userId &&
+                                            it.status == RequestStatus.PENDING
+                                    },
+                        )
                     }
-            }
+                }
         }
     }
 
@@ -191,14 +188,13 @@ class ProfileViewModel(
 
     fun sendFriendRequest() {
         val userId = parsedId ?: return
-        val repo = contactRepository ?: return
         val msg =
             _uiState.value.addFriendMessage
                 .trim()
                 .ifEmpty { null }
         _uiState.update { it.copy(isSendingFriendRequest = true) }
         viewModelScope.launch {
-            repo
+            contactRepository
                 .sendFriendRequest(userId, msg)
                 .onOk {
                     _uiState.update {
@@ -208,7 +204,7 @@ class ProfileViewModel(
                             actionMessage = strings.addFriendSent,
                         )
                     }
-                    repo.syncFriends()
+                    contactRepository.syncFriends()
                 }.onErr {
                     _uiState.update {
                         it.copy(
@@ -242,14 +238,13 @@ class ProfileViewModel(
 
     fun saveRemark() {
         val userId = parsedId ?: return
-        val repo = contactRepository ?: return
         val newRemark = _uiState.value.editRemarkValue.trim()
         _uiState.update { it.copy(showEditRemarkDialog = false, remark = newRemark.ifEmpty { null }) }
         viewModelScope.launch {
             // Alias only: nickname is a different column. An empty string
             // deliberately clears the remark — null would mean "no change"
             // server-side.
-            repo
+            contactRepository
                 .updateContactInfo(userId, nickname = null, alias = newRemark)
                 .onOk {
                     _uiState.update { it.copy(actionMessage = strings.profileSaved) }
@@ -271,19 +266,18 @@ class ProfileViewModel(
 
     fun toggleBlockUser() {
         val userId = parsedId ?: return
-        val repo = contactRepository ?: return
         val isBlocked = _uiState.value.contactStatus == ContactStatus.BLOCKED
         viewModelScope.launch {
             if (isBlocked) {
-                repo
+                contactRepository
                     .unblockUser(userId)
                     .onOk {
-                        repo.syncFriends()
+                        contactRepository.syncFriends()
                     }.onErr {
                         _uiState.update { it.copy(actionError = strings.authOperationFailed) }
                     }
             } else {
-                repo.blockUser(userId).onErr {
+                contactRepository.blockUser(userId).onErr {
                     _uiState.update { it.copy(actionError = strings.authOperationFailed) }
                 }
             }
@@ -302,10 +296,9 @@ class ProfileViewModel(
 
     fun deleteFriend() {
         val userId = parsedId ?: return
-        val repo = contactRepository ?: return
         _uiState.update { it.copy(showDeleteFriendConfirmDialog = false) }
         viewModelScope.launch {
-            repo.removeFriend(userId).onErr {
+            contactRepository.removeFriend(userId).onErr {
                 _uiState.update { it.copy(actionError = strings.authOperationFailed) }
             }
         }

@@ -34,7 +34,6 @@ fun ArticleDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val actor by viewModel.user.collectAsStateWithLifecycle(initialValue = null)
     val isOwnArticle by viewModel.isOwnArticle.collectAsStateWithLifecycle()
 
     val article = uiState.article
@@ -95,7 +94,6 @@ fun ArticleDetailScreen(
                                     it,
                                 )
                             },
-                        actor = actor?.id,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

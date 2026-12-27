@@ -89,8 +89,11 @@ internal class ArticleNativeEditorSession(
     private val initialJsonStr: String = "{}",
     private val onSaveReady: (Boolean) -> Unit,
     private val onSaveResult: (String, String?) -> Unit,
+    private val awaitPreviousRecoveryWrite: suspend () -> Unit = {},
 ) : AutoCloseable {
     private var disposed = false
+    private var initialized = false
+    private val recoveryGeneration: Long? = recoveryKey?.let(NativeRecoveryFlushCoordinator::activate)
 
     val ydoc: YDoc = YDoc(clientId = Random.nextLong(1L, 0x7FFF_FFFF_FFFFL))
     val sync: TiptapYjsSync = TiptapYjsSync(ydoc, TiptapCollabOrigins.LOCAL)
@@ -159,6 +162,7 @@ internal class ArticleNativeEditorSession(
     private var savedEditCounter = 0L
     private var draftJob: Job? = null
     private var recoveryWriteJob: Job? = null
+    private var finalRecoveryFlushJob: Job? = null
 
     private data class PendingCheckpoint(
         val deferred: CompletableDeferred<JsonObject>,
@@ -311,13 +315,20 @@ internal class ArticleNativeEditorSession(
     private suspend fun initialize() {
         val bytes =
             recoveryKey?.let { key ->
+                awaitPreviousRecoveryWrite()
+                if (disposed) return
+                NativeRecoveryFlushCoordinator.await(key)
+                if (disposed) return
                 try {
                     recoveryStore.read(key)
+                } catch (cancel: CancellationException) {
+                    throw cancel
                 } catch (_: Throwable) {
                     localState = "storage-error"
                     null
                 }
             }
+        if (disposed) return
         if (bytes != null) {
             if (bytes.isEmpty() || bytes.size > NATIVE_RECOVERY_MAX_BYTES) {
                 localState = "storage-error"
@@ -337,12 +348,16 @@ internal class ArticleNativeEditorSession(
                         binding.syncStateFromEngine()
                         sync.syncBlockIds(engine.tiptapDocument)
                     }
+                } catch (cancel: CancellationException) {
+                    throw cancel
                 } catch (_: Throwable) {
                     localState = "storage-error"
                 }
             }
         }
+        if (disposed) return
         title = metadata.title
+        initialized = true
         provider.start()
         refreshSaveReady()
     }
@@ -575,6 +590,7 @@ internal class ArticleNativeEditorSession(
 
     private fun scheduleRecoveryWrite() {
         val key = recoveryKey ?: return
+        val generation = recoveryGeneration ?: return
         if (disposed) return
         localState = "storing"
         recoveryWriteJob?.cancel()
@@ -592,12 +608,18 @@ internal class ArticleNativeEditorSession(
                     localState = "storage-error"
                     return@launch
                 }
+                val handle = NativeRecoveryFlushCoordinator.beginWrite(key, generation) ?: return@launch
                 try {
+                    handle.awaitPrevious()
                     recoveryStore.write(key, bytes)
                     localState = "local"
                     hasRecovery = true
+                } catch (cancel: CancellationException) {
+                    throw cancel
                 } catch (_: Throwable) {
                     localState = "storage-error"
+                } finally {
+                    NativeRecoveryFlushCoordinator.complete(handle)
                 }
             }
     }
@@ -710,6 +732,10 @@ internal class ArticleNativeEditorSession(
         }
     }
 
+    internal suspend fun awaitRecoveryFlush() {
+        finalRecoveryFlushJob?.join()
+    }
+
     override fun close() {
         if (disposed) return
         disposed = true
@@ -720,35 +746,50 @@ internal class ArticleNativeEditorSession(
         recoveryWriteJob?.cancel()
         recoveryWriteJob = null
         val key = recoveryKey
-        if (key != null) {
+        val generation = recoveryGeneration
+        if (key != null && generation != null && initialized) {
             val bytes =
                 try {
                     encodeStateAsUpdate(ydoc)
                 } catch (_: Throwable) {
                     null
                 }
-            if (bytes != null && bytes.isNotEmpty() && bytes.size <= NATIVE_RECOVERY_MAX_BYTES) {
-                val flushScope = CoroutineScope(SupervisorJob() + AppDispatchers.io)
-                flushScope.launch {
-                    try {
-                        recoveryStore.write(key, bytes)
-                    } catch (_: Throwable) {
-                        // Best effort final recovery flush.
-                    }
-                    flushScope.cancel()
+            val handle =
+                if (bytes != null && bytes.isNotEmpty() && bytes.size <= NATIVE_RECOVERY_MAX_BYTES) {
+                    NativeRecoveryFlushCoordinator.beginWrite(key, generation)
+                } else {
+                    null
                 }
+            if (handle != null && bytes != null) {
+                val flushScope = CoroutineScope(SupervisorJob() + AppDispatchers.io)
+                finalRecoveryFlushJob =
+                    flushScope.launch {
+                        try {
+                            handle.awaitPrevious()
+                            recoveryStore.write(key, bytes)
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Throwable) {
+                            // Best effort final recovery flush.
+                        } finally {
+                            NativeRecoveryFlushCoordinator.complete(handle)
+                            flushScope.cancel()
+                        }
+                    }
             }
         }
         saveReadyReported = false
         onSaveReady(false)
         provider.destroy()
+        remoteDocumentRemove()
+        sync.close()
+        awareness.close()
         engineSubscription.dispose()
         binding.dispose()
         metadataSubscription.close()
         awarenessSubscription.close()
         awarenessChangeSubscription.close()
         recoverySubscription.close()
-        remoteDocumentRemove()
         for (deferred in historyWaiters.values.toList()) deferred.cancel()
         historyWaiters.clear()
         for (pending in checkpointWaiters.values.toList()) {

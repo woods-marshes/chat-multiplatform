@@ -10,6 +10,8 @@ import java.security.MessageDigest
 
 internal actual fun isNativeArticleEditorEnabled(): Boolean = true
 
+private val androidNativeRecoveryLock = Any()
+
 @Composable
 internal actual fun rememberNativeEditorRecoveryStore(): NativeEditorRecoveryStore {
     val directory =
@@ -21,7 +23,7 @@ internal actual fun rememberNativeEditorRecoveryStore(): NativeEditorRecoverySto
 private class AndroidNativeEditorRecoveryStore(
     private val directory: File,
 ) : NativeEditorRecoveryStore {
-    private val lock = Any()
+    private val lock = androidNativeRecoveryLock
 
     private fun fileFor(key: String): File {
         val digest =
