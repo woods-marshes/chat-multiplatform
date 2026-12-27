@@ -5,6 +5,7 @@ import com.github.woodsmarshes.chat.core.document.TiptapHeading
 import com.github.woodsmarshes.chat.core.document.TiptapMark
 import com.github.woodsmarshes.chat.core.document.TiptapParagraph
 import com.github.woodsmarshes.chat.core.document.TiptapText
+import com.github.woodsmarshes.chat.lyricist.ZhStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,7 +31,7 @@ class ArticleVersionDiffTest {
     @Test
     fun identicalDocumentsProduceNoLines() {
         val document = TiptapDocument(listOf(paragraph("a", "正文")))
-        val diff = buildRevisionDiff("标题", document, "标题", document)
+        val diff = buildRevisionDiff("标题", document, "标题", document, ZhStrings)
         assertTrue(diff.isEmpty)
         assertEquals(0, diff.addedCount)
         assertEquals(0, diff.removedCount)
@@ -40,7 +41,7 @@ class ArticleVersionDiffTest {
     fun changedParagraphEmitsRemovedAndAddedLines() {
         val base = TiptapDocument(listOf(paragraph("a", "当前内容")))
         val target = TiptapDocument(listOf(paragraph("a", "历史内容")))
-        val diff = buildRevisionDiff("标题", base, "标题", target)
+        val diff = buildRevisionDiff("标题", base, "标题", target, ZhStrings)
         assertEquals(
             listOf(
                 RevisionDiffLine(RevisionDiffKind.REMOVED, "当前内容"),
@@ -68,7 +69,7 @@ class ArticleVersionDiffTest {
                     paragraph("a", "第一段"),
                 ),
             )
-        val diff = buildRevisionDiff("标题", base, "标题", target)
+        val diff = buildRevisionDiff("标题", base, "标题", target, ZhStrings)
         assertEquals(
             listOf(
                 RevisionDiffLine(RevisionDiffKind.ADDED, "新增段"),
@@ -83,9 +84,10 @@ class ArticleVersionDiffTest {
                 baseDocument = TiptapDocument(listOf(paragraph("a", "A"), paragraph("b", "B"))),
                 targetTitle = "标题",
                 targetDocument = TiptapDocument(listOf(paragraph("b", "B"), paragraph("a", "A"))),
+                strings = ZhStrings,
             )
         assertEquals(
-            listOf(RevisionDiffLine(RevisionDiffKind.NOTE, "移动段落：A")),
+            listOf(RevisionDiffLine(RevisionDiffKind.NOTE, ZhStrings.articleDiffMovedParagraph("A"))),
             movedIdentical.lines,
         )
     }
@@ -107,11 +109,11 @@ class ArticleVersionDiffTest {
                     paragraph("a", "A"),
                 ),
             )
-        val diff = buildRevisionDiff("标题", base, "标题", target)
+        val diff = buildRevisionDiff("标题", base, "标题", target, ZhStrings)
         assertEquals(
             listOf(
                 RevisionDiffLine(RevisionDiffKind.REMOVED, "删除"),
-                RevisionDiffLine(RevisionDiffKind.NOTE, "移动段落：A"),
+                RevisionDiffLine(RevisionDiffKind.NOTE, ZhStrings.articleDiffMovedParagraph("A")),
             ),
             diff.lines,
         )
@@ -121,12 +123,12 @@ class ArticleVersionDiffTest {
     fun formatOnlyChangeAndTitleChangeAreReported() {
         val base = TiptapDocument(listOf(paragraph("a", "相同文本", bold = false)))
         val target = TiptapDocument(listOf(paragraph("a", "相同文本", bold = true)))
-        val formatDiff = buildRevisionDiff("旧标题", base, "新标题", target)
+        val formatDiff = buildRevisionDiff("旧标题", base, "新标题", target, ZhStrings)
         assertEquals(
             listOf(
-                RevisionDiffLine(RevisionDiffKind.REMOVED, "标题：旧标题"),
-                RevisionDiffLine(RevisionDiffKind.ADDED, "标题：新标题"),
-                RevisionDiffLine(RevisionDiffKind.NOTE, "格式或属性变化：相同文本"),
+                RevisionDiffLine(RevisionDiffKind.REMOVED, ZhStrings.articleDiffTitleLine("旧标题")),
+                RevisionDiffLine(RevisionDiffKind.ADDED, ZhStrings.articleDiffTitleLine("新标题")),
+                RevisionDiffLine(RevisionDiffKind.NOTE, ZhStrings.articleDiffFormatChanged("相同文本")),
             ),
             formatDiff.lines,
         )
@@ -147,7 +149,7 @@ class ArticleVersionDiffTest {
             TiptapDocument(
                 listOf(TiptapParagraph(blockId = "a", content = listOf(TiptapText("Hello world")))),
             )
-        val diff = buildRevisionDiff("标题", base, "标题", target)
+        val diff = buildRevisionDiff("标题", base, "标题", target, ZhStrings)
         assertTrue(diff.isEmpty, "Node segmentation alone must not look like a content change")
     }
 
@@ -155,7 +157,7 @@ class ArticleVersionDiffTest {
     fun legacyBlocksWithoutIdsMatchByTypeAndText() {
         val base = TiptapDocument(listOf(paragraph(null, "保留"), paragraph(null, "旧值")))
         val target = TiptapDocument(listOf(paragraph(null, "保留"), paragraph(null, "新值")))
-        val diff = buildRevisionDiff("标题", base, "标题", target)
+        val diff = buildRevisionDiff("标题", base, "标题", target, ZhStrings)
         assertEquals(
             listOf(
                 RevisionDiffLine(RevisionDiffKind.REMOVED, "旧值"),
@@ -169,7 +171,7 @@ class ArticleVersionDiffTest {
     fun headingAndListMarkersRemainReadable() {
         val base = TiptapDocument(listOf(TiptapHeading(blockId = "h", level = 2, content = listOf(TiptapText("旧标题")))))
         val target = TiptapDocument(listOf(TiptapHeading(blockId = "h", level = 2, content = listOf(TiptapText("新标题")))))
-        val diff = buildRevisionDiff("标题", base, "标题", target)
+        val diff = buildRevisionDiff("标题", base, "标题", target, ZhStrings)
         assertEquals("## 旧标题", diff.lines[0].text)
         assertEquals("## 新标题", diff.lines[1].text)
         assertFalse(diff.isEmpty)
@@ -180,8 +182,12 @@ class ArticleVersionDiffTest {
         val base = TiptapDocument(listOf(paragraph("a", "旧")))
         val target = TiptapDocument(listOf(paragraph("a", "新")))
         val text =
-            buildRevisionDiff("标题", base, "标题", target)
-                .asClipboardText(baseLabel = "当前版本", targetLabel = "历史版本 12-24 12:02")
+            buildRevisionDiff("标题", base, "标题", target, ZhStrings)
+                .asClipboardText(
+                    baseLabel = "当前版本",
+                    targetLabel = "历史版本 12-24 12:02",
+                    strings = ZhStrings,
+                )
         assertTrue(text.startsWith("--- 当前版本\n+++ 历史版本 12-24 12:02\n"))
         assertTrue(text.contains("- 旧"))
         assertTrue(text.contains("+ 新"))

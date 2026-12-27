@@ -8,6 +8,7 @@ import com.github.woodsmarshes.chat.core.data.repository.ArticleAnnotationSessio
 import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.state.useCurrentContext
 import com.github.woodsmarshes.web.wrapper.tiptap.AnnotatedArticle
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import com.github.woodsmarshes.web.wrapper.tiptap.renderArticleContent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -59,14 +60,15 @@ val ArticleContentRenderer =
         div {
             className = ClassName("article-content")
             try {
-                // 将 Kotlin JsonElement 序列化为字符串后再 parse 成 JS 动态对象，
-                // 交给 tiptap-bridge 的静态渲染器（内部注入与编辑器一致的扩展列表）。
+                // Serialize the Kotlin JsonElement and parse it into a JS value for the
+                // tiptap-bridge static renderer, which injects the editor's extension list.
                 val serializedStr = ProjectJson.encodeToString(JsonElement.serializer(), props.content)
                 val jsJson = JSON.parse<dynamic>(serializedStr)
 
                 +renderArticleContent(jsJson)
             } catch (e: Exception) {
-                +("Failed to render content: ${e.message}")
+                console.log("Failed to render article content: ${e.message}")
+                +articleText("Could not render article content.")
             }
         }
     }

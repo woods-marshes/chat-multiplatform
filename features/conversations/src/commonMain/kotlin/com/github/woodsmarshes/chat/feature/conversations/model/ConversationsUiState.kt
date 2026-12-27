@@ -1,10 +1,12 @@
 package com.github.woodsmarshes.chat.feature.conversations.model
 
+import androidx.compose.runtime.Immutable
 import com.github.woodsmarshes.chat.core.model.GroupProfile
 import com.github.woodsmarshes.chat.core.model.presentation.ContactUiModel
 import com.github.woodsmarshes.chat.core.model.presentation.ConversationUiModel
 import kotlin.uuid.Uuid
 
+@Immutable
 data class ConversationsUiState(
     val conversations: List<ConversationUiModel> = emptyList(),
     val isLoading: Boolean = false,

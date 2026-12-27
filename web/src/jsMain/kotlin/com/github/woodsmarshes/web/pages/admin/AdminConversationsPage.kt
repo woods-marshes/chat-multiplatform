@@ -9,6 +9,7 @@ import com.github.woodsmarshes.web.components.adminConversationTitle
 import com.github.woodsmarshes.web.components.formatAdminTime
 import com.github.woodsmarshes.web.storage.AdminRepository
 import com.github.woodsmarshes.web.storage.describeAdminError
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import react.FC
 import react.Key
 import react.Props
@@ -66,7 +67,7 @@ val AdminConversationsPage =
 
             div {
                 className = ClassName("toolbar")
-                h2 { +"聊天会话" }
+                h2 { +articleText("Conversations") }
                 div { className = ClassName("toolbar-spacer") }
                 select {
                     className = ClassName("admin-filter-select")
@@ -74,21 +75,21 @@ val AdminConversationsPage =
                     onChange = { event -> typeSel = event.target.value.unsafeCast<String>() }
                     option {
                         value = ""
-                        +"全部类型"
+                        +articleText("All types")
                     }
                     option {
                         value = "GROUP"
-                        +"群聊"
+                        +articleText("Group chat")
                     }
                     option {
                         value = "PRIVATE"
-                        +"私聊"
+                        +articleText("Private chat")
                     }
                 }
                 button {
                     className = ClassName("btn btn-primary btn-sm")
                     onClick = { query = AdminConversationQuery(type = typeSel.toConversationTypeOrNull(), page = 1) }
-                    +"查询"
+                    +articleText("Search")
                 }
             }
 
@@ -112,7 +113,7 @@ val AdminConversationsPage =
                     if (items.isEmpty()) {
                         div {
                             className = ClassName("empty-state")
-                            p { +"没有匹配的聊天会话" }
+                            p { +articleText("No matching conversations") }
                         }
                     } else {
                         div {
@@ -121,12 +122,12 @@ val AdminConversationsPage =
                                 className = ClassName("admin-table")
                                 thead {
                                     tr {
-                                        th { +"聊天会话" }
-                                        th { +"类型" }
-                                        th { +"参与者" }
-                                        th { +"消息数" }
-                                        th { +"更新时间" }
-                                        th { +"操作" }
+                                        th { +articleText("Conversations") }
+                                        th { +articleText("Type") }
+                                        th { +articleText("Participants") }
+                                        th { +articleText("Message count") }
+                                        th { +articleText("Last updated") }
+                                        th { +articleText("Actions") }
                                     }
                                 }
                                 tbody {
@@ -156,7 +157,7 @@ val AdminConversationsPage =
                                                                 "admin-badge admin-badge-private"
                                                             },
                                                         )
-                                                    +(if (c.type == ConversationType.GROUP) "群聊" else "私聊")
+                                                    +articleText(if (c.type == ConversationType.GROUP) "Group chat" else "Private chat")
                                                 }
                                             }
                                             td { +item.participantCount.toString() }
@@ -166,7 +167,7 @@ val AdminConversationsPage =
                                                 if (c.deletedAt != null || c.archivedAt != null) {
                                                     span {
                                                         className = ClassName("admin-badge admin-badge-banned")
-                                                        +(if (c.deletedAt != null) " 已删除" else " 已归档")
+                                                        +(" " + articleText(if (c.deletedAt != null) "Deleted" else "Archived"))
                                                     }
                                                 }
                                             }
@@ -178,7 +179,7 @@ val AdminConversationsPage =
                                                         event.preventDefault()
                                                         Router.navigate("/admin/conversations/${c.id}")
                                                     }
-                                                    +"详情"
+                                                    +articleText("Details")
                                                 }
                                             }
                                         }

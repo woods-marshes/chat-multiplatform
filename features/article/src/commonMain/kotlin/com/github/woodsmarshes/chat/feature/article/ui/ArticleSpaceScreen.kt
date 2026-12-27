@@ -11,19 +11,26 @@ import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
 import com.github.woodsmarshes.chat.core.data.repository.ArticleSpaceRepository
+import com.github.woodsmarshes.chat.core.data.repository.SpaceErrorScope
 import com.github.woodsmarshes.chat.core.data.repository.SpaceRequestError
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
@@ -40,6 +47,7 @@ import com.github.woodsmarshes.chat.feature.article.ui.space.SpaceWorkspace
 import com.github.woodsmarshes.chat.feature.article.ui.space.errorLabel
 import com.github.woodsmarshes.chat.feature.article.ui.space.spacePageColor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +55,81 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
+/** One screen inside the article space entry's internal back stack. */
+@Immutable
+internal data class SpaceRoute(
+    val spaceId: Uuid? = null,
+    val mode: SpaceMode = SpaceMode.LIST,
+    val entryId: Uuid? = null,
+    val releaseId: Uuid? = null,
+) {
+    val effectiveMode: SpaceMode
+        get() =
+            when {
+                mode == SpaceMode.FEED -> SpaceMode.FEED
+                spaceId == null -> SpaceMode.LIST
+                mode == SpaceMode.LIST -> SpaceMode.MANAGE
+                else -> mode
+            }
+
+    val stateKey: String
+        get() =
+            when (effectiveMode) {
+                SpaceMode.FEED, SpaceMode.LIST -> {
+                    "home"
+                }
+
+                SpaceMode.MANAGE -> {
+                    "manage-$spaceId"
+                }
+
+                else -> {
+                    if (entryId == null) {
+                        "read-$spaceId-${effectiveMode.name}-catalog"
+                    } else {
+                        "read-$spaceId-${effectiveMode.name}-${releaseId ?: "latest"}-$entryId"
+                    }
+                }
+            }
+
+    fun normalized(): SpaceRoute = copy(mode = effectiveMode)
+}
+
+/** Returns the next internal stack for [route], replacing chapters on previous/next and returning to an existing catalog. */
+internal fun pushSpaceRoute(
+    stack: List<SpaceRoute>,
+    route: SpaceRoute,
+): List<SpaceRoute> {
+    val target = route.normalized()
+    val top = stack.lastOrNull()
+    return when {
+        target.effectiveMode.reads &&
+            target.entryId != null &&
+            top?.effectiveMode?.reads == true &&
+            top.spaceId == target.spaceId &&
+            top.effectiveMode == target.effectiveMode &&
+            top.entryId != null -> {
+            stack.dropLast(1) + target
+        }
+
+        target.effectiveMode.reads && target.entryId == null -> {
+            val catalogIndex =
+                stack.indexOfLast {
+                    it.effectiveMode.reads &&
+                        it.spaceId == target.spaceId &&
+                        it.effectiveMode == target.effectiveMode &&
+                        it.entryId == null
+                }
+            if (catalogIndex >= 0) stack.take(catalogIndex + 1) else stack + target
+        }
+
+        else -> {
+            stack + target
+        }
+    }
+}
+
+@Stable
 class ArticleSpaceViewModel(
     repository: ArticleSpaceRepository,
     userRepository: UserRepository,
@@ -68,6 +151,14 @@ class ArticleSpaceViewModel(
     private val _tagEditor = MutableStateFlow<Pair<Uuid, String>?>(null)
     val tagEditor: StateFlow<Pair<Uuid, String>?> = _tagEditor.asStateFlow()
 
+    private val routeFlow = MutableStateFlow<List<SpaceRoute>>(emptyList())
+    internal val routes: StateFlow<List<SpaceRoute>> = routeFlow.asStateFlow()
+
+    private val homeTabFlow = MutableStateFlow(SpaceHomeTab.BOOKS)
+    internal val homeTab: StateFlow<SpaceHomeTab> = homeTabFlow.asStateFlow()
+
+    private var routeLoadJob: Job? = null
+
     init {
         viewModelScope.launch {
             try {
@@ -85,13 +176,66 @@ class ArticleSpaceViewModel(
         }
     }
 
+    internal fun initializeRoute(route: SpaceRoute) {
+        val normalized = route.normalized()
+        if (routeFlow.value.isEmpty()) {
+            routeFlow.value = listOf(normalized)
+        }
+        if (normalized.effectiveMode == SpaceMode.FEED) {
+            homeTabFlow.value = SpaceHomeTab.DISCOVER
+        }
+    }
+
+    internal fun selectHomeTab(tab: SpaceHomeTab) {
+        homeTabFlow.value = tab
+    }
+
+    /** Pushes a route, replacing the current chapter on previous/next navigation. */
+    internal fun navigate(route: SpaceRoute) {
+        routeFlow.update { stack -> pushSpaceRoute(stack, route) }
+    }
+
+    internal fun back(): Boolean {
+        val stack = routeFlow.value
+        if (stack.size <= 1) return false
+        routeFlow.value = stack.dropLast(1)
+        return true
+    }
+
+    internal fun loadRoute(
+        route: SpaceRoute,
+        signedIn: Boolean,
+    ) {
+        routeLoadJob?.cancel()
+        routeLoadJob =
+            viewModelScope.launch {
+                val homeFilter = controller.state.value.filter
+                when (route.effectiveMode) {
+                    SpaceMode.FEED, SpaceMode.LIST -> {
+                        controller.list(signedIn)
+                        controller.feed(homeFilter)
+                    }
+
+                    SpaceMode.MANAGE -> {
+                        route.spaceId?.let { id -> if (signedIn) controller.manage(id) }
+                    }
+
+                    SpaceMode.PUBLIC, SpaceMode.RESTRICTED, SpaceMode.REVIEW -> {
+                        route.spaceId?.let { id ->
+                            controller.read(id, route.entryId, route.releaseId, route.effectiveMode.restricted)
+                        }
+                    }
+                }
+            }
+    }
+
     /** Runs route work in the ViewModel scope so resizes and pane moves cannot cancel writes. */
     fun runAction(action: suspend () -> Unit) {
         viewModelScope.launch { action() }
     }
 
-    fun clearError() {
-        controller.clearError()
+    fun clearError(scope: SpaceErrorScope? = null) {
+        controller.clearError(scope)
     }
 
     fun createSpace(title: String) =
@@ -133,8 +277,8 @@ class ArticleSpaceViewModel(
 }
 
 /**
- * Entry point for the book hub, book workspace and book reader. Resolves the mode, loads once per
- * destination, and owns the top bar.
+ * Entry point for the book hub, book workspace and book reader. Owns the internal back stack,
+ * resolves the current route, loads it once per destination, and owns the top bar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -144,7 +288,6 @@ fun ArticleSpaceScreen(
     releaseId: Uuid?,
     mode: SpaceMode,
     onBack: () -> Unit,
-    onSpace: (Uuid?, SpaceMode, Uuid?, Uuid?) -> Unit,
     onArticle: (Uuid, Uuid) -> Unit,
     viewModel: ArticleSpaceViewModel,
 ) {
@@ -156,78 +299,94 @@ fun ArticleSpaceScreen(
     val createdSpaceId by viewModel.createdSpaceId.collectAsStateWithLifecycle()
     val deletedSpaceId by viewModel.deletedSpaceId.collectAsStateWithLifecycle()
     val tagEditor by viewModel.tagEditor.collectAsStateWithLifecycle()
+    val routes by viewModel.routes.collectAsStateWithLifecycle()
+    val homeTab by viewModel.homeTab.collectAsStateWithLifecycle()
     val runAction = viewModel::runAction
     val viewer = user?.id
     val signedIn = viewer != null
-    val release = state.release
+    val initialRoute = remember(spaceId, entryId, releaseId, mode) { SpaceRoute(spaceId, mode, entryId, releaseId).normalized() }
+    val route = routes.lastOrNull() ?: initialRoute
+    val readerState =
+        if (
+            state.releaseSpaceId == route.spaceId &&
+            state.releaseRestricted == route.effectiveMode.restricted &&
+            (route.releaseId == null || state.release?.id == route.releaseId)
+        ) {
+            state
+        } else {
+            state.copy(release = null, chapter = null, chapterEntryId = null)
+        }
+    val workspaceState =
+        if (state.activeSpaceId == route.spaceId) {
+            state
+        } else {
+            state.copy(
+                workspace = null,
+                draft = null,
+                choices = emptyList(),
+                draftChapter = null,
+                draftChapterEntryId = null,
+            )
+        }
+    val release = readerState.release
     var creating by rememberSaveable(signedIn) { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<Uuid?>(null) }
+    var deletingValue by rememberSaveable { mutableStateOf<String?>(null) }
+    val deleting = deletingValue?.let(Uuid::parseOrNull)
+    val saveableStateHolder = rememberSaveableStateHolder()
+    val navigationEventState = rememberNavigationEventState(NavigationEventInfo.None)
 
-    val authDependentLoad = spaceId == null || mode == SpaceMode.MANAGE
+    LaunchedEffect(initialRoute) {
+        viewModel.initializeRoute(initialRoute)
+    }
+
+    val authDependentLoad = route.spaceId == null || route.effectiveMode == SpaceMode.MANAGE
     val loadSignedIn = if (authDependentLoad) signedIn else false
-    LaunchedEffect(spaceId, entryId, releaseId, mode, userLoaded, loadSignedIn) {
+    LaunchedEffect(route, userLoaded, loadSignedIn) {
         if (!userLoaded) return@LaunchedEffect
         val signedInNow = viewModel.user.value != null
-        viewModel.runAction {
-            val homeFilter = controller.state.value.filter
-            when {
-                mode == SpaceMode.FEED -> {
-                    controller.list(signedInNow)
-                    controller.feed(homeFilter)
-                }
-
-                spaceId == null -> {
-                    controller.list(signedInNow)
-                    controller.feed(homeFilter)
-                }
-
-                mode == SpaceMode.MANAGE -> {
-                    if (signedInNow) controller.manage(spaceId)
-                }
-
-                mode.reads -> {
-                    controller.read(spaceId, entryId, releaseId, mode.restricted)
-                }
-            }
-        }
+        viewModel.loadRoute(route, signedInNow)
     }
 
     LaunchedEffect(createdSpaceId) {
         val id = createdSpaceId ?: return@LaunchedEffect
         viewModel.clearCreatedSpace(id)
         creating = false
-        onSpace(id, SpaceMode.MANAGE, null, null)
+        viewModel.navigate(SpaceRoute(spaceId = id, mode = SpaceMode.MANAGE))
     }
 
     LaunchedEffect(deletedSpaceId) {
         val id = deletedSpaceId ?: return@LaunchedEffect
         viewModel.clearDeletedSpace(id)
-        if (deleting == id) deleting = null
+        if (deleting == id) deletingValue = null
     }
 
+    NavigationBackHandler(
+        state = navigationEventState,
+        isBackEnabled = routes.size > 1,
+        onBackCompleted = { viewModel.back() },
+    )
+
     val heading =
-        when {
-            mode == SpaceMode.FEED -> {
+        when (route.effectiveMode) {
+            SpaceMode.FEED -> {
                 strings.spaceTabDiscover
             }
 
-            release != null -> {
-                release.manifest.title
-            }
-
-            spaceId == null -> {
+            SpaceMode.LIST -> {
                 strings.spaceSpaces
             }
 
-            mode == SpaceMode.MANAGE -> {
-                state.draft?.title ?: state.workspace
-                    ?.published
-                    ?.manifest
-                    ?.title ?: strings.spaceSpaces
+            SpaceMode.MANAGE -> {
+                workspaceState.draft?.title
+                    ?: workspaceState.workspace
+                        ?.published
+                        ?.manifest
+                        ?.title
+                    ?: strings.spaceSpaces
             }
 
             else -> {
-                strings.spaceSpaces
+                release?.manifest?.title ?: strings.spaceSpaces
             }
         }
 
@@ -237,18 +396,8 @@ fun ArticleSpaceScreen(
                 title = heading,
                 showBackButton = true,
                 onBackClick = {
-                    when {
-                        spaceId != null && mode.reads && entryId != null && release != null -> {
-                            onSpace(spaceId, mode, null, release.id)
-                        }
-
-                        spaceId != null -> {
-                            onSpace(null, SpaceMode.LIST, null, null)
-                        }
-
-                        else -> {
-                            onBack()
-                        }
+                    if (!viewModel.back()) {
+                        onBack()
                     }
                 },
             )
@@ -262,61 +411,91 @@ fun ArticleSpaceScreen(
                     .padding(inset)
                     .consumeWindowInsets(inset),
         ) {
-            when {
-                mode == SpaceMode.FEED || spaceId == null -> {
-                    SpaceHome(
-                        state = state,
-                        signedIn = signedIn,
-                        viewer = viewer,
-                        controller = controller,
-                        runAction = runAction,
-                        initialTab = if (mode == SpaceMode.FEED) SpaceHomeTab.DISCOVER else SpaceHomeTab.BOOKS,
-                        onCreate = { creating = true },
-                        onDelete = { deleting = it },
-                        onOpenSpace = { id, nextMode, entry -> onSpace(id, nextMode, entry, null) },
-                        onArticle = onArticle,
-                        tagEditor = tagEditor,
-                        onOpenTagEditor = viewModel::openTagEditor,
-                        onCloseTagEditor = viewModel::closeTagEditor,
-                        onSaveTags = viewModel::saveTags,
-                    )
-                }
-
-                mode == SpaceMode.MANAGE -> {
-                    if (signedIn) {
-                        SpaceWorkspace(
-                            spaceId = spaceId,
+            saveableStateHolder.SaveableStateProvider(route.stateKey) {
+                when (route.effectiveMode) {
+                    SpaceMode.FEED, SpaceMode.LIST -> {
+                        SpaceHome(
                             state = state,
+                            signedIn = signedIn,
+                            viewer = viewer,
                             controller = controller,
                             runAction = runAction,
-                            onOpen = { next, entry, nextRelease -> onSpace(spaceId, next, entry, nextRelease) },
+                            selectedTab = homeTab,
+                            onSelectTab = viewModel::selectHomeTab,
+                            onCreate = { creating = true },
+                            onDelete = { deletingValue = it.toString() },
+                            onOpenSpace = { id, nextMode, entry ->
+                                viewModel.navigate(SpaceRoute(spaceId = id, mode = nextMode, entryId = entry))
+                            },
+                            onArticle = onArticle,
+                            tagEditor = tagEditor,
+                            onOpenTagEditor = viewModel::openTagEditor,
+                            onCloseTagEditor = viewModel::closeTagEditor,
+                            onSaveTags = viewModel::saveTags,
                         )
-                    } else {
-                        Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                            SpaceEmptyState(
-                                icon = Icons.Outlined.CollectionsBookmark,
-                                title = heading,
-                                body = strings.spaceSignInToManage,
+                    }
+
+                    SpaceMode.MANAGE -> {
+                        val currentSpaceId = route.spaceId
+                        if (signedIn && currentSpaceId != null) {
+                            SpaceWorkspace(
+                                spaceId = currentSpaceId,
+                                state = workspaceState,
+                                controller = controller,
+                                runAction = runAction,
+                                onOpen = { next, entry, nextRelease ->
+                                    viewModel.navigate(
+                                        SpaceRoute(
+                                            spaceId = currentSpaceId,
+                                            mode = next,
+                                            entryId = entry,
+                                            releaseId = nextRelease,
+                                        ),
+                                    )
+                                },
+                            )
+                        } else {
+                            Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                                SpaceEmptyState(
+                                    icon = Icons.Outlined.CollectionsBookmark,
+                                    title = heading,
+                                    body = strings.spaceSignInToManage,
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        val currentSpaceId = route.spaceId
+                        if (currentSpaceId != null) {
+                            SpaceReader(
+                                spaceId = currentSpaceId,
+                                mode = route.effectiveMode,
+                                entryId = route.entryId,
+                                releaseId = route.releaseId,
+                                state = readerState,
+                                controller = controller,
+                                runAction = runAction,
+                                onOpen = { next, entry, nextRelease ->
+                                    viewModel.navigate(
+                                        SpaceRoute(
+                                            spaceId = currentSpaceId,
+                                            mode = next,
+                                            entryId = entry,
+                                            releaseId = nextRelease,
+                                        ),
+                                    )
+                                },
                             )
                         }
                     }
-                }
-
-                else -> {
-                    SpaceReader(
-                        spaceId = spaceId,
-                        mode = mode,
-                        entryId = entryId,
-                        state = state,
-                        controller = controller,
-                        runAction = runAction,
-                        onOpen = { next, entry, nextRelease -> onSpace(spaceId, next, entry, nextRelease) },
-                    )
                 }
             }
         }
     }
 
+    val creatingPending = state.isPending(SpaceRequestError.CreateSpace)
+    val deletingPending = state.isPending(SpaceRequestError.DeleteSpace)
     if (creating && signedIn) {
         SpaceTextInputDialog(
             title = strings.spaceCreateSpace,
@@ -325,18 +504,18 @@ fun ArticleSpaceScreen(
             initialValue = "",
             onConfirm = viewModel::createSpace,
             onDismiss = {
-                if (!state.busy) {
+                if (!creatingPending) {
                     creating = false
-                    viewModel.clearError()
+                    viewModel.clearError(SpaceErrorScope.Library)
                 }
             },
             errorText =
-                if (state.error == SpaceRequestError.CreateSpace) {
+                if (state.errorFor(SpaceErrorScope.Library) == SpaceRequestError.CreateSpace) {
                     strings.errorLabel(SpaceRequestError.CreateSpace)
                 } else {
                     null
                 },
-            busy = state.busy,
+            busy = creatingPending,
         )
     }
 
@@ -345,19 +524,19 @@ fun ArticleSpaceScreen(
             title = strings.spaceDeleteSpace,
             summary = strings.spaceDeleteConfirm,
             onDismiss = {
-                if (!state.busy) {
-                    deleting = null
-                    viewModel.clearError()
+                if (!deletingPending) {
+                    deletingValue = null
+                    viewModel.clearError(SpaceErrorScope.Library)
                 }
             },
             confirmLabel = strings.spaceDeleteSpace,
             onConfirm = { viewModel.deleteSpace(id) },
-            confirmEnabled = !state.busy,
+            confirmEnabled = !deletingPending,
             confirmDanger = true,
             dismissLabel = strings.cancel,
-            busy = state.busy,
+            busy = deletingPending,
         ) {
-            if (state.error == SpaceRequestError.DeleteSpace) {
+            if (state.errorFor(SpaceErrorScope.Library) == SpaceRequestError.DeleteSpace) {
                 SpaceNotice(
                     text = strings.errorLabel(SpaceRequestError.DeleteSpace),
                     isError = true,

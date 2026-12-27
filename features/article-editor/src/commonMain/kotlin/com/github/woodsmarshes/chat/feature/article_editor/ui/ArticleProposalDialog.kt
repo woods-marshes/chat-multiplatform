@@ -39,8 +39,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -74,7 +76,9 @@ import com.github.woodsmarshes.chat.core.ui.components.AppTooltipPosition
 import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
 import com.github.woodsmarshes.chat.core.ui.components.ButtonStyle
 import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
+import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
+import com.github.woodsmarshes.chat.lyricist.Strings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -100,8 +104,9 @@ internal fun ArticleProposalDialog(
     onSwitchRoom: (roomUuid: String, mainRoom: Boolean) -> Unit,
 ) {
     val backDispatcher = remember { ArticleWorkspaceBackDispatcher() }
+    val strings = LocalStrings.current
     ArticleWorkspaceShell(
-        paneTitle = "协作提案",
+        paneTitle = strings.articleProposalWorkspaceTitle,
         onDismissRequest = { backDispatcher.dispatch(onClose) },
     ) { modifier ->
         ArticleProposalWorkspace(
@@ -119,19 +124,29 @@ internal fun ArticleProposalDialog(
     }
 }
 
-private enum class ProposalFilter(
-    val label: String,
-) {
-    ACTIVE("进行中"),
-    ATTENTION("待我处理"),
-    CLOSED("已结束"),
+private enum class ProposalFilter {
+    ACTIVE,
+    ATTENTION,
+    CLOSED,
 }
 
-private enum class ProposalDetailTab(
-    val label: String,
-) {
-    CONTENT("当前正文"),
-    DIFF("与上一版本差异"),
+private fun ProposalFilter.label(strings: Strings): String =
+    when (this) {
+        ProposalFilter.ACTIVE -> strings.articleProposalFilterActive
+        ProposalFilter.ATTENTION -> strings.articleProposalFilterAttention
+        ProposalFilter.CLOSED -> strings.articleProposalFilterClosed
+    }
+
+private enum class ProposalDetailTab {
+    CONTENT,
+    DIFF,
+    ;
+
+    fun label(strings: Strings): String =
+        when (this) {
+            CONTENT -> strings.articleProposalTabContent
+            DIFF -> strings.articleProposalTabDiff
+        }
 }
 
 internal data class ConflictChoice(
@@ -139,6 +154,7 @@ internal data class ConflictChoice(
     val manualText: String = "",
 )
 
+@Immutable
 internal data class ResolutionValidation(
     val resolutions: JsonObject?,
     val errors: Map<String, String>,
@@ -161,6 +177,7 @@ private fun ArticleProposalWorkspace(
     val currentOnSwitchRoom = rememberUpdatedState(onSwitchRoom)
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
+    val strings = LocalStrings.current
     val online = session.isAuthenticated && !session.isRevoked
     val writable = session.isWritable && online
 
@@ -180,7 +197,7 @@ private fun ArticleProposalWorkspace(
     val detailScrollState = rememberScrollState()
 
     var showCreate by remember(session) { mutableStateOf(initialBaseRevisionId != null) }
-    var createName by remember(session) { mutableStateOf("") }
+    val createNameState = remember(session) { mutableStateOf("") }
     var createBaseId by remember(session) { mutableStateOf(initialBaseRevisionId) }
     var createNameError by remember(session) { mutableStateOf<String?>(null) }
     var createError by remember(session) { mutableStateOf<String?>(null) }
@@ -189,7 +206,7 @@ private fun ArticleProposalWorkspace(
     var snapshotRetryToken by remember(session) { mutableIntStateOf(0) }
     val snapshotLoads = remember(session) { mutableStateMapOf<String, SnapshotLoad>() }
     var inviteFormOpen by remember(session) { mutableStateOf(false) }
-    var inviteName by remember(session) { mutableStateOf("") }
+    val inviteNameState = remember(session) { mutableStateOf("") }
     var submitOverlayOpen by remember(session) { mutableStateOf(false) }
     var submitReviewerName by remember(session) { mutableStateOf("") }
     var submitError by remember(session) { mutableStateOf<String?>(null) }
@@ -198,8 +215,8 @@ private fun ArticleProposalWorkspace(
 
     var mergeActive by remember(session) { mutableStateOf(false) }
     var mergePreview by remember(session) { mutableStateOf<JsonObject?>(null) }
-    var mergeChoices by remember(session) { mutableStateOf<Map<String, ConflictChoice>>(emptyMap()) }
-    var mergeManualErrors by remember(session) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val mergeChoicesState = remember(session) { mutableStateOf<Map<String, ConflictChoice>>(emptyMap()) }
+    val mergeManualErrorsState = remember(session) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var mergeResolutions by remember(session) { mutableStateOf<JsonObject?>(null) }
     var mergeConfirmOpen by remember(session) { mutableStateOf(false) }
 
@@ -216,7 +233,7 @@ private fun ArticleProposalWorkspace(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (failure: Throwable) {
-            listError = friendlyHistoryError(failure.message, "无法加载协作提案，请检查网络后重试。")
+            listError = friendlyHistoryError(failure, strings, strings.articleProposalErrorLoad)
             if (listData != null) listStale = true
         } finally {
             loading = false
@@ -274,14 +291,14 @@ private fun ArticleProposalWorkspace(
     LaunchedEffect(selectedBranchId) {
         detailTab = ProposalDetailTab.CONTENT
         inviteFormOpen = false
-        inviteName = ""
+        inviteNameState.value = ""
         submitOverlayOpen = false
         submitReviewerName = ""
         submitError = null
         mergeActive = false
         mergePreview = null
-        mergeChoices = emptyMap()
-        mergeManualErrors = emptyMap()
+        mergeChoicesState.value = emptyMap()
+        mergeManualErrorsState.value = emptyMap()
         mergeResolutions = null
         mergeConfirmOpen = false
         actionError = null
@@ -319,7 +336,7 @@ private fun ArticleProposalWorkspace(
             val existing = snapshotLoads[id]
             if (existing is SnapshotLoad.Loaded || existing is SnapshotLoad.Error) continue
             snapshotLoads[id] = SnapshotLoad.Loading
-            snapshotLoads[id] = fetchRevisionSnapshotLoad(session, id)
+            snapshotLoads[id] = fetchRevisionSnapshotLoad(session, id, strings)
         }
     }
 
@@ -345,8 +362,9 @@ private fun ArticleProposalWorkspace(
         } catch (failure: Throwable) {
             listError =
                 friendlyHistoryError(
-                    failure.message,
-                    "操作已提交，但刷新提案列表失败，请点击刷新后重试。",
+                    failure,
+                    strings,
+                    strings.articleProposalErrorReloadList,
                 )
             listStale = true
             false
@@ -354,7 +372,7 @@ private fun ArticleProposalWorkspace(
 
     fun runAction(
         onSuccess: () -> Unit = {},
-        errorTarget: ((String) -> Unit)? = null,
+        errorTarget: ((Throwable) -> Unit)? = null,
         block: suspend () -> Unit,
     ) {
         if (busy || listStale || !online) return
@@ -369,8 +387,11 @@ private fun ArticleProposalWorkspace(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Throwable) {
-                val message = friendlyHistoryError(failure.message)
-                if (errorTarget != null) errorTarget(message) else actionError = message
+                if (errorTarget != null) {
+                    errorTarget(failure)
+                } else {
+                    actionError = friendlyHistoryError(failure, strings)
+                }
             } finally {
                 busy = false
                 backDispatcher.isBusy = false
@@ -387,7 +408,7 @@ private fun ArticleProposalWorkspace(
         }
         val snapshot = result["snapshot"] as? JsonObject
         if (snapshot == null) {
-            throw IllegalStateException("合并预览结果缺少文档内容，请重试。")
+            throw ArticleHistoryException(HistoryClientError.MERGE_PREVIEW_MISSING_SNAPSHOT)
         }
         val valid =
             try {
@@ -397,15 +418,15 @@ private fun ArticleProposalWorkspace(
                 false
             }
         if (!valid) {
-            throw IllegalStateException("合并结果无法生成合法文档，请调整冲突处理方式。")
+            throw ArticleHistoryException(HistoryClientError.MERGE_PREVIEW_INVALID_SNAPSHOT)
         }
     }
 
     fun exitMerge() {
         mergeActive = false
         mergePreview = null
-        mergeChoices = emptyMap()
-        mergeManualErrors = emptyMap()
+        mergeChoicesState.value = emptyMap()
+        mergeManualErrorsState.value = emptyMap()
         mergeResolutions = null
         mergeConfirmOpen = false
         actionError = null
@@ -418,7 +439,7 @@ private fun ArticleProposalWorkspace(
         createBaseId =
             current?.mainHeadId?.takeIf { id -> mainRevisions.any { it.id == id } }
                 ?: mainRevisions.firstOrNull()?.id
-        createName = ""
+        createNameState.value = ""
         createNameError = null
         createError = null
         actionError = null
@@ -428,19 +449,20 @@ private fun ArticleProposalWorkspace(
 
     fun submitCreateProposal() {
         if (busy || listStale) return
-        val name = createName.trim()
+        val name = createNameState.value.trim()
         val baseId = createBaseId
         createNameError =
             when {
-                name.isEmpty() -> "请输入提案名称。"
-                name.length > 80 -> "提案名称不能超过 80 字。"
+                name.isEmpty() -> strings.articleProposalErrorNameRequired
+                name.length > 80 -> strings.articleProposalErrorNameTooLong
                 else -> null
             }
-        createError = if (baseId == null) "请先选择一个基线版本。" else null
+        createError = if (baseId == null) strings.articleProposalErrorBaseRequired else null
         if (createNameError != null || baseId == null) return
         runAction(
-            errorTarget = { message ->
-                if (message.contains("名称")) {
+            errorTarget = { failure ->
+                val message = friendlyHistoryError(failure, strings)
+                if (isProposalNameConflict(failure)) {
                     createNameError = message
                 } else {
                     createError = message
@@ -453,7 +475,9 @@ private fun ArticleProposalWorkspace(
                     put("revisionId", baseId)
                     put("name", name)
                 }
-            val roomId = result.stringOrNull("roomId") ?: throw IllegalStateException("服务器未返回提案房间")
+            val roomId =
+                result.stringOrNull("roomId")
+                    ?: throw ArticleHistoryException(HistoryClientError.MISSING_PROPOSAL_ROOM)
             currentOnSwitchRoom.value(roomId, false)
         }
     }
@@ -474,7 +498,14 @@ private fun ArticleProposalWorkspace(
     ) {
         val revisionId = branch.reviewRevisionId ?: return
         runAction(
-            onSuccess = { notice = if (approve) "已通过审阅" else "已要求修改" },
+            onSuccess = {
+                notice =
+                    if (approve) {
+                        strings.articleProposalNoticeApproved
+                    } else {
+                        strings.articleProposalNoticeChangesRequested
+                    }
+            },
         ) {
             session.historyCommand {
                 put("action", "review")
@@ -494,10 +525,15 @@ private fun ArticleProposalWorkspace(
         runAction(
             onSuccess = {
                 inviteFormOpen = false
-                inviteName = ""
-                notice = if (username.isBlank()) "已移除提案编辑者" else "已邀请提案编辑者"
+                inviteNameState.value = ""
+                notice =
+                    if (username.isBlank()) {
+                        strings.articleProposalNoticeEditorRemoved
+                    } else {
+                        strings.articleProposalNoticeEditorInvited
+                    }
             },
-            errorTarget = { actionError = it },
+            errorTarget = { actionError = friendlyHistoryError(it, strings) },
         ) {
             session.historyCommand {
                 put("action", "invite")
@@ -516,9 +552,9 @@ private fun ArticleProposalWorkspace(
                 submitOverlayOpen = false
                 submitReviewerName = ""
                 submitError = null
-                notice = "已送审当前版本"
+                notice = strings.articleProposalNoticeSubmitted
             },
-            errorTarget = { submitError = it },
+            errorTarget = { submitError = friendlyHistoryError(it, strings) },
         ) {
             session.historyCommand {
                 put("action", "submit")
@@ -534,9 +570,9 @@ private fun ArticleProposalWorkspace(
         runAction(
             onSuccess = {
                 pendingWithdrawId = null
-                notice = "已撤回审阅"
+                notice = strings.articleProposalNoticeWithdrawn
             },
-            errorTarget = { actionError = it },
+            errorTarget = { actionError = friendlyHistoryError(it, strings) },
         ) {
             session.historyCommand {
                 put("action", "withdraw")
@@ -552,8 +588,8 @@ private fun ArticleProposalWorkspace(
         notice = null
         mergeActive = true
         mergePreview = null
-        mergeChoices = emptyMap()
-        mergeManualErrors = emptyMap()
+        mergeChoicesState.value = emptyMap()
+        mergeManualErrorsState.value = emptyMap()
         mergeResolutions = null
         runAction {
             val result =
@@ -563,8 +599,8 @@ private fun ArticleProposalWorkspace(
                 }
             validatePreviewResult(result)
             mergePreview = result
-            mergeChoices = emptyMap()
-            mergeManualErrors = emptyMap()
+            mergeChoicesState.value = emptyMap()
+            mergeManualErrorsState.value = emptyMap()
             mergeResolutions = null
         }
     }
@@ -583,8 +619,8 @@ private fun ArticleProposalWorkspace(
                 }
             validatePreviewResult(result)
             mergePreview = result
-            mergeChoices = emptyMap()
-            mergeManualErrors = emptyMap()
+            mergeChoicesState.value = emptyMap()
+            mergeManualErrorsState.value = emptyMap()
             mergeResolutions = null
         }
     }
@@ -593,11 +629,11 @@ private fun ArticleProposalWorkspace(
         if (busy || listStale || !writable) return
         val preview = mergePreview ?: return
         val conflicts = preview.arrayOrEmpty("conflicts").mapNotNull { it as? JsonObject }
-        val validation = validateConflictResolutions(conflicts, mergeChoices)
-        mergeManualErrors = validation.errors
+        val validation = validateConflictResolutions(conflicts, mergeChoicesState.value, strings)
+        mergeManualErrorsState.value = validation.errors
         if (validation.errors.isNotEmpty()) return
         if (!validation.allChosen || validation.resolutions == null) {
-            actionError = "请为全部冲突选择处理方式后再重新预览。"
+            actionError = strings.articleProposalErrorSelectConflictResolution
             return
         }
         val resolutions = validation.resolutions
@@ -611,8 +647,8 @@ private fun ArticleProposalWorkspace(
                 }
             validatePreviewResult(result)
             mergePreview = result
-            mergeChoices = emptyMap()
-            mergeManualErrors = emptyMap()
+            mergeChoicesState.value = emptyMap()
+            mergeManualErrorsState.value = emptyMap()
             mergeResolutions = if (result.arrayOrEmpty("conflicts").isEmpty()) resolutions else null
         }
     }
@@ -625,11 +661,11 @@ private fun ArticleProposalWorkspace(
             preview.stringOrNull("sourceId") == null ||
             preview.stringOrNull("baseId") == null
         ) {
-            actionError = "合并信息不完整，请重新预览。"
+            actionError = strings.articleProposalErrorMergeInfoIncomplete
             return
         }
         if (preview.arrayOrEmpty("conflicts").isNotEmpty()) {
-            actionError = "仍有未处理的冲突，请解决后重新预览。"
+            actionError = strings.articleProposalErrorUnresolvedConflicts
             return
         }
         actionError = null
@@ -657,7 +693,9 @@ private fun ArticleProposalWorkspace(
                     put("baseId", baseId)
                     put("resolutions", resolutions)
                 }
-            val roomId = result.stringOrNull("roomId") ?: throw IllegalStateException("服务器未返回新的草稿房间")
+            val roomId =
+                result.stringOrNull("roomId")
+                    ?: throw ArticleHistoryException(HistoryClientError.MISSING_DRAFT_ROOM)
             currentOnSwitchRoom.value(roomId, true)
         }
     }
@@ -676,7 +714,13 @@ private fun ArticleProposalWorkspace(
                 } catch (_: Throwable) {
                     false
                 }
-            notice = if (copied) successNotice else "复制失败，请稍后重试。"
+            if (copied) {
+                actionError = null
+                notice = successNotice
+            } else {
+                notice = null
+                actionError = strings.articleProposalErrorCopyFailed
+            }
         }
     }
 
@@ -732,7 +776,7 @@ private fun ArticleProposalWorkspace(
                 selectedBranchId = filteredProposals.firstOrNull()?.id
             }
         }
-        val articleTitle = session.title.ifBlank { "未命名" }
+        val articleTitle = session.title.ifBlank { strings.unnamed }
         val showHeaderNew =
             data?.owner == true &&
                 data.proposals.isNotEmpty() &&
@@ -798,17 +842,28 @@ private fun ArticleProposalWorkspace(
             ArticleWorkspaceHeader(
                 title =
                     when {
-                        mergeActive -> "合并预览"
-                        showCreate -> "新建协作提案"
-                        compact && compactDetail && currentSelected != null -> currentSelected.displayName
-                        else -> "协作提案"
+                        mergeActive -> strings.articleProposalTitleMergePreview
+                        showCreate -> strings.articleProposalTitleNew
+                        compact && compactDetail && currentSelected != null -> currentSelected.displayName(strings)
+                        else -> strings.articleProposalWorkspaceTitle
                     },
                 subtitle =
                     when {
-                        mergeActive -> currentSelected?.displayName ?: "合并预览"
-                        showCreate -> "基于已保存的主线版本创建独立分支"
-                        compact && compactDetail -> "《$articleTitle》"
-                        else -> "《$articleTitle》"
+                        mergeActive -> {
+                            currentSelected?.displayName(strings) ?: strings.articleProposalTitleMergePreview
+                        }
+
+                        showCreate -> {
+                            strings.articleProposalSubtitleNew
+                        }
+
+                        compact && compactDetail -> {
+                            strings.articleHistoryTitleOnly(articleTitle)
+                        }
+
+                        else -> {
+                            strings.articleHistoryTitleOnly(articleTitle)
+                        }
                     },
                 leading =
                     if (compact && (showCreate || mergeActive || compactDetail)) {
@@ -818,9 +873,9 @@ private fun ArticleProposalWorkspace(
                                 onClick = { handleBack() },
                                 contentDescription =
                                     when {
-                                        showCreate -> "返回提案列表"
-                                        mergeActive -> "返回提案详情"
-                                        else -> "返回提案列表"
+                                        showCreate -> strings.articleProposalBackToProposals
+                                        mergeActive -> strings.articleProposalBackToDetail
+                                        else -> strings.articleProposalBackToProposals
                                     },
                             )
                         }
@@ -844,7 +899,7 @@ private fun ArticleProposalWorkspace(
                         {
                             ChatAppButton(
                                 onClick = ::openCreateForm,
-                                label = if (compact) "新建" else "新建提案",
+                                label = if (compact) strings.articleProposalNewShort else strings.articleProposalNew,
                                 style = ButtonStyle.PRIMARY,
                                 size = ButtonSize.SM,
                                 enabled = !locked && data.mainLineRevisions().isNotEmpty(),
@@ -891,9 +946,9 @@ private fun ArticleProposalWorkspace(
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CenteredStatePane(
                             icon = Icons.AutoMirrored.Outlined.AltRoute,
-                            title = "无法加载协作提案",
+                            title = strings.articleProposalErrorLoadTitle,
                             message = listError.orEmpty(),
-                            actionLabel = "重试",
+                            actionLabel = strings.retry,
                             onAction = { refreshToken++ },
                         )
                     }
@@ -903,8 +958,8 @@ private fun ArticleProposalWorkspace(
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CenteredStatePane(
                             icon = Icons.AutoMirrored.Outlined.AltRoute,
-                            title = "正在加载协作提案",
-                            message = "请稍候…",
+                            title = strings.articleProposalLoadingTitle,
+                            message = strings.articleProposalLoadingMessage,
                         )
                     }
                 }
@@ -915,9 +970,9 @@ private fun ArticleProposalWorkspace(
                             showCreate -> {
                                 CreateProposalPane(
                                     data = data,
-                                    name = createName,
+                                    name = createNameState,
                                     onNameChange = {
-                                        createName = it
+                                        createNameState.value = it
                                         createNameError = null
                                         createError = null
                                     },
@@ -947,8 +1002,8 @@ private fun ArticleProposalWorkspace(
                                 MergePreviewPane(
                                     branch = currentSelected,
                                     preview = mergePreview,
-                                    choices = mergeChoices,
-                                    manualErrors = mergeManualErrors,
+                                    choices = mergeChoicesState,
+                                    manualErrors = mergeManualErrorsState,
                                     busy = busy,
                                     compact = true,
                                     actionsEnabled = !actionsBlocked,
@@ -956,8 +1011,8 @@ private fun ArticleProposalWorkspace(
                                     onRetryPreview = { beginMergePreview(currentSelected) },
                                     onSelectBase = { baseId -> selectMergeBase(currentSelected, baseId) },
                                     onChoiceChange = { key, choice ->
-                                        mergeChoices = mergeChoices + (key to choice)
-                                        mergeManualErrors = mergeManualErrors - key
+                                        mergeChoicesState.value = mergeChoicesState.value + (key to choice)
+                                        mergeManualErrorsState.value = mergeManualErrorsState.value - key
                                         actionError = null
                                     },
                                     onApplyResolutions = { applyMergeResolutions(currentSelected) },
@@ -981,14 +1036,14 @@ private fun ArticleProposalWorkspace(
                                         scope.launch { detailScrollState.scrollTo(0) }
                                     },
                                     inviteFormOpen = inviteFormOpen,
-                                    inviteName = inviteName,
-                                    onInviteNameChange = { inviteName = it },
+                                    inviteName = inviteNameState,
+                                    onInviteNameChange = { inviteNameState.value = it },
                                     onToggleInviteForm = {
                                         inviteFormOpen = !inviteFormOpen
-                                        if (!inviteFormOpen) inviteName = ""
+                                        if (!inviteFormOpen) inviteNameState.value = ""
                                     },
                                     onInviteEditor = {
-                                        val name = inviteName.trim()
+                                        val name = inviteNameState.value.trim()
                                         if (!actionsBlocked && name.isNotEmpty()) inviteEditor(currentSelected, name)
                                     },
                                     onRemoveEditor = {
@@ -1083,9 +1138,9 @@ private fun ArticleProposalWorkspace(
                                     showCreate -> {
                                         CreateProposalPane(
                                             data = data,
-                                            name = createName,
+                                            name = createNameState,
                                             onNameChange = {
-                                                createName = it
+                                                createNameState.value = it
                                                 createNameError = null
                                                 createError = null
                                             },
@@ -1115,8 +1170,8 @@ private fun ArticleProposalWorkspace(
                                         MergePreviewPane(
                                             branch = currentSelected,
                                             preview = mergePreview,
-                                            choices = mergeChoices,
-                                            manualErrors = mergeManualErrors,
+                                            choices = mergeChoicesState,
+                                            manualErrors = mergeManualErrorsState,
                                             busy = busy,
                                             compact = false,
                                             actionsEnabled = !actionsBlocked,
@@ -1124,8 +1179,8 @@ private fun ArticleProposalWorkspace(
                                             onRetryPreview = { beginMergePreview(currentSelected) },
                                             onSelectBase = { baseId -> selectMergeBase(currentSelected, baseId) },
                                             onChoiceChange = { key, choice ->
-                                                mergeChoices = mergeChoices + (key to choice)
-                                                mergeManualErrors = mergeManualErrors - key
+                                                mergeChoicesState.value = mergeChoicesState.value + (key to choice)
+                                                mergeManualErrorsState.value = mergeManualErrorsState.value - key
                                                 actionError = null
                                             },
                                             onApplyResolutions = { applyMergeResolutions(currentSelected) },
@@ -1168,14 +1223,14 @@ private fun ArticleProposalWorkspace(
                                                 scope.launch { detailScrollState.scrollTo(0) }
                                             },
                                             inviteFormOpen = inviteFormOpen,
-                                            inviteName = inviteName,
-                                            onInviteNameChange = { inviteName = it },
+                                            inviteName = inviteNameState,
+                                            onInviteNameChange = { inviteNameState.value = it },
                                             onToggleInviteForm = {
                                                 inviteFormOpen = !inviteFormOpen
-                                                if (!inviteFormOpen) inviteName = ""
+                                                if (!inviteFormOpen) inviteNameState.value = ""
                                             },
                                             onInviteEditor = {
-                                                if (!actionsBlocked) inviteEditor(currentSelected, inviteName.trim())
+                                                if (!actionsBlocked) inviteEditor(currentSelected, inviteNameState.value.trim())
                                             },
                                             onRemoveEditor = {
                                                 if (!actionsBlocked) inviteEditor(currentSelected, "")
@@ -1205,7 +1260,7 @@ private fun ArticleProposalWorkspace(
                                     else -> {
                                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                             Text(
-                                                text = "从左侧选择一个提案查看详情。",
+                                                text = strings.articleProposalSelectHint,
                                                 style = workspaceBodyStyle(),
                                                 color = workspaceMutedColor(),
                                             )
@@ -1222,9 +1277,9 @@ private fun ArticleProposalWorkspace(
         val withdrawBranch = pendingWithdrawId?.let { id -> proposals.firstOrNull { it.id == id } }
         if (withdrawBranch != null) {
             ArticleConfirmOverlay(
-                title = "撤回审阅？",
-                message = "撤回后审阅链接将失效，审阅者将无法再查看该提案。提案仍可编辑并重新送审。",
-                confirmLabel = "撤回审阅",
+                title = strings.articleProposalWithdrawTitle,
+                message = strings.articleProposalWithdrawMessage,
+                confirmLabel = strings.articleProposalWithdrawConfirm,
                 busy = busy,
                 error = actionError,
                 onConfirm = { withdrawProposal(withdrawBranch) },
@@ -1239,9 +1294,9 @@ private fun ArticleProposalWorkspace(
         val editBranch = pendingEditBranchId?.let { id -> proposals.firstOrNull { it.id == id } }
         if (editBranch != null) {
             ArticleConfirmOverlay(
-                title = "继续编辑提案？",
-                message = "保存新版本会使当前审阅结果失效，需要重新送审。",
-                confirmLabel = "继续编辑",
+                title = strings.articleProposalEditConfirmTitle,
+                message = strings.articleProposalEditConfirmMessage,
+                confirmLabel = strings.articleProposalEditConfirmAction,
                 busy = false,
                 error = null,
                 onConfirm = {
@@ -1274,10 +1329,12 @@ private fun ArticleProposalWorkspace(
         }
         if (mergeConfirmOpen && currentSelected != null) {
             ArticleConfirmOverlay(
-                title = "合并到主线？",
+                title = strings.articleProposalMergeConfirmTitle,
                 message =
-                    "将把《${currentSelected.displayName}》合并到主线并创建新的主线版本。提案分支会归档，文章不会自动发布。",
-                confirmLabel = "确认合并",
+                    strings.articleProposalMergeConfirmMessage(
+                        currentSelected.displayName(strings),
+                    ),
+                confirmLabel = strings.articleProposalMergeConfirmAction,
                 busy = busy,
                 error = actionError,
                 onConfirm = { confirmMerge(currentSelected) },
@@ -1347,6 +1404,7 @@ internal fun ProposalEmptyContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!owner) {
             Icon(
@@ -1356,18 +1414,18 @@ internal fun ProposalEmptyContent(
                 tint = workspaceMutedColor(),
             )
             Text(
-                text = "无法查看此提案",
+                text = strings.articleProposalCannotViewTitle,
                 style = workspaceLargeTitleStyle(),
                 color = colors.onSurface,
             )
             Text(
-                text = "审阅可能已撤回，或你已不再是该提案的审阅者/编辑者。请联系作者重新发送链接。",
+                text = strings.articleProposalCannotViewMessage,
                 style = workspaceBodyStyle(),
                 color = workspaceMutedColor(),
             )
             ChatAppButton(
                 onClick = onReturnToEditor,
-                label = "关闭",
+                label = strings.dismiss,
                 style = ButtonStyle.SECONDARY,
                 size = ButtonSize.MD,
                 modifier = if (compact) Modifier.fillMaxWidth() else Modifier,
@@ -1381,30 +1439,35 @@ internal fun ProposalEmptyContent(
             tint = colors.primary,
         )
         Text(
-            text = if (hasMainVersion) "创建第一个协作提案" else "先保存一个主线版本",
+            text =
+                if (hasMainVersion) {
+                    strings.articleProposalEmptyCreateTitle
+                } else {
+                    strings.articleProposalEmptySaveFirstTitle
+                },
             style = workspaceLargeTitleStyle(),
             color = colors.onSurface,
         )
         Text(
             text =
                 if (hasMainVersion) {
-                    "从已保存的主线版本创建独立分支，邀请编辑者修改并送审；通过后再合并回主线，不会影响原文。"
+                    strings.articleProposalEmptyCreateMessage
                 } else {
-                    "协作提案需要已保存的主线版本作为基线。请返回编辑器保存版本后再创建。"
+                    strings.articleProposalEmptySaveFirstMessage
                 },
             style = workspaceBodyStyle(),
             color = workspaceMutedColor(),
         )
         if (hasMainVersion) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProposalEmptyStep(1, "从主线版本创建提案")
-                ProposalEmptyStep(2, "邀请编辑者修改并送审")
-                ProposalEmptyStep(3, "审阅通过，预览合并回主线")
+                ProposalEmptyStep(1, strings.articleProposalEmptyStepCreate)
+                ProposalEmptyStep(2, strings.articleProposalEmptyStepInvite)
+                ProposalEmptyStep(3, strings.articleProposalEmptyStepMerge)
             }
             Spacer(Modifier.height(2.dp))
             ChatAppButton(
                 onClick = onNewProposal,
-                label = "新建提案",
+                label = strings.articleProposalNew,
                 style = ButtonStyle.PRIMARY,
                 size = ButtonSize.MD,
                 enabled = !busy,
@@ -1413,7 +1476,7 @@ internal fun ProposalEmptyContent(
         } else {
             ChatAppButton(
                 onClick = onReturnToEditor,
-                label = "返回编辑器保存版本",
+                label = strings.articleProposalEmptyReturnToEditor,
                 style = ButtonStyle.PRIMARY,
                 size = ButtonSize.MD,
                 enabled = !busy,
@@ -1462,6 +1525,7 @@ private fun ProposalFilterEmptyPane(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Column(
             modifier = Modifier.widthIn(max = 400.dp).padding(horizontal = 24.dp),
@@ -1470,9 +1534,9 @@ private fun ProposalFilterEmptyPane(
             Text(
                 text =
                     when (filter) {
-                        ProposalFilter.ACTIVE -> "没有进行中的提案"
-                        ProposalFilter.ATTENTION -> "没有需要你处理的提案"
-                        ProposalFilter.CLOSED -> "还没有已结束的提案"
+                        ProposalFilter.ACTIVE -> strings.articleProposalFilterEmptyActiveTitle
+                        ProposalFilter.ATTENTION -> strings.articleProposalFilterEmptyAttentionTitle
+                        ProposalFilter.CLOSED -> strings.articleProposalFilterEmptyClosedTitle
                     },
                 style = workspaceSectionTitleStyle(),
                 color = colors.onSurface,
@@ -1480,9 +1544,9 @@ private fun ProposalFilterEmptyPane(
             Text(
                 text =
                     when (filter) {
-                        ProposalFilter.ACTIVE -> "可以切换到已结束查看已合并或已撤回的提案。"
-                        ProposalFilter.ATTENTION -> "目前没有等待你审阅或处理的事项。"
-                        ProposalFilter.CLOSED -> "合并或撤回的提案会归档到这里。"
+                        ProposalFilter.ACTIVE -> strings.articleProposalFilterEmptyActiveMessage
+                        ProposalFilter.ATTENTION -> strings.articleProposalFilterEmptyAttentionMessage
+                        ProposalFilter.CLOSED -> strings.articleProposalFilterEmptyClosedMessage
                     },
                 style = workspaceSmallStyle(),
                 color = workspaceMutedColor(),
@@ -1491,7 +1555,12 @@ private fun ProposalFilterEmptyPane(
                 onClick = {
                     onFilterChange(if (filter == ProposalFilter.ACTIVE) ProposalFilter.CLOSED else ProposalFilter.ACTIVE)
                 },
-                label = if (filter == ProposalFilter.ACTIVE) "查看已结束" else "查看进行中",
+                label =
+                    if (filter == ProposalFilter.ACTIVE) {
+                        strings.articleProposalShowClosed
+                    } else {
+                        strings.articleProposalShowActive
+                    },
                 style = ButtonStyle.TEXT,
                 size = ButtonSize.SM,
             )
@@ -1514,9 +1583,15 @@ private fun ProposalListPane(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val activeCount = data.proposals.count { it.status() != ProposalStatus.MERGED && it.status() != ProposalStatus.WITHDRAWN }
     val closedCount = data.proposals.count { it.status() == ProposalStatus.MERGED || it.status() == ProposalStatus.WITHDRAWN }
-    val tabs = listOf("进行中 $activeCount", "待我处理 $attentionCount", "已结束 $closedCount")
+    val tabs =
+        listOf(
+            strings.articleProposalTabLabelActive(activeCount.toString()),
+            strings.articleProposalTabLabelAttention(attentionCount.toString()),
+            strings.articleProposalTabLabelClosed(closedCount.toString()),
+        )
     Column(modifier = modifier.background(workspaceSheetColor())) {
         WorkspaceUnderlineTabs(
             tabs = tabs,
@@ -1535,10 +1610,10 @@ private fun ProposalListPane(
                     Text(
                         text =
                             when {
-                                hasNoProposalsAtAll -> "还没有协作提案"
-                                filter == ProposalFilter.ATTENTION -> "没有需要你处理的提案"
-                                filter == ProposalFilter.ACTIVE -> "没有进行中的提案"
-                                else -> "还没有已结束的提案"
+                                hasNoProposalsAtAll -> strings.articleProposalListEmptyTitle
+                                filter == ProposalFilter.ATTENTION -> strings.articleProposalFilterEmptyAttentionTitle
+                                filter == ProposalFilter.ACTIVE -> strings.articleProposalFilterEmptyActiveTitle
+                                else -> strings.articleProposalFilterEmptyClosedTitle
                             },
                         style = workspaceSectionTitleStyle(),
                         color = colors.onSurface,
@@ -1546,10 +1621,10 @@ private fun ProposalListPane(
                     Text(
                         text =
                             when {
-                                hasNoProposalsAtAll -> "在右侧创建第一个协作提案。"
-                                filter == ProposalFilter.ATTENTION -> "目前没有等待你审阅或处理的事项。"
-                                filter == ProposalFilter.ACTIVE -> "已合并或已撤回的提案会归档到已结束。"
-                                else -> "合并或撤回的提案会归档到这里。"
+                                hasNoProposalsAtAll -> strings.articleProposalListEmptyMessage
+                                filter == ProposalFilter.ATTENTION -> strings.articleProposalFilterEmptyAttentionMessage
+                                filter == ProposalFilter.ACTIVE -> strings.articleProposalListEmptyActiveMessage
+                                else -> strings.articleProposalFilterEmptyClosedMessage
                             },
                         style = workspaceSmallStyle(),
                         color = workspaceMutedColor(),
@@ -1557,7 +1632,7 @@ private fun ProposalListPane(
                     if (!hasNoProposalsAtAll && filter == ProposalFilter.ATTENTION) {
                         ChatAppButton(
                             onClick = { onFilterChange(ProposalFilter.ACTIVE) },
-                            label = "查看进行中",
+                            label = strings.articleProposalShowActive,
                             style = ButtonStyle.TEXT,
                             size = ButtonSize.SM,
                         )
@@ -1576,7 +1651,8 @@ private fun ProposalListPane(
                     val status = branch.status()
                     val displayRevision = data.visibleProposalRevision(branch, currentUserId)
                     val attention = proposalNeedsAction(branch, data.owner, currentUserId)
-                    val nextStep = proposalNextStep(branch, data.owner, currentUserId, data.mainHeadId != null)
+                    val nextStep =
+                        proposalNextStep(branch, data.owner, currentUserId, data.mainHeadId != null, strings)
                     Row(
                         modifier =
                             Modifier
@@ -1615,7 +1691,7 @@ private fun ProposalListPane(
                                     )
                                 }
                                 Text(
-                                    text = branch.displayName,
+                                    text = branch.displayName(strings),
                                     style = workspaceItemTitleStyle(),
                                     color = colors.onSurface,
                                     maxLines = 1,
@@ -1633,11 +1709,12 @@ private fun ProposalListPane(
                             )
                             val meta =
                                 buildList {
-                                    branch.reviewerUsername?.takeIf { it.isNotBlank() }?.let { add("审阅 @$it") }
-                                        ?: add("未指定审阅者")
-                                    if (branch.editorId != null) add("已邀请编辑者")
+                                    branch.reviewerUsername?.takeIf { it.isNotBlank() }?.let {
+                                        add(strings.articleProposalMetaReviewer(it))
+                                    } ?: add(strings.articleProposalMetaNoReviewer)
+                                    if (branch.editorId != null) add(strings.articleProposalMetaEditorInvited)
                                     displayRevision?.createdAt?.takeIf { it.isNotBlank() }?.let { raw ->
-                                        add(revisionTimeLabel(raw).compact)
+                                        add(revisionTimeLabel(raw, strings).compact)
                                     }
                                 }.joinToString(" · ")
                             Text(
@@ -1658,7 +1735,7 @@ private fun ProposalListPane(
 @Composable
 private fun CreateProposalPane(
     data: ArticleHistoryList,
-    name: String,
+    name: State<String>,
     onNameChange: (String) -> Unit,
     nameError: String?,
     baseId: String?,
@@ -1672,11 +1749,15 @@ private fun CreateProposalPane(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val mainRevisions = remember(data) { data.mainLineRevisions() }
     var baseMenuExpanded by remember { mutableStateOf(false) }
     val selectedBase = mainRevisions.firstOrNull { it.id == baseId }
-    val selectedBaseLabel = selectedBase?.displayTitle ?: baseTitle?.ifBlank { null } ?: "尚未选择基线版本"
-    val selectedBaseTime = selectedBase?.let { revisionTimeLabel(it.createdAt).compact }.orEmpty()
+    val selectedBaseLabel =
+        selectedBase?.displayTitle(strings)
+            ?: baseTitle?.ifBlank { null }
+            ?: strings.articleProposalBaseNone
+    val selectedBaseTime = selectedBase?.let { revisionTimeLabel(it.createdAt, strings).compact }.orEmpty()
     Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
         Column(
             modifier =
@@ -1690,7 +1771,7 @@ private fun CreateProposalPane(
         ) {
             if (data.owner) {
                 Text(
-                    text = "提案会从所选主线版本创建一个独立分支；提案中的修改不会影响主线，直到作者将其合并。",
+                    text = strings.articleProposalCreateHint,
                     style = workspaceBodyStyle(),
                     color = workspaceMutedColor(),
                 )
@@ -1698,12 +1779,12 @@ private fun CreateProposalPane(
                     StatusBanner(message = error.orEmpty(), isError = true)
                 }
                 val effectiveNameError =
-                    nameError ?: if (name.length > 80) "提案名称不能超过 80 字。" else null
+                    nameError ?: if (name.value.length > 80) strings.articleProposalErrorNameTooLong else null
                 AppTextField(
-                    value = name,
+                    value = name.value,
                     onValueChange = onNameChange,
-                    label = "提案名称（必填）",
-                    placeholder = "例如：精简开头、补充案例",
+                    label = strings.articleProposalNameLabel,
+                    placeholder = strings.articleProposalNamePlaceholder,
                     singleLine = true,
                     enabled = !busy,
                     isError = effectiveNameError != null,
@@ -1711,12 +1792,12 @@ private fun CreateProposalPane(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    text = "已输入 ${name.length}/80 字；给提案起一个容易辨认的名字，不能与已有提案或「main」重名。",
+                    text = strings.articleProposalNameCounter(name.value.length.toString()),
                     style = workspaceLabelStyle(),
                     color = workspaceMutedColor(),
                 )
                 Text(
-                    text = "基线版本（必填）",
+                    text = strings.articleProposalBaseLabel,
                     style = workspaceSectionTitleStyle(),
                     color = colors.onSurface,
                     modifier = Modifier.padding(top = 4.dp),
@@ -1766,7 +1847,7 @@ private fun CreateProposalPane(
                             }
                             Icon(
                                 imageVector = Icons.Filled.ArrowDropDown,
-                                contentDescription = "选择基线版本",
+                                contentDescription = strings.articleProposalBaseSelectCd,
                                 modifier = Modifier.size(20.dp),
                                 tint = workspaceMutedColor(),
                             )
@@ -1780,8 +1861,8 @@ private fun CreateProposalPane(
                         mainRevisions.forEach { revision ->
                             val selected = revision.id == baseId
                             AppDropdownMenuItem(
-                                text = revision.displayTitle,
-                                subtitle = revisionTimeLabel(revision.createdAt).compact,
+                                text = revision.displayTitle(strings),
+                                subtitle = revisionTimeLabel(revision.createdAt, strings).compact,
                                 leadingIcon = if (selected) Icons.Filled.Check else null,
                                 onClick = {
                                     onBaseChange(revision.id)
@@ -1793,7 +1874,7 @@ private fun CreateProposalPane(
                 }
                 if (mainRevisions.isEmpty()) {
                     Text(
-                        text = "还没有可用的主线版本，请先回到编辑器保存版本，再创建协作提案。",
+                        text = strings.articleProposalBaseEmpty,
                         style = workspaceSmallStyle(),
                         color = workspaceMutedColor(),
                     )
@@ -1805,7 +1886,7 @@ private fun CreateProposalPane(
                 ) {
                     ChatAppButton(
                         onClick = onCancel,
-                        label = "取消",
+                        label = strings.cancel,
                         style = ButtonStyle.TEXT,
                         size = ButtonSize.MD,
                         enabled = !busy,
@@ -1813,14 +1894,14 @@ private fun CreateProposalPane(
                     Spacer(Modifier.width(8.dp))
                     ChatAppButton(
                         onClick = onCreate,
-                        label = if (busy) "创建中…" else "创建提案",
+                        label = if (busy) strings.articleProposalCreating else strings.articleProposalCreateAction,
                         style = ButtonStyle.PRIMARY,
                         size = ButtonSize.MD,
                         enabled =
                             !busy &&
                                 canSubmit &&
-                                name.trim().isNotEmpty() &&
-                                name.length <= 80 &&
+                                name.value.trim().isNotEmpty() &&
+                                name.value.length <= 80 &&
                                 baseId != null &&
                                 mainRevisions.isNotEmpty(),
                         isLoading = busy,
@@ -1829,8 +1910,8 @@ private fun CreateProposalPane(
             } else {
                 CenteredStatePane(
                     icon = Icons.Outlined.Lock,
-                    title = "只有文章作者可以创建协作提案",
-                    message = "你可以查看并审阅已分享给你的提案。",
+                    title = strings.articleProposalOwnerOnlyTitle,
+                    message = strings.articleProposalOwnerOnlyMessage,
                 )
             }
         }
@@ -1849,7 +1930,7 @@ private fun ProposalDetailPane(
     detailTab: ProposalDetailTab,
     onDetailTabChange: (ProposalDetailTab) -> Unit,
     inviteFormOpen: Boolean,
-    inviteName: String,
+    inviteName: State<String>,
     onInviteNameChange: (String) -> Unit,
     onToggleInviteForm: () -> Unit,
     onInviteEditor: () -> Unit,
@@ -1867,30 +1948,46 @@ private fun ProposalDetailPane(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val owner = data.owner
     val status = branch.status()
     val headRevision = data.visibleProposalRevision(branch, currentUserId)
     val reviewerVersion = !owner && isProposalReviewer(branch, currentUserId)
-    val versionLabel = if (reviewerVersion) "审阅版本" else "当前版本"
+    val versionLabel =
+        if (reviewerVersion) {
+            strings.articleProposalVersionReview
+        } else {
+            strings.articleProposalVersionCurrent
+        }
     val parentRevisionId = if (canCompareParent) headRevision?.parentId else null
     val parentRevision = parentRevisionId?.let { id -> data.revisions.firstOrNull { it.id == id } }
     val headSnapshot = (headSnapshotLoad as? SnapshotLoad.Loaded)?.snapshot
     val parentSnapshot = (parentSnapshotLoad as? SnapshotLoad.Loaded)?.snapshot
-    val headTime = remember(headRevision?.createdAt) { revisionTimeLabel(headRevision?.createdAt) }
-    val parentTime =
-        remember(parentRevision?.createdAt) {
-            parentRevision?.let { revisionTimeLabel(it.createdAt) }
-                ?: RevisionTimeLabel(absolute = "上一版本", compact = "上一版本", relative = "")
+    val headTime =
+        remember(headRevision?.createdAt, strings) {
+            revisionTimeLabel(headRevision?.createdAt, strings)
         }
-    val parentLabel = parentRevision?.let { "上一版本 ${parentTime.compact}" } ?: "上一版本"
+    val parentTime =
+        remember(parentRevision?.createdAt, strings) {
+            parentRevision?.let { revisionTimeLabel(it.createdAt, strings) }
+                ?: RevisionTimeLabel(
+                    absolute = strings.articleProposalPreviousVersion,
+                    compact = strings.articleProposalPreviousVersion,
+                    relative = "",
+                )
+        }
+    val parentLabel =
+        parentRevision?.let {
+            strings.articleProposalPreviousVersionLabel(parentTime.compact)
+        } ?: strings.articleProposalPreviousVersion
     val headLabel = "$versionLabel ${headTime.compact}"
     val canReview = canReviewProposal(branch, owner, currentUserId)
     val isEditor = currentUserId != null && branch.editorId == currentUserId
     val canEditBranch = writable && status != ProposalStatus.MERGED && (owner || isEditor)
     val showDiffTab = parentRevisionId != null
-    val nextStep = proposalNextStep(branch, owner, currentUserId, data.mainHeadId != null)
+    val nextStep = proposalNextStep(branch, owner, currentUserId, data.mainHeadId != null, strings)
     val diffResult by
-        produceState<RevisionDiffResult?>(initialValue = null, parentSnapshot, headSnapshot) {
+        produceState<RevisionDiffResult?>(initialValue = null, parentSnapshot, headSnapshot, strings) {
             val base = parentSnapshot
             val target = headSnapshot
             value =
@@ -1901,6 +1998,7 @@ private fun ProposalDetailPane(
                             baseDocument = base.document,
                             targetTitle = target.title,
                             targetDocument = target.document,
+                            strings = strings,
                         )
                     }
                 } else {
@@ -1923,7 +2021,7 @@ private fun ProposalDetailPane(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = branch.displayName,
+                        text = branch.displayName(strings),
                         style = workspaceLargeTitleStyle(),
                         color = colors.onSurface,
                         maxLines = 2,
@@ -1935,8 +2033,8 @@ private fun ProposalDetailPane(
                 Text(
                     text =
                         buildList {
-                            add(roleLabel(branch, owner, currentUserId))
-                            headRevision?.let { add("$versionLabel：${it.displayTitle}") }
+                            add(roleLabel(branch, owner, currentUserId, strings))
+                            headRevision?.let { add("$versionLabel：${it.displayTitle(strings)}") }
                             if (headTime.absolute.isNotBlank() && headRevision?.createdAt?.isNotBlank() == true) {
                                 add(headTime.compact)
                             }
@@ -1981,14 +2079,14 @@ private fun ProposalDetailPane(
 
             if (reviewerVersion && status == ProposalStatus.OUTDATED) {
                 StatusBanner(
-                    message = "作者已在提案分支保存新版本，正在等待重新送审；以下为你上次审阅的版本。",
+                    message = strings.articleProposalOutdatedNotice,
                     isError = false,
                 )
             }
 
             if (showDiffTab) {
                 WorkspaceUnderlineTabs(
-                    tabs = ProposalDetailTab.entries.map { it.label },
+                    tabs = ProposalDetailTab.entries.map { it.label(strings) },
                     selectedIndex = detailTab.ordinal,
                     onTabSelected = { index -> onDetailTabChange(ProposalDetailTab.entries[index]) },
                     modifier = Modifier.fillMaxWidth(),
@@ -2004,7 +2102,7 @@ private fun ProposalDetailPane(
                     headLabel = headLabel,
                     diffResult = diffResult,
                     onRetrySnapshot = onRetrySnapshot,
-                    onCopyDiff = { text -> onCopyLink(text, "已复制差异") },
+                    onCopyDiff = { text -> onCopyLink(text, strings.articleProposalCopiedDiff) },
                 )
             } else {
                 when (headSnapshotLoad) {
@@ -2024,11 +2122,11 @@ private fun ProposalDetailPane(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("无法读取提案版本内容", style = workspaceSectionTitleStyle())
+                                Text(strings.articleProposalErrorReadVersionTitle, style = workspaceSectionTitleStyle())
                                 Text(headSnapshotLoad.message, style = workspaceSmallStyle())
                                 ChatAppButton(
                                     onClick = onRetrySnapshot,
-                                    label = "重试",
+                                    label = strings.retry,
                                     style = ButtonStyle.TEXT,
                                     size = ButtonSize.SM,
                                 )
@@ -2043,7 +2141,7 @@ private fun ProposalDetailPane(
             }
 
             if (branch.headRevisionId == null) {
-                StatusBanner(message = "该提案还没有保存的版本；请先进入提案编辑分支并保存版本。", isError = false)
+                StatusBanner(message = strings.articleProposalNoVersionSaved, isError = false)
             }
 
             if (owner && status != ProposalStatus.MERGED) {
@@ -2067,7 +2165,7 @@ private fun ProposalDetailPane(
             }
             if (!owner && canEditBranch && !canReview) {
                 Text(
-                    text = "你是提案编辑者；送审、审阅与合并由作者处理。",
+                    text = strings.articleProposalEditorHint,
                     style = workspaceLabelStyle(),
                     color = workspaceMutedColor(),
                 )
@@ -2105,6 +2203,7 @@ private fun ProposalRevisionDiffSection(
     onCopyDiff: (String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val failure =
         (parentSnapshotLoad as? SnapshotLoad.Error)?.message
             ?: (headSnapshotLoad as? SnapshotLoad.Error)?.message
@@ -2117,11 +2216,11 @@ private fun ProposalRevisionDiffSection(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("无法读取用于对比的版本内容", style = workspaceSectionTitleStyle())
+                Text(strings.articleProposalErrorCompareVersionsTitle, style = workspaceSectionTitleStyle())
                 Text(failure, style = workspaceSmallStyle())
                 ChatAppButton(
                     onClick = onRetrySnapshot,
-                    label = "重试",
+                    label = strings.retry,
                     style = ButtonStyle.TEXT,
                     size = ButtonSize.SM,
                 )
@@ -2133,24 +2232,25 @@ private fun ProposalRevisionDiffSection(
         SnapshotLoadingSkeleton()
         return
     }
-    val clipboardText =
-        remember(diffResult, parentLabel, headLabel) {
-            diffResult.asClipboardText(
-                baseLabel = parentLabel,
-                targetLabel = headLabel,
-            )
-        }
     RevisionDiffContent(
         baseLabel = parentLabel,
         targetLabel = headLabel,
         lines = diffResult.lines,
-        emptyText = "当前提案版本与上一版本没有差异。",
+        emptyText = strings.articleProposalDiffEmpty,
         action = {
-            AppTooltip(text = "复制差异", position = AppTooltipPosition.Below) {
+            AppTooltip(text = strings.articleProposalCopyDiff, position = AppTooltipPosition.Below) {
                 WorkspaceIconButton(
                     icon = Icons.Outlined.ContentCopy,
-                    contentDescription = "复制差异",
-                    onClick = { onCopyDiff(clipboardText) },
+                    contentDescription = strings.articleProposalCopyDiff,
+                    onClick = {
+                        onCopyDiff(
+                            diffResult.asClipboardText(
+                                baseLabel = parentLabel,
+                                targetLabel = headLabel,
+                                strings = strings,
+                            ),
+                        )
+                    },
                 )
             }
         },
@@ -2164,7 +2264,7 @@ private fun ProposalParticipantsCard(
     busy: Boolean,
     canManage: Boolean,
     inviteFormOpen: Boolean,
-    inviteName: String,
+    inviteName: State<String>,
     onInviteNameChange: (String) -> Unit,
     onToggleInviteForm: () -> Unit,
     onInviteEditor: () -> Unit,
@@ -2176,6 +2276,7 @@ private fun ProposalParticipantsCard(
     compact: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val canWithdraw =
         branch.reviewHasEverBeenSubmitted &&
             status != ProposalStatus.MERGED &&
@@ -2187,7 +2288,7 @@ private fun ProposalParticipantsCard(
     ) {
         AppHorizontalDivider()
         Text(
-            text = "参与者与送审",
+            text = strings.articleProposalParticipantsTitle,
             style = workspaceSectionTitleStyle(),
             color = colors.onSurface,
             modifier = Modifier.padding(top = 4.dp),
@@ -2198,16 +2299,26 @@ private fun ProposalParticipantsCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("提案编辑者", style = workspaceLabelStyle(), color = workspaceMutedColor())
+                Text(strings.articleProposalEditorLabel, style = workspaceLabelStyle(), color = workspaceMutedColor())
                 Text(
-                    text = if (branch.editorId != null) "已邀请编辑者" else "未邀请编辑者",
+                    text =
+                        if (branch.editorId != null) {
+                            strings.articleProposalEditorInvited
+                        } else {
+                            strings.articleProposalEditorNotInvited
+                        },
                     style = workspaceBodyStyle(),
                     color = colors.onSurface,
                 )
             }
             ChatAppButton(
                 onClick = onToggleInviteForm,
-                label = if (branch.editorId != null) "更换编辑者" else "邀请编辑者",
+                label =
+                    if (branch.editorId != null) {
+                        strings.articleProposalEditorChange
+                    } else {
+                        strings.articleProposalEditorInvite
+                    },
                 style = ButtonStyle.TEXT,
                 size = ButtonSize.SM,
                 enabled = manageEnabled,
@@ -2215,7 +2326,7 @@ private fun ProposalParticipantsCard(
             if (branch.editorId != null) {
                 ChatAppButton(
                     onClick = onRemoveEditor,
-                    label = "移除",
+                    label = strings.articleProposalRemove,
                     style = ButtonStyle.TEXT_DANGER,
                     size = ButtonSize.SM,
                     enabled = manageEnabled,
@@ -2225,16 +2336,16 @@ private fun ProposalParticipantsCard(
         if (inviteFormOpen) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 AppTextField(
-                    value = inviteName,
+                    value = inviteName.value,
                     onValueChange = onInviteNameChange,
-                    label = "编辑者用户名",
-                    placeholder = "输入对方的用户名",
+                    label = strings.articleProposalEditorUsernameLabel,
+                    placeholder = strings.articleProposalEditorUsernamePlaceholder,
                     singleLine = true,
                     enabled = manageEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    text = "邀请后对方可从「协作提案」进入此分支共同编辑；保存新版本后需要作者重新送审。",
+                    text = strings.articleProposalInviteHint,
                     style = workspaceLabelStyle(),
                     color = workspaceMutedColor(),
                 )
@@ -2245,7 +2356,7 @@ private fun ProposalParticipantsCard(
                 ) {
                     ChatAppButton(
                         onClick = onToggleInviteForm,
-                        label = "取消",
+                        label = strings.cancel,
                         style = ButtonStyle.TEXT,
                         size = ButtonSize.SM,
                         enabled = !busy,
@@ -2253,10 +2364,10 @@ private fun ProposalParticipantsCard(
                     Spacer(Modifier.width(6.dp))
                     ChatAppButton(
                         onClick = onInviteEditor,
-                        label = "邀请",
+                        label = strings.articleProposalInviteAction,
                         style = ButtonStyle.PRIMARY,
                         size = ButtonSize.SM,
-                        enabled = manageEnabled && inviteName.trim().isNotEmpty(),
+                        enabled = manageEnabled && inviteName.value.trim().isNotEmpty(),
                     )
                 }
             }
@@ -2268,9 +2379,11 @@ private fun ProposalParticipantsCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("审阅者", style = workspaceLabelStyle(), color = workspaceMutedColor())
+                Text(strings.articleProposalReviewerLabel, style = workspaceLabelStyle(), color = workspaceMutedColor())
                 Text(
-                    text = branch.reviewerUsername?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "未指定（可由作者自行审阅）",
+                    text =
+                        branch.reviewerUsername?.takeIf { it.isNotBlank() }?.let { "@$it" }
+                            ?: strings.articleProposalReviewerNone,
                     style = workspaceBodyStyle(),
                     color = colors.onSurface,
                 )
@@ -2278,7 +2391,7 @@ private fun ProposalParticipantsCard(
             if (canWithdraw) {
                 ChatAppButton(
                     onClick = onWithdraw,
-                    label = "撤回审阅",
+                    label = strings.articleProposalWithdrawConfirm,
                     style = ButtonStyle.TEXT,
                     size = ButtonSize.SM,
                     enabled = manageEnabled,
@@ -2287,15 +2400,17 @@ private fun ProposalParticipantsCard(
         }
         AppHorizontalDivider()
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("协作链接", style = workspaceLabelStyle(), color = workspaceMutedColor())
+            Text(strings.articleProposalLinksTitle, style = workspaceLabelStyle(), color = workspaceMutedColor())
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ChatAppButton(
-                    onClick = { onCopyLink("draft:${branch.roomId}", "已复制提案链接") },
-                    label = "复制提案链接",
+                    onClick = {
+                        onCopyLink("draft:${branch.roomId}", strings.articleProposalCopiedProposalLink)
+                    },
+                    label = strings.articleProposalCopyProposalLink,
                     style = ButtonStyle.SECONDARY,
                     size = ButtonSize.SM,
                     enabled = !busy && branch.roomId.isNotBlank(),
@@ -2303,8 +2418,13 @@ private fun ProposalParticipantsCard(
                 )
                 if (branch.reviewerId != null && branch.reviewRevisionId != null) {
                     ChatAppButton(
-                        onClick = { onCopyLink("review:${branch.reviewRevisionId}", "已复制审阅链接") },
-                        label = "复制审阅链接",
+                        onClick = {
+                            onCopyLink(
+                                "review:${branch.reviewRevisionId}",
+                                strings.articleProposalCopiedReviewLink,
+                            )
+                        },
+                        label = strings.articleProposalCopyReviewLink,
                         style = ButtonStyle.SECONDARY,
                         size = ButtonSize.SM,
                         enabled = !busy,
@@ -2313,7 +2433,7 @@ private fun ProposalParticipantsCard(
                 }
             }
             Text(
-                text = "分享提案链接可邀请共同编辑；复制审阅链接仅对指定审阅者有效，未指定审阅者时请由作者在此弹窗内审阅。",
+                text = strings.articleProposalLinksHint,
                 style = workspaceLabelStyle(),
                 color = workspaceMutedColor(),
             )
@@ -2390,6 +2510,7 @@ private fun ProposalFooterButtons(
     onSubmit: () -> Unit,
     onWithdraw: () -> Unit,
 ) {
+    val strings = LocalStrings.current
     val actions: @Composable () -> Unit = {
         when {
             canReview -> {
@@ -2397,7 +2518,7 @@ private fun ProposalFooterButtons(
                     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ChatAppButton(
                             onClick = { onReview(true) },
-                            label = "通过审阅",
+                            label = strings.articleProposalReviewApprove,
                             style = ButtonStyle.PRIMARY,
                             size = ButtonSize.MD,
                             enabled = !busy,
@@ -2405,7 +2526,7 @@ private fun ProposalFooterButtons(
                         )
                         ChatAppButton(
                             onClick = { onReview(false) },
-                            label = "要求修改",
+                            label = strings.articleProposalReviewRequestChanges,
                             style = ButtonStyle.SECONDARY,
                             size = ButtonSize.MD,
                             enabled = !busy,
@@ -2415,7 +2536,7 @@ private fun ProposalFooterButtons(
                 } else {
                     ChatAppButton(
                         onClick = { onReview(false) },
-                        label = "要求修改",
+                        label = strings.articleProposalReviewRequestChanges,
                         style = ButtonStyle.SECONDARY,
                         size = ButtonSize.MD,
                         enabled = !busy,
@@ -2423,7 +2544,7 @@ private fun ProposalFooterButtons(
                     Spacer(Modifier.width(8.dp))
                     ChatAppButton(
                         onClick = { onReview(true) },
-                        label = "通过审阅",
+                        label = strings.articleProposalReviewApprove,
                         style = ButtonStyle.PRIMARY,
                         size = ButtonSize.MD,
                         enabled = !busy,
@@ -2436,7 +2557,7 @@ private fun ProposalFooterButtons(
                     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         ChatAppButton(
                             onClick = onPreviewMerge,
-                            label = "预览合并",
+                            label = strings.articleProposalPreviewMerge,
                             style = ButtonStyle.PRIMARY,
                             size = ButtonSize.MD,
                             enabled = !busy && writable && canPreviewMerge,
@@ -2444,7 +2565,7 @@ private fun ProposalFooterButtons(
                         )
                         ChatAppButton(
                             onClick = onOpenEditor,
-                            label = "继续编辑提案",
+                            label = strings.articleProposalContinueEdit,
                             style = ButtonStyle.SECONDARY,
                             size = ButtonSize.MD,
                             enabled = !busy && canEditBranch,
@@ -2454,14 +2575,14 @@ private fun ProposalFooterButtons(
                 } else {
                     ChatAppButton(
                         onClick = onOpenEditor,
-                        label = "继续编辑",
+                        label = strings.articleProposalContinueEditShort,
                         style = ButtonStyle.TEXT,
                         size = ButtonSize.SM,
                         enabled = !busy && canEditBranch,
                     )
                     ChatAppButton(
                         onClick = onPreviewMerge,
-                        label = "预览合并",
+                        label = strings.articleProposalPreviewMerge,
                         style = ButtonStyle.PRIMARY,
                         size = ButtonSize.MD,
                         enabled = !busy && writable && canPreviewMerge,
@@ -2471,7 +2592,12 @@ private fun ProposalFooterButtons(
 
             owner && canSubmit -> {
                 val primaryIsSubmit = status == ProposalStatus.OUTDATED || status == ProposalStatus.WITHDRAWN
-                val submitLabel = if (status == ProposalStatus.DRAFT) "送审" else "重新送审"
+                val submitLabel =
+                    if (status == ProposalStatus.DRAFT) {
+                        strings.articleProposalSubmit
+                    } else {
+                        strings.articleProposalResubmit
+                    }
                 if (compact) {
                     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (primaryIsSubmit) {
@@ -2485,7 +2611,7 @@ private fun ProposalFooterButtons(
                             )
                             ChatAppButton(
                                 onClick = onOpenEditor,
-                                label = "继续编辑提案",
+                                label = strings.articleProposalContinueEdit,
                                 style = ButtonStyle.SECONDARY,
                                 size = ButtonSize.MD,
                                 enabled = !busy && canEditBranch,
@@ -2494,7 +2620,7 @@ private fun ProposalFooterButtons(
                         } else {
                             ChatAppButton(
                                 onClick = onOpenEditor,
-                                label = "继续编辑提案",
+                                label = strings.articleProposalContinueEdit,
                                 style = ButtonStyle.PRIMARY,
                                 size = ButtonSize.MD,
                                 enabled = !busy && canEditBranch,
@@ -2513,7 +2639,7 @@ private fun ProposalFooterButtons(
                 } else if (primaryIsSubmit) {
                     ChatAppButton(
                         onClick = onOpenEditor,
-                        label = "继续编辑提案",
+                        label = strings.articleProposalContinueEdit,
                         style = ButtonStyle.TEXT,
                         size = ButtonSize.SM,
                         enabled = !busy && canEditBranch,
@@ -2535,7 +2661,7 @@ private fun ProposalFooterButtons(
                     )
                     ChatAppButton(
                         onClick = onOpenEditor,
-                        label = "继续编辑提案",
+                        label = strings.articleProposalContinueEdit,
                         style = ButtonStyle.PRIMARY,
                         size = ButtonSize.MD,
                         enabled = !busy && canEditBranch,
@@ -2547,7 +2673,7 @@ private fun ProposalFooterButtons(
                 if (compact) {
                     ChatAppButton(
                         onClick = onOpenEditor,
-                        label = "继续编辑提案",
+                        label = strings.articleProposalContinueEdit,
                         style = ButtonStyle.PRIMARY,
                         size = ButtonSize.MD,
                         enabled = !busy && canEditBranch,
@@ -2556,7 +2682,7 @@ private fun ProposalFooterButtons(
                 } else {
                     ChatAppButton(
                         onClick = onOpenEditor,
-                        label = "继续编辑提案",
+                        label = strings.articleProposalContinueEdit,
                         style = ButtonStyle.PRIMARY,
                         size = ButtonSize.MD,
                         enabled = !busy && canEditBranch,
@@ -2568,7 +2694,7 @@ private fun ProposalFooterButtons(
                 if (compact) {
                     ChatAppButton(
                         onClick = onOpenEditor,
-                        label = "继续编辑提案",
+                        label = strings.articleProposalContinueEdit,
                         style = ButtonStyle.PRIMARY,
                         size = ButtonSize.MD,
                         enabled = !busy && canEditBranch,
@@ -2577,7 +2703,7 @@ private fun ProposalFooterButtons(
                 } else {
                     ChatAppButton(
                         onClick = onOpenEditor,
-                        label = "继续编辑提案",
+                        label = strings.articleProposalContinueEdit,
                         style = ButtonStyle.PRIMARY,
                         size = ButtonSize.MD,
                         enabled = !busy && canEditBranch,
@@ -2603,8 +2729,8 @@ private fun ProposalFooterButtons(
 private fun MergePreviewPane(
     branch: ProposalBranch,
     preview: JsonObject?,
-    choices: Map<String, ConflictChoice>,
-    manualErrors: Map<String, String>,
+    choices: State<Map<String, ConflictChoice>>,
+    manualErrors: State<Map<String, String>>,
     busy: Boolean,
     compact: Boolean,
     actionsEnabled: Boolean = true,
@@ -2617,6 +2743,7 @@ private fun MergePreviewPane(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val alternatives = preview?.arrayOrEmpty("alternatives")?.mapNotNull { it as? JsonObject }.orEmpty()
     val conflicts = preview?.arrayOrEmpty("conflicts")?.mapNotNull { it as? JsonObject }.orEmpty()
     val snapshotJson = preview?.get("snapshot") as? JsonObject
@@ -2637,7 +2764,7 @@ private fun MergePreviewPane(
             alternatives.isEmpty()
     val allChosen =
         conflicts.isNotEmpty() &&
-            conflicts.all { conflict -> conflict.stringOrNull("key")?.let { it in choices } == true }
+            conflicts.all { conflict -> conflict.stringOrNull("key")?.let { it in choices.value } == true }
     Column(modifier = modifier) {
         Column(
             modifier =
@@ -2651,7 +2778,7 @@ private fun MergePreviewPane(
             if (!compact) {
                 ChatAppButton(
                     onClick = onBack,
-                    label = "返回提案",
+                    label = strings.articleProposalBackToProposal,
                     style = ButtonStyle.TEXT,
                     size = ButtonSize.SM,
                     enabled = !busy,
@@ -2659,12 +2786,12 @@ private fun MergePreviewPane(
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "合并预览 · ${branch.displayName}",
+                    text = strings.articleProposalMergePreviewTitle(branch.displayName(strings)),
                     style = workspaceLargeTitleStyle(),
                     color = colors.onSurface,
                 )
                 Text(
-                    text = "合并会创建新的主线草稿并归档提案分支，不会自动发布文章。",
+                    text = strings.articleProposalMergePreviewHint,
                     style = workspaceSmallStyle(),
                     color = workspaceMutedColor(),
                 )
@@ -2677,9 +2804,9 @@ private fun MergePreviewPane(
                 preview == null -> {
                     CenteredStatePane(
                         icon = Icons.Outlined.ErrorOutline,
-                        title = "无法加载合并预览",
-                        message = "请检查网络或冲突状态后重试。",
-                        actionLabel = "重试",
+                        title = strings.articleProposalMergePreviewLoadFailedTitle,
+                        message = strings.articleProposalMergePreviewLoadFailedMessage,
+                        actionLabel = strings.retry,
                         actionEnabled = !busy && actionsEnabled,
                         onAction = onRetryPreview,
                     )
@@ -2697,18 +2824,22 @@ private fun MergePreviewPane(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                text = "选择共同基础版本",
+                                text = strings.articleProposalMergeBaseTitle,
                                 style = workspaceSectionTitleStyle(),
                                 color = colors.onSurface,
                             )
                             Text(
-                                text = "主线与提案有多个共同基础版本，请选择一个用于合并比较。",
+                                text = strings.articleProposalMergeBaseMessage,
                                 style = workspaceSmallStyle(),
                                 color = workspaceMutedColor(),
                             )
                             alternatives.forEach { alternative ->
                                 val id = alternative.stringOrNull("id") ?: return@forEach
-                                val title = alternative.stringOrNull("title").orEmpty().ifBlank { "未命名版本" }
+                                val title =
+                                    alternative
+                                        .stringOrNull("title")
+                                        .orEmpty()
+                                        .ifBlank { strings.articleProposalUnnamedVersion }
                                 ChatAppButton(
                                     onClick = { onSelectBase(id) },
                                     label = "$title · ${id.take(8)}",
@@ -2724,18 +2855,18 @@ private fun MergePreviewPane(
 
                 conflicts.isNotEmpty() -> {
                     Text(
-                        text = "还有 ${conflicts.size} 处冲突需要处理",
+                        text = strings.articleProposalConflictsCount(conflicts.size.toString()),
                         style = workspaceSectionTitleStyle(),
                         color = colors.onSurface,
                     )
                     Text(
-                        text = "请为每处冲突选择保留主线、提案或手动 JSON 值；处理完必须重新预览，确认无剩余冲突后才能合并。",
+                        text = strings.articleProposalConflictsHint,
                         style = workspaceSmallStyle(),
                         color = workspaceMutedColor(),
                     )
                     if (!allChosen) {
                         Text(
-                            text = "请先为全部冲突选择处理方式。",
+                            text = strings.articleProposalConflictsUnselected,
                             style = workspaceLabelStyle(),
                             color = colors.error,
                         )
@@ -2745,17 +2876,17 @@ private fun MergePreviewPane(
                         ConflictCard(
                             conflictKey = key,
                             conflict = conflict,
-                            choice = choices[key],
-                            manualError = manualErrors[key],
+                            choice = choices.value[key],
+                            manualError = manualErrors.value[key],
                             busy = busy,
                             actionsEnabled = actionsEnabled,
                             onChoiceChange = { choice -> onChoiceChange(key, choice) },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    if (conflicts.any { conflict -> conflict.stringOrNull("key")?.let { it in manualErrors } == true }) {
+                    if (conflicts.any { conflict -> conflict.stringOrNull("key")?.let { it in manualErrors.value } == true }) {
                         Text(
-                            text = "部分手动输入不是合法的 JSON，请修正后再重新预览。",
+                            text = strings.articleProposalConflictsInvalidJson,
                             style = workspaceLabelStyle(),
                             color = colors.error,
                         )
@@ -2775,11 +2906,11 @@ private fun MergePreviewPane(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "合并结果无法解析",
+                                text = strings.articleProposalMergeResultInvalidTitle,
                                 style = workspaceSectionTitleStyle(),
                             )
                             Text(
-                                text = "请调整冲突处理方式（尤其是手动 JSON 值）后重新预览。",
+                                text = strings.articleProposalMergeResultInvalidMessage,
                                 style = workspaceSmallStyle(),
                             )
                         }
@@ -2789,12 +2920,12 @@ private fun MergePreviewPane(
                 parsedSnapshot != null -> {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "合并结果",
+                            text = strings.articleProposalMergeResultTitle,
                             style = workspaceSectionTitleStyle(),
                             color = colors.onSurface,
                         )
                         Text(
-                            text = "主线与提案已无剩余冲突。确认合并后会创建新的主线版本，提案分支将归档。",
+                            text = strings.articleProposalMergeResultMessage,
                             style = workspaceSmallStyle(),
                             color = workspaceMutedColor(),
                         )
@@ -2824,7 +2955,7 @@ private fun MergePreviewPane(
                     conflicts.isNotEmpty() -> {
                         ChatAppButton(
                             onClick = onApplyResolutions,
-                            label = "应用冲突处理并重新预览",
+                            label = strings.articleProposalApplyResolutions,
                             style = ButtonStyle.PRIMARY,
                             size = ButtonSize.MD,
                             enabled = !busy && actionsEnabled && allChosen,
@@ -2832,7 +2963,7 @@ private fun MergePreviewPane(
                         )
                         ChatAppButton(
                             onClick = onBack,
-                            label = "取消预览",
+                            label = strings.articleProposalCancelPreview,
                             style = ButtonStyle.TEXT,
                             size = ButtonSize.SM,
                             enabled = !busy,
@@ -2843,7 +2974,7 @@ private fun MergePreviewPane(
                     mergeReady -> {
                         ChatAppButton(
                             onClick = onRequestMerge,
-                            label = "合并到主线",
+                            label = strings.articleProposalMergeAction,
                             style = ButtonStyle.PRIMARY,
                             size = ButtonSize.MD,
                             enabled = !busy && actionsEnabled,
@@ -2851,7 +2982,7 @@ private fun MergePreviewPane(
                         )
                         ChatAppButton(
                             onClick = onBack,
-                            label = "取消",
+                            label = strings.cancel,
                             style = ButtonStyle.TEXT,
                             size = ButtonSize.SM,
                             enabled = !busy,
@@ -2862,7 +2993,7 @@ private fun MergePreviewPane(
                     else -> {
                         ChatAppButton(
                             onClick = onBack,
-                            label = "取消预览",
+                            label = strings.articleProposalCancelPreview,
                             style = ButtonStyle.TEXT,
                             size = ButtonSize.SM,
                             enabled = !busy,
@@ -2881,14 +3012,14 @@ private fun MergePreviewPane(
                     conflicts.isNotEmpty() -> {
                         ChatAppButton(
                             onClick = onBack,
-                            label = "取消预览",
+                            label = strings.articleProposalCancelPreview,
                             style = ButtonStyle.TEXT,
                             size = ButtonSize.SM,
                             enabled = !busy,
                         )
                         ChatAppButton(
                             onClick = onApplyResolutions,
-                            label = "应用冲突处理并重新预览",
+                            label = strings.articleProposalApplyResolutions,
                             style = ButtonStyle.PRIMARY,
                             size = ButtonSize.MD,
                             enabled = !busy && actionsEnabled && allChosen,
@@ -2898,14 +3029,14 @@ private fun MergePreviewPane(
                     mergeReady -> {
                         ChatAppButton(
                             onClick = onBack,
-                            label = "取消",
+                            label = strings.cancel,
                             style = ButtonStyle.TEXT,
                             size = ButtonSize.SM,
                             enabled = !busy,
                         )
                         ChatAppButton(
                             onClick = onRequestMerge,
-                            label = "合并到主线",
+                            label = strings.articleProposalMergeAction,
                             style = ButtonStyle.PRIMARY,
                             size = ButtonSize.MD,
                             enabled = !busy && actionsEnabled,
@@ -2915,7 +3046,7 @@ private fun MergePreviewPane(
                     else -> {
                         ChatAppButton(
                             onClick = onBack,
-                            label = "取消预览",
+                            label = strings.articleProposalCancelPreview,
                             style = ButtonStyle.TEXT,
                             size = ButtonSize.SM,
                             enabled = !busy,
@@ -2939,18 +3070,19 @@ private fun ConflictCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val conflictLabel =
         when {
-            conflictKey == "title" -> "标题冲突"
-            conflictKey == "excerpt" -> "摘要冲突"
-            conflictKey == "coverImage" -> "封面图冲突"
-            conflictKey.startsWith("text:") -> "正文文本冲突"
-            conflictKey.startsWith("block:") -> "段落块冲突"
-            conflictKey.startsWith("attr:") -> "属性冲突"
-            conflictKey.startsWith("marks:") -> "格式冲突"
-            conflictKey.startsWith("order:") -> "段落顺序冲突"
-            conflictKey == "structure:document" -> "文档结构冲突"
-            else -> "内容冲突"
+            conflictKey == "title" -> strings.articleProposalConflictTitle
+            conflictKey == "excerpt" -> strings.articleProposalConflictExcerpt
+            conflictKey == "coverImage" -> strings.articleProposalConflictCoverImage
+            conflictKey.startsWith("text:") -> strings.articleProposalConflictText
+            conflictKey.startsWith("block:") -> strings.articleProposalConflictBlock
+            conflictKey.startsWith("attr:") -> strings.articleProposalConflictAttr
+            conflictKey.startsWith("marks:") -> strings.articleProposalConflictMarks
+            conflictKey.startsWith("order:") -> strings.articleProposalConflictOrder
+            conflictKey == "structure:document" -> strings.articleProposalConflictStructure
+            else -> strings.articleProposalConflictGeneric
         }
     val side = choice?.side
     val optionSides = listOf("main", "proposal", "manual")
@@ -2981,12 +3113,17 @@ private fun ConflictCard(
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                ConflictValueRow("基础", conflict["base"])
-                ConflictValueRow("主线", conflict["main"])
-                ConflictValueRow("提案", conflict["proposal"])
+                ConflictValueRow(strings.articleProposalConflictBase, conflict["base"])
+                ConflictValueRow(strings.articleProposalConflictMain, conflict["main"])
+                ConflictValueRow(strings.articleProposalConflictProposal, conflict["proposal"])
             }
             WorkspaceSegmentedControl(
-                options = listOf("使用主线", "使用提案", "手动 JSON"),
+                options =
+                    listOf(
+                        strings.articleProposalConflictUseMain,
+                        strings.articleProposalConflictUseProposal,
+                        strings.articleProposalConflictUseManual,
+                    ),
                 selectedIndex = optionSides.indexOf(side).takeIf { it >= 0 },
                 onSelect = { index ->
                     val optionSide = optionSides[index]
@@ -3008,7 +3145,7 @@ private fun ConflictCard(
                 AppTextField(
                     value = choice.manualText,
                     onValueChange = { value -> onChoiceChange(ConflictChoice("manual", value)) },
-                    label = "手动 JSON 值",
+                    label = strings.articleProposalConflictManualLabel,
                     enabled = !busy && actionsEnabled,
                     isError = manualError != null,
                     errorText = manualError,
@@ -3060,49 +3197,59 @@ internal fun formatConflictValue(value: JsonElement?): String =
 private fun manualConflictValueError(
     key: String,
     parsed: JsonElement,
+    strings: Strings,
 ): String? =
     when {
         key == "title" -> {
             val valid = parsed is JsonPrimitive && parsed.isString && parsed.content.length <= 512
-            if (valid) null else "标题必须是长度不超过 512 的文本。"
+            if (valid) null else strings.articleProposalConflictErrorTitle
         }
 
         key == "excerpt" -> {
             val valid =
                 parsed is JsonNull ||
                     (parsed is JsonPrimitive && parsed.isString && parsed.content.length <= 2000)
-            if (valid) null else "摘要必须是长度不超过 2000 的文本或 null。"
+            if (valid) null else strings.articleProposalConflictErrorExcerpt
         }
 
         key == "coverImage" -> {
             val valid =
                 parsed is JsonNull ||
                     (parsed is JsonPrimitive && parsed.isString && parsed.content.length <= 1024)
-            if (valid) null else "封面图必须是长度不超过 1024 的文本或 null。"
+            if (valid) null else strings.articleProposalConflictErrorCoverImage
         }
 
         key.startsWith("block:") -> {
-            if (parsed is JsonObject || parsed is JsonNull) null else "段落块冲突的值必须是块节点对象或 null。"
+            if (parsed is JsonObject || parsed is JsonNull) {
+                null
+            } else {
+                strings.articleProposalConflictErrorBlock
+            }
         }
 
         key.startsWith("text:") -> {
             val validArray = parsed is JsonArray && parsed.all { element -> element is JsonObject }
-            if (parsed is JsonNull || validArray) null else "正文冲突的值必须是节点数组或 null。"
+            if (parsed is JsonNull || validArray) null else strings.articleProposalConflictErrorText
         }
 
         key.startsWith("marks:") -> {
             val validArray = parsed is JsonArray && parsed.all { element -> element is JsonObject }
-            if (parsed is JsonNull || validArray) null else "格式冲突的值必须是格式对象数组或 null。"
+            if (parsed is JsonNull || validArray) null else strings.articleProposalConflictErrorMarks
         }
 
         key.startsWith("order:") -> {
             val validOrder = parsed is JsonArray && parsed.all { element -> element is JsonPrimitive && element.isString }
-            if (validOrder) null else "段落顺序必须是块 ID 字符串组成的 JSON 数组。"
+            if (validOrder) null else strings.articleProposalConflictErrorOrder
         }
 
         key.startsWith("structure:") -> {
             val validBlocks = parsed is JsonArray && parsed.all { element -> element is JsonObject }
-            if (validBlocks) null else "文档结构冲突的值必须是块节点对象数组。"
+            if (validBlocks) null else strings.articleProposalConflictErrorStructure
+        }
+
+        key.startsWith("attr:") -> {
+            val validAttr = parsed is JsonNull || parsed is JsonPrimitive
+            if (validAttr) null else strings.articleProposalConflictErrorAttr
         }
 
         else -> {
@@ -3113,6 +3260,7 @@ private fun manualConflictValueError(
 internal fun validateConflictResolutions(
     conflicts: List<JsonObject>,
     choices: Map<String, ConflictChoice>,
+    strings: Strings,
 ): ResolutionValidation {
     val errors = mutableMapOf<String, String>()
     var allChosen = true
@@ -3140,10 +3288,10 @@ internal fun validateConflictResolutions(
                             try {
                                 Json.parseToJsonElement(choice.manualText)
                             } catch (_: Exception) {
-                                errors[key] = "请输入合法的 JSON 值。"
+                                errors[key] = strings.articleProposalConflictErrorInvalidJson
                                 continue
                             }
-                        val shapeError = manualConflictValueError(key, parsed)
+                        val shapeError = manualConflictValueError(key, parsed, strings)
                         if (shapeError != null) {
                             errors[key] = shapeError
                             continue
@@ -3158,7 +3306,7 @@ internal fun validateConflictResolutions(
                     }
 
                     else -> {
-                        errors[key] = "请选择处理方式。"
+                        errors[key] = strings.articleProposalConflictErrorChooseSide
                     }
                 }
             }
@@ -3180,10 +3328,23 @@ private fun SubmitReviewOverlay(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val strings = LocalStrings.current
     ArticleConfirmOverlay(
-        title = if (branch.reviewHasEverBeenSubmitted) "重新送审当前版本" else "送审当前版本",
-        message = "送审版本：${if (branch.headRevisionId != null) "已保存的当前版本" else "尚未保存版本"}",
-        confirmLabel = "送审",
+        title =
+            if (branch.reviewHasEverBeenSubmitted) {
+                strings.articleProposalResubmitOverlayTitle
+            } else {
+                strings.articleProposalSubmitOverlayTitle
+            },
+        message =
+            strings.articleProposalSubmitVersionMessage(
+                if (branch.headRevisionId != null) {
+                    strings.articleProposalSubmitVersionSaved
+                } else {
+                    strings.articleProposalSubmitVersionUnsaved
+                },
+            ),
+        confirmLabel = strings.articleProposalSubmit,
         busy = busy,
         error = error,
         onConfirm = onConfirm,
@@ -3192,14 +3353,14 @@ private fun SubmitReviewOverlay(
             AppTextField(
                 value = reviewerName,
                 onValueChange = onReviewerNameChange,
-                label = "审阅者用户名（可选）",
-                placeholder = "留空则由你（作者）自行审阅",
+                label = strings.articleProposalReviewerUsernameLabel,
+                placeholder = strings.articleProposalReviewerPlaceholder,
                 singleLine = true,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                text = "留空则由你（作者）在提案详情中自行审阅；指定用户名后，可在提案详情复制审阅链接发给对方。",
+                text = strings.articleProposalReviewerHint,
                 style = workspaceLabelStyle(),
                 color = workspaceMutedColor(),
             )
@@ -3217,6 +3378,7 @@ private fun proposalNextStep(
     owner: Boolean,
     currentUserId: String?,
     hasMainHead: Boolean = true,
+    strings: Strings,
 ): ProposalNextStep {
     val status = branch.status()
     val canReview = canReviewProposal(branch, owner, currentUserId)
@@ -3224,41 +3386,61 @@ private fun proposalNextStep(
     return when (status) {
         ProposalStatus.MERGED -> {
             ProposalNextStep(
-                title = "已合并并归档",
-                detail = "合并只更新主线草稿，不会自动发布文章。",
+                title = strings.articleProposalStepMergedTitle,
+                detail = strings.articleProposalStepMergedDetail,
             )
         }
 
         ProposalStatus.WITHDRAWN -> {
             if (owner || isEditor) {
-                ProposalNextStep("审阅已撤回", "提案仍可编辑并重新送审。")
+                ProposalNextStep(
+                    strings.articleProposalStepWithdrawnTitle,
+                    strings.articleProposalStepWithdrawnEditableDetail,
+                )
             } else {
-                ProposalNextStep("审阅已撤回", "等待作者编辑或重新送审。")
+                ProposalNextStep(
+                    strings.articleProposalStepWithdrawnTitle,
+                    strings.articleProposalStepWithdrawnWaitingDetail,
+                )
             }
         }
 
         ProposalStatus.DRAFT -> {
             if (owner || isEditor) {
-                ProposalNextStep("提案尚未送审", "可以先进入提案分支编辑并保存版本，准备好后送审。")
+                ProposalNextStep(
+                    strings.articleProposalStepDraftEditableTitle,
+                    strings.articleProposalStepDraftEditableDetail,
+                )
             } else {
-                ProposalNextStep("等待作者送审", "提案尚未送审，等待作者准备好后送审。")
+                ProposalNextStep(
+                    strings.articleProposalStepDraftWaitingTitle,
+                    strings.articleProposalStepDraftWaitingDetail,
+                )
             }
         }
 
         ProposalStatus.PENDING -> {
             when {
                 canReview -> {
-                    ProposalNextStep("等待你审阅", "通过后由作者合并；要求修改会退回作者处理。")
+                    ProposalNextStep(
+                        strings.articleProposalStepPendingYouTitle,
+                        strings.articleProposalStepPendingYouDetail,
+                    )
                 }
 
                 branch.reviewerId == null -> {
-                    ProposalNextStep("已送审，未指定审阅者", "可由作者自行审阅或撤回。")
+                    ProposalNextStep(
+                        strings.articleProposalStepPendingNoReviewerTitle,
+                        strings.articleProposalStepPendingNoReviewerDetail,
+                    )
                 }
 
                 else -> {
                     ProposalNextStep(
-                        "等待 @${branch.reviewerUsername ?: "审阅者"} 审阅",
-                        "审阅者完成审阅前，你可以继续编辑或撤回审阅。",
+                        strings.articleProposalStepPendingWaitingTitle(
+                            branch.reviewerUsername ?: strings.articleProposalReviewerFallback,
+                        ),
+                        strings.articleProposalStepPendingWaitingDetail,
                     )
                 }
             }
@@ -3266,29 +3448,50 @@ private fun proposalNextStep(
 
         ProposalStatus.CHANGES_REQUESTED -> {
             if (owner || isEditor) {
-                ProposalNextStep("审阅者要求修改", "保存新版本后需要重新送审。")
+                ProposalNextStep(
+                    strings.articleProposalStepChangesOwnerTitle,
+                    strings.articleProposalStepChangesOwnerDetail,
+                )
             } else {
-                ProposalNextStep("等待作者或编辑者更新", "审阅者已要求修改，等待保存新版本并重新送审。")
+                ProposalNextStep(
+                    strings.articleProposalStepChangesWaitingTitle,
+                    strings.articleProposalStepChangesWaitingDetail,
+                )
             }
         }
 
         ProposalStatus.APPROVED -> {
             if (owner) {
                 if (hasMainHead) {
-                    ProposalNextStep("已通过审阅，可以预览合并", "预览合并结果并处理冲突后再合并到主线，不会自动发布文章。")
+                    ProposalNextStep(
+                        strings.articleProposalStepApprovedOwnerTitle,
+                        strings.articleProposalStepApprovedOwnerDetail,
+                    )
                 } else {
-                    ProposalNextStep("已通过审阅", "主线还没有保存版本，请先回到主线保存版本后再合并。")
+                    ProposalNextStep(
+                        strings.articleProposalStepApprovedNoMainTitle,
+                        strings.articleProposalStepApprovedNoMainDetail,
+                    )
                 }
             } else {
-                ProposalNextStep("已通过审阅，等待作者合并", "合并只更新主线草稿，不会自动发布文章。")
+                ProposalNextStep(
+                    strings.articleProposalStepApprovedWaitingTitle,
+                    strings.articleProposalStepApprovedWaitingDetail,
+                )
             }
         }
 
         ProposalStatus.OUTDATED -> {
             if (owner || isEditor) {
-                ProposalNextStep("原审阅结论已失效", "请重新送审当前版本。")
+                ProposalNextStep(
+                    strings.articleProposalStepOutdatedOwnerTitle,
+                    strings.articleProposalStepOutdatedOwnerDetail,
+                )
             } else {
-                ProposalNextStep("等待作者重新送审", "你看到的是上次送审的版本；新版本保存后需等待作者重新送审。")
+                ProposalNextStep(
+                    strings.articleProposalStepOutdatedWaitingTitle,
+                    strings.articleProposalStepOutdatedWaitingDetail,
+                )
             }
         }
     }

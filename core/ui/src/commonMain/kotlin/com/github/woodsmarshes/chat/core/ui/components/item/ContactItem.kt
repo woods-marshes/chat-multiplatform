@@ -70,6 +70,7 @@ fun ContactItem(
             avatarUrl = contact.avatarUrl,
             modifier = Modifier.sharedUserBounds(contact.id.toString(), "avatar"),
             size = 48.dp,
+            decorative = true,
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

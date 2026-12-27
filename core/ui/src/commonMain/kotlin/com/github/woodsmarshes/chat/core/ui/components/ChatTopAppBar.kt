@@ -1,6 +1,5 @@
 package com.github.woodsmarshes.chat.core.ui.components
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -62,10 +61,12 @@ fun isInListDetailScene(): Boolean {
 }
 
 /**
- * 共享 TopAppBar（支持 Material 3 与 Miuix 双主题自动切换）。
+ * Shared top app bar that switches automatically between Material 3 and Miuix.
  *
- * 固定为 64.dp 内容高度（与 [ChatConversationTopBar] 完全一致），确保在多栏并排
- * 布局（如左栏聊天页 + 右栏群聊信息/个人资料页）下底部分割线严格对齐。
+ * Uses a fixed 64.dp content height (matching [ChatConversationTopBar]) so multi-pane
+ * layouts keep the bottom divider aligned across panes. The title takes the remaining
+ * horizontal space between leading controls and trailing actions, truncating with an
+ * ellipsis instead of overlapping the actions.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,73 +92,69 @@ fun ChatTopAppBar(
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Box(
+            Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.statusBars)
                         .height(64.dp)
                         .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.align(Alignment.CenterStart),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    when {
-                        showMenuButton && onMenuClick != null -> {
-                            if (isMiuix) {
-                                MiuixIconButton(onClick = onMenuClick) {
-                                    MiuixIcon(
-                                        imageVector = Icons.Default.Menu,
-                                        contentDescription = LocalStrings.current.menuCd,
-                                        tint = titleColor,
-                                    )
-                                }
-                            } else {
-                                IconButton(onClick = onMenuClick) {
-                                    Icon(
-                                        imageVector = Icons.Default.Menu,
-                                        contentDescription = LocalStrings.current.menuCd,
-                                    )
-                                }
+                when {
+                    showMenuButton && onMenuClick != null -> {
+                        if (isMiuix) {
+                            MiuixIconButton(onClick = onMenuClick) {
+                                MiuixIcon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = LocalStrings.current.menuCd,
+                                    tint = titleColor,
+                                )
+                            }
+                        } else {
+                            IconButton(onClick = onMenuClick) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = LocalStrings.current.menuCd,
+                                )
                             }
                         }
+                    }
 
-                        showCloseButton -> {
-                            if (isMiuix) {
-                                MiuixIconButton(onClick = onBackClick) {
-                                    MiuixIcon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = LocalStrings.current.backCd,
-                                        tint = titleColor,
-                                    )
-                                }
-                            } else {
-                                IconButton(onClick = onBackClick) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = LocalStrings.current.backCd,
-                                    )
-                                }
+                    showCloseButton -> {
+                        if (isMiuix) {
+                            MiuixIconButton(onClick = onBackClick) {
+                                MiuixIcon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = LocalStrings.current.dismiss,
+                                    tint = titleColor,
+                                )
+                            }
+                        } else {
+                            IconButton(onClick = onBackClick) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = LocalStrings.current.dismiss,
+                                )
                             }
                         }
+                    }
 
-                        showBackButton -> {
-                            if (isMiuix) {
-                                MiuixIconButton(onClick = onBackClick) {
-                                    MiuixIcon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = LocalStrings.current.backCd,
-                                        tint = titleColor,
-                                    )
-                                }
-                            } else {
-                                IconButton(onClick = onBackClick) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = LocalStrings.current.backCd,
-                                    )
-                                }
+                    showBackButton -> {
+                        if (isMiuix) {
+                            MiuixIconButton(onClick = onBackClick) {
+                                MiuixIcon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = LocalStrings.current.backCd,
+                                    tint = titleColor,
+                                )
+                            }
+                        } else {
+                            IconButton(onClick = onBackClick) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = LocalStrings.current.backCd,
+                                )
                             }
                         }
                     }
@@ -171,10 +168,7 @@ fun ChatTopAppBar(
                         color = titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier =
-                            Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 56.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     )
                 } else {
                     Text(
@@ -183,15 +177,11 @@ fun ChatTopAppBar(
                         color = titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier =
-                            Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 56.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     )
                 }
 
                 Row(
-                    modifier = Modifier.align(Alignment.CenterEnd),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (onSearchClick != null) {

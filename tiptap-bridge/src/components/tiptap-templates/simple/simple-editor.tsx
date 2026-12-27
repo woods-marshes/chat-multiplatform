@@ -75,7 +75,6 @@ import { articleImageErrorKey, uploadArticleImage } from "@/article-image.js"
 // --- Styles ---
 import "@/components/tiptap-templates/simple/simple-editor.scss"
 
-// import content from "@/components/tiptap-templates/simple/data/content.json"
 
 // --- collaboration ---
 import { Collaboration } from '@tiptap/extension-collaboration'

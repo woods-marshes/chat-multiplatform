@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.Density
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorContentWidth
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarConfig
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.defaultEditorQuickBarConfig
+import com.github.woodsmarshes.chat.lyricist.ZhStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -37,22 +38,40 @@ class EditorVisibilityControlsTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("隐藏格式栏")
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已显示"))
-                .performClick()
+            onNodeWithContentDescription(ZhStrings.editorVisibilityHideFormat)
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        ZhStrings.editorVisibilityStateShown,
+                    ),
+                ).performClick()
             waitForIdle()
             assertFalse(config.showFormatToolbar)
 
-            onNodeWithContentDescription("显示格式栏")
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已隐藏"))
-                .performClick()
+            onNodeWithContentDescription(ZhStrings.editorVisibilityShowFormat)
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        ZhStrings.editorVisibilityStateHidden,
+                    ),
+                ).performClick()
             waitForIdle()
             assertTrue(config.showFormatToolbar)
 
-            onNodeWithContentDescription("隐藏快捷栏，隐藏后 Alt+数字仍可用").performClick()
+            onNodeWithContentDescription(
+                ZhStrings.editorVisibilityCdWithHint(
+                    ZhStrings.editorVisibilityActionHide(ZhStrings.editorVisibilityQuickBar),
+                    ZhStrings.editorVisibilityQuickBarHintHidden,
+                ),
+            ).performClick()
             waitForIdle()
             assertFalse(config.showQuickBar)
-            onNodeWithContentDescription("显示快捷栏，Alt+数字仍可用").assertExists()
+            onNodeWithContentDescription(
+                ZhStrings.editorVisibilityCdWithHint(
+                    ZhStrings.editorVisibilityActionShow(ZhStrings.editorVisibilityQuickBar),
+                    ZhStrings.editorVisibilityQuickBarHint,
+                ),
+            ).assertExists()
         }
 
     @Test
@@ -72,23 +91,23 @@ class EditorVisibilityControlsTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("显示设置").performClick()
+            onNodeWithContentDescription(ZhStrings.editorVisibilitySettings).performClick()
             waitForIdle()
-            onNodeWithText("隐藏格式栏").performClick()
+            onNodeWithText(ZhStrings.editorVisibilityHideFormat).performClick()
             waitForIdle()
             assertFalse(config.showFormatToolbar)
             assertEquals(1, restoredFocusCount)
 
-            onNodeWithContentDescription("显示设置").performClick()
+            onNodeWithContentDescription(ZhStrings.editorVisibilitySettings).performClick()
             waitForIdle()
-            onNodeWithText("显示快捷栏").performClick()
+            onNodeWithText(ZhStrings.editorVisibilityShowQuickBar).performClick()
             waitForIdle()
             assertTrue(config.showQuickBar)
             assertEquals(2, restoredFocusCount)
 
-            onNodeWithContentDescription("显示设置").performClick()
+            onNodeWithContentDescription(ZhStrings.editorVisibilitySettings).performClick()
             waitForIdle()
-            onNodeWithText("隐藏后 Alt+数字仍可用").assertExists()
+            onNodeWithText(ZhStrings.editorVisibilityQuickBarHintHidden).assertExists()
         }
 
     @Test
@@ -113,21 +132,32 @@ class EditorVisibilityControlsTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("页面宽度：舒适")
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "当前：舒适"))
-                .performClick()
+            val comfortable = EditorContentWidth.COMFORTABLE.label(ZhStrings)
+            val wide = EditorContentWidth.WIDE.label(ZhStrings)
+            val full = EditorContentWidth.FULL.label(ZhStrings)
+            onNodeWithContentDescription(ZhStrings.editorVisibilityWidthCd(comfortable))
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        ZhStrings.editorVisibilityWidthState(comfortable),
+                    ),
+                ).performClick()
             waitForIdle()
             assertEquals(EditorContentWidth.WIDE, config.contentWidth)
             assertTrue(config.showFormatToolbar)
             assertTrue(config.showQuickBar)
 
-            onNodeWithContentDescription("页面宽度：宽屏")
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "当前：宽屏"))
-                .performClick()
+            onNodeWithContentDescription(ZhStrings.editorVisibilityWidthCd(wide))
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.StateDescription,
+                        ZhStrings.editorVisibilityWidthState(wide),
+                    ),
+                ).performClick()
             waitForIdle()
             assertEquals(EditorContentWidth.FULL, config.contentWidth)
 
-            onNodeWithContentDescription("页面宽度：铺满").performClick()
+            onNodeWithContentDescription(ZhStrings.editorVisibilityWidthCd(full)).performClick()
             waitForIdle()
             assertEquals(EditorContentWidth.COMFORTABLE, config.contentWidth)
         }
@@ -149,19 +179,19 @@ class EditorVisibilityControlsTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("显示设置").performClick()
+            onNodeWithContentDescription(ZhStrings.editorVisibilitySettings).performClick()
             waitForIdle()
-            onNodeWithText("页面宽度").assertExists()
-            onNodeWithText("宽屏").performClick()
+            onNodeWithText(ZhStrings.editorVisibilityWidthTitle).assertExists()
+            onNodeWithText(EditorContentWidth.WIDE.label(ZhStrings)).performClick()
             waitForIdle()
             assertEquals(EditorContentWidth.WIDE, config.contentWidth)
             assertTrue(config.showFormatToolbar)
             assertTrue(config.showQuickBar)
             assertEquals(1, restoredFocusCount)
 
-            onNodeWithContentDescription("显示设置").performClick()
+            onNodeWithContentDescription(ZhStrings.editorVisibilitySettings).performClick()
             waitForIdle()
-            onNodeWithText("铺满").performClick()
+            onNodeWithText(EditorContentWidth.FULL.label(ZhStrings)).performClick()
             waitForIdle()
             assertEquals(EditorContentWidth.FULL, config.contentWidth)
             assertEquals(2, restoredFocusCount)
@@ -182,10 +212,10 @@ class EditorVisibilityControlsTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("显示设置").performClick()
+            onNodeWithContentDescription(ZhStrings.editorVisibilitySettings).performClick()
             waitForIdle()
-            onNodeWithText("隐藏格式栏").assertDoesNotExist()
-            onNodeWithText("隐藏快捷栏").performClick()
+            onNodeWithText(ZhStrings.editorVisibilityHideFormat).assertDoesNotExist()
+            onNodeWithText(ZhStrings.editorVisibilityHideQuickBar).performClick()
             waitForIdle()
             assertFalse(config.showQuickBar)
             assertTrue(config.showFormatToolbar)

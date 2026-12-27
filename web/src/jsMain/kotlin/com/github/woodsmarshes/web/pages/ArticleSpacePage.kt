@@ -15,14 +15,18 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceStatus
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceSummary
 import com.github.woodsmarshes.chat.core.contract.dto.article.breadcrumb
 import com.github.woodsmarshes.chat.core.contract.dto.article.changes
+import com.github.woodsmarshes.chat.core.contract.dto.article.chapterCount
 import com.github.woodsmarshes.chat.core.contract.dto.article.chapterNumbers
 import com.github.woodsmarshes.chat.core.contract.dto.article.insertEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.moveEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.moveEntryTo
 import com.github.woodsmarshes.chat.core.contract.dto.article.outline
+import com.github.woodsmarshes.chat.core.contract.dto.article.volumeChapterCounts
+import com.github.woodsmarshes.chat.core.contract.dto.article.volumeCount
 import com.github.woodsmarshes.chat.core.contract.dto.article.withEntry
 import com.github.woodsmarshes.chat.core.data.repository.ArticleAnnotationRepository
 import com.github.woodsmarshes.chat.core.data.repository.ArticleSpaceRepository
+import com.github.woodsmarshes.chat.core.data.repository.SpaceErrorScope
 import com.github.woodsmarshes.chat.core.data.repository.SpaceRequestError
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenState
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
@@ -74,6 +78,7 @@ private sealed interface WorkspaceDialog {
         val entry: SpaceEntry?,
         val beforeId: Uuid? = null,
         val afterId: Uuid? = null,
+        val parentId: Uuid? = null,
     ) : WorkspaceDialog
 
     data class DeleteVolume(
@@ -109,10 +114,12 @@ private sealed interface DirectoryRow {
     data class Volume(
         val entry: SpaceEntry,
         val hasChildren: Boolean,
+        val depth: Int,
     ) : DirectoryRow
 
     data class EmptyVolume(
         val entry: SpaceEntry,
+        val depth: Int,
     ) : DirectoryRow
 
     data class Chapter(
@@ -127,11 +134,23 @@ private sealed interface TocRow {
     data class Volume(
         val entry: SpaceEntry,
         val childCount: Int,
+        val depth: Int,
     ) : TocRow
 
     data class Chapter(
         val entry: SpaceEntry,
+        val depth: Int,
     ) : TocRow
+}
+
+private fun indentStyle(
+    depth: Int,
+    perLevel: Int = 16,
+): react.CSSProperties? {
+    if (depth <= 0) return null
+    val style = js("({})")
+    style.paddingLeft = "${depth * perLevel}px"
+    return style.unsafeCast<react.CSSProperties>()
 }
 
 private fun personName(
@@ -141,7 +160,7 @@ private fun personName(
 
 private fun authorName(author: ArticleAuthorDto?): String? = author?.let { personName(it.displayName, it.username) }
 
-private fun bookInitial(title: String): String = title.trim().firstOrNull()?.toString() ?: "·"
+private fun bookInitial(title: String): String = title.trim().firstOrNull()?.toString() ?: "?"
 
 private fun formatSpaceInstant(instant: Instant): String =
     try {
@@ -175,7 +194,7 @@ private fun totalChapters(count: Int): String = articleText("Total {n} chapters"
 
 private fun volumeChapters(count: Int): String = articleText("{n} chapters").replace("{n}", count.toString())
 
-private fun authorLine(name: String): String = articleText("By author").replace("{author}", name)
+private fun authorLine(name: String): String = articleText("By author · {author}").replace("{author}", name)
 
 private fun moveChapterTitle(label: String): String = articleText("Move chapter {label}").replace("{label}", label)
 
@@ -229,17 +248,26 @@ private fun reviewStateLabel(state: SpaceReviewState): String =
 private fun versionLabel(choice: SpaceArticleChoice): String {
     val time = choice.createdAt?.let { formatSpaceInstant(it).takeIf(String::isNotBlank) }
     val base = if (time != null) "${articleText("Saved at")} $time" else articleText("Version time unknown")
-    return if (choice.published) "$base · ${articleText("Published version")}" else base
+    return if (choice.published) {
+        articleText("{base} · {version}")
+            .replace("{base}", base)
+            .replace("{version}", articleText("Published version"))
+    } else {
+        base
+    }
 }
 
 private fun changeLabel(change: SpaceChange): String =
     when (change.kind) {
         SpaceChangeKind.TITLE -> {
-            "${articleText("Title changed")}：${change.before ?: "—"} → ${change.after ?: change.label}"
+            articleText("Title changed: {before} → {after}")
+                .replace("{before}", change.before ?: "—")
+                .replace("{after}", change.after ?: change.label)
         }
 
         SpaceChangeKind.DESCRIPTION -> {
-            "${articleText("Description changed")}：${change.after?.ifBlank { "—" } ?: "—"}"
+            articleText("Description changed: {after}")
+                .replace("{after}", change.after?.ifBlank { "—" } ?: "—")
         }
 
         SpaceChangeKind.VISIBILITY -> {
@@ -251,27 +279,37 @@ private fun changeLabel(change: SpaceChange): String =
         }
 
         SpaceChangeKind.ADDED -> {
-            "${articleText("Added")}《${change.label}》"
+            articleText("Added: {label}").replace("{label}", change.label)
         }
 
         SpaceChangeKind.REMOVED -> {
-            "${articleText("Removed entry")}《${change.label}》"
+            articleText("Removed: {label}").replace("{label}", change.label)
         }
 
         SpaceChangeKind.RENAMED -> {
-            "${articleText("Renamed")}：${change.before ?: "—"} → ${change.after ?: change.label}"
+            articleText("Renamed: {before} → {after}")
+                .replace("{before}", change.before ?: "—")
+                .replace("{after}", change.after ?: change.label)
         }
 
         SpaceChangeKind.MOVED -> {
-            "${articleText("Moved entry")}《${change.label}》"
+            articleText("Moved: {label}").replace("{label}", change.label)
         }
 
         SpaceChangeKind.VERSION -> {
-            "${articleText("Version changed")}《${change.label}》"
+            articleText("Version changed: {label}").replace("{label}", change.label)
         }
 
         SpaceChangeKind.TAGS -> {
-            "${articleText("Tags changed")}：${change.after?.ifEmpty { "—" } ?: "—"}"
+            articleText("Tags changed: {tags}").replace("{tags}", change.after?.ifEmpty { "—" } ?: "—")
+        }
+
+        SpaceChangeKind.NUMBERING -> {
+            if (change.after == "true") {
+                articleText("Numbering enabled: {label}").replace("{label}", change.label)
+            } else {
+                articleText("Numbering disabled: {label}").replace("{label}", change.label)
+            }
         }
     }
 
@@ -291,7 +329,7 @@ private fun directoryRows(
     collapsed: Set<Uuid>,
 ): List<DirectoryRow> {
     val outline = draft.outline()
-    val hasVolumes = outline.any { it.first == 0 && it.second.articleId == null }
+    val hasVolumes = outline.any { it.second.articleId == null }
     val children = draft.entries.filter { it.parentId != null }.groupBy { it.parentId }
     return buildList {
         var unnumberedAdded = false
@@ -300,8 +338,8 @@ private fun directoryRows(
             if (ancestors.any { it.id in collapsed }) return@forEach
             if (entry.articleId == null) {
                 val kids = children[entry.id].orEmpty()
-                add(DirectoryRow.Volume(entry, kids.isNotEmpty()))
-                if (entry.id !in collapsed && kids.isEmpty()) add(DirectoryRow.EmptyVolume(entry))
+                add(DirectoryRow.Volume(entry, kids.isNotEmpty(), depth))
+                if (entry.id !in collapsed && kids.isEmpty()) add(DirectoryRow.EmptyVolume(entry, depth))
             } else {
                 if (hasVolumes && depth == 0 && !unnumberedAdded) {
                     unnumberedAdded = true
@@ -318,21 +356,22 @@ private fun tocRows(
     collapsed: Set<Uuid>,
 ): List<TocRow> {
     val outline = manifest.outline()
-    val hasVolumes = outline.any { it.first == 0 && it.second.articleId == null }
+    val hasVolumes = outline.any { it.second.articleId == null }
+    val chapterCounts = manifest.volumeChapterCounts()
     return buildList {
         var unnumberedAdded = false
         outline.forEach { (depth, entry) ->
             val ancestors = manifest.breadcrumb(entry.id).dropLast(1)
             if (ancestors.any { it.id in collapsed }) return@forEach
             if (entry.articleId == null) {
-                val childCount = manifest.entries.count { it.parentId == entry.id && it.articleId != null }
-                add(TocRow.Volume(entry, childCount))
+                val childCount = chapterCounts[entry.id] ?: 0
+                add(TocRow.Volume(entry, childCount, depth))
             } else {
                 if (hasVolumes && depth == 0 && !unnumberedAdded) {
                     unnumberedAdded = true
                     add(TocRow.Unnumbered)
                 }
-                add(TocRow.Chapter(entry))
+                add(TocRow.Chapter(entry, depth))
             }
         }
     }
@@ -748,11 +787,13 @@ private external interface MoveDialogProps : Props {
 
 private val SpaceMoveDialog =
     FC<MoveDialogProps> { props ->
+        val volumeCounts = props.draft.volumeChapterCounts()
         val volumes =
             props.draft
                 .outline()
-                .filter { (depth, item) -> depth == 0 && item.articleId == null }
-                .map { it.second }
+                .filter { (_, item) -> item.articleId == null }
+                .map { (depth, item) -> item to depth }
+        val currentParent = props.entry.parentId
         div {
             className = ClassName("space-modal-backdrop")
             div {
@@ -767,23 +808,29 @@ private val SpaceMoveDialog =
                     button {
                         className =
                             ClassName(
-                                if (props.entry.parentId == null) "space-pick-row is-selected" else "space-pick-row",
+                                if (currentParent == null) "space-pick-row is-selected" else "space-pick-row",
                             )
+                        disabled = currentParent == null
                         onClick = { props.onMove(null) }
                         span {
                             className = ClassName("space-pick-title")
                             +articleText("Move to root")
                         }
                     }
-                    volumes.forEach { volume ->
-                        val count = props.draft.entries.count { it.parentId == volume.id && it.articleId != null }
+                    volumes.forEach { (volume, depth) ->
+                        val count = volumeCounts[volume.id] ?: 0
+                        val isCurrentParent = currentParent == volume.id
                         button {
                             this.key = Key(volume.id.toString())
                             className =
                                 ClassName(
-                                    if (props.entry.parentId == volume.id) "space-pick-row is-selected" else "space-pick-row",
+                                    if (isCurrentParent) "space-pick-row is-selected" else "space-pick-row",
                                 )
-                            onClick = { props.onMove(volume.id) }
+                            disabled = isCurrentParent
+                            style = indentStyle(depth, 12)
+                            onClick = {
+                                if (!isCurrentParent) props.onMove(volume.id)
+                            }
                             span {
                                 className = ClassName("space-pick-title")
                                 +volume.label.ifBlank { articleText("Untitled volume") }
@@ -818,11 +865,14 @@ val ArticleSpacePage =
         val revision = (parts.getOrNull(4) ?: Router.currentPath().substringAfter("?release=", "")).let(Uuid::parseOrNull)
         val repository = koinInject<ArticleSpaceRepository>()
         val bookmarksRepository = koinInject<ArticleAnnotationRepository>()
-        val routeKey = "${Router.currentPath()}|${session.generation}|${session.isLoggedIn}"
-        val current = useRef<Pair<String, SpaceScreenStateHolder>>()
-        val controller =
-            current.current?.takeIf { it.first == routeKey }?.second
-                ?: SpaceScreenStateHolder(repository).also { current.current = routeKey to it }
+        val sessionKey = "${session.generation}|${session.isLoggedIn}"
+        val spaceScope = id?.let { "space:$it" } ?: "home"
+        val routeKey = "${Router.currentPath()}|$sessionKey"
+        val caches = useRef<Pair<String, MutableMap<String, SpaceScreenStateHolder>>>()
+        val cache =
+            caches.current?.takeIf { it.first == sessionKey }?.second
+                ?: mutableMapOf<String, SpaceScreenStateHolder>().also { caches.current = sessionKey to it }
+        val controller = cache.getOrPut(spaceScope) { SpaceScreenStateHolder(repository) }
         var copiedState by useState<Pair<SpaceScreenStateHolder, SpaceScreenState>?>(null)
         val state = copiedState?.takeIf { it.first === controller }?.second ?: controller.state.value
         val scope = useRef<CoroutineScope>()
@@ -932,6 +982,29 @@ val ArticleSpacePage =
 
         val workspace = state.workspace
         val draft = state.draft
+        val workspaceEditable = draft != null
+        val workspaceTabs =
+            buildList {
+                if (workspaceEditable) add(WorkspaceTab.DIRECTORY)
+                add(WorkspaceTab.PREVIEW)
+                add(WorkspaceTab.PUBLISH)
+                if (workspace?.role == SpaceRole.OWNER) add(WorkspaceTab.MEMBERS)
+            }
+        val activeWorkspaceTab =
+            workspaceTabs.firstOrNull { it == workspaceTab }
+                ?: if (workspaceEditable) WorkspaceTab.DIRECTORY else WorkspaceTab.PUBLISH
+        val workspaceBusy =
+            state.isPending(SpaceRequestError.OpenWorkspace) ||
+                state.isPending(SpaceRequestError.SaveDirectory) ||
+                state.isPending(SpaceRequestError.SubmitDirectory) ||
+                state.isPending(SpaceRequestError.ReviewChanged) ||
+                state.isPending(SpaceRequestError.PublishSpace) ||
+                state.isPending(SpaceRequestError.UpdateMember)
+        val previewTabActive =
+            mode == SpaceMode.MANAGE &&
+                workspace != null &&
+                workspace.role != SpaceRole.READER &&
+                activeWorkspaceTab == WorkspaceTab.DIRECTORY
         val selectedChapter = draft?.entries?.firstOrNull { it.id == selectedEntryId && it.articleId != null }
         val savedSelected =
             selectedChapter?.let { selected ->
@@ -944,29 +1017,36 @@ val ArticleSpacePage =
         useEffect(
             mode,
             id,
+            activeWorkspaceTab,
+            previewTabActive,
             selectedChapter?.id,
             selectedChapter?.revisionId,
             savedSelected != null,
             session.isLoggedIn,
+            session.generation,
         ) {
-            if (mode != SpaceMode.MANAGE) {
+            if (mode != SpaceMode.MANAGE || !previewTabActive) {
                 controller.clearDraftChapter()
+                controller.clearError(SpaceErrorScope.Chapter)
                 return@useEffect
             }
             val spaceId = id
             if (spaceId == null) {
                 controller.clearDraftChapter()
+                controller.clearError(SpaceErrorScope.Chapter)
                 return@useEffect
             }
             val chapterToLoad = selectedChapter
             if (chapterToLoad == null) {
                 controller.clearDraftChapter()
+                controller.clearError(SpaceErrorScope.Chapter)
                 return@useEffect
             }
             if (savedSelected != null) {
                 controller.loadDraftChapter(spaceId, chapterToLoad.id)
             } else {
                 controller.clearDraftChapter()
+                controller.clearError(SpaceErrorScope.Chapter)
             }
         }
 
@@ -1008,12 +1088,15 @@ val ArticleSpacePage =
                                     val owned = state.mySpaces.filter { it.role == null || it.role == SpaceRole.OWNER }
                                     val participated =
                                         state.mySpaces.filter { it.role != null && it.role != SpaceRole.OWNER }
+                                    val libraryError = state.errorFor(SpaceErrorScope.Library)
                                     when {
-                                        state.busy && state.mySpaces.isEmpty() && state.error == null -> {
+                                        state.isPending(SpaceRequestError.LoadSpaces) &&
+                                            state.mySpaces.isEmpty() &&
+                                            libraryError == null -> {
                                             spaceLoading()
                                         }
 
-                                        state.error == SpaceRequestError.LoadSpaces && state.mySpaces.isEmpty() -> {
+                                        libraryError == SpaceRequestError.LoadSpaces && state.mySpaces.isEmpty() -> {
                                             spaceEmpty(
                                                 title = articleText("LoadSpaces"),
                                                 body = articleText(SpaceRequestError.LoadSpaces.name),
@@ -1037,7 +1120,7 @@ val ArticleSpacePage =
                                                         ),
                                                     actionLabel = articleText("New book"),
                                                     onAction = {
-                                                        controller.clearError()
+                                                        controller.clearError(SpaceErrorScope.Library)
                                                         creating = true
                                                     },
                                                 )
@@ -1051,18 +1134,18 @@ val ArticleSpacePage =
                                                     button {
                                                         className = ClassName("btn btn-primary btn-sm")
                                                         onClick = {
-                                                            controller.clearError()
+                                                            controller.clearError(SpaceErrorScope.Library)
                                                             creating = true
                                                         }
                                                         +articleText("New book")
                                                     }
                                                 }
-                                                val err = state.error
+                                                val err = state.errorFor(SpaceErrorScope.Library)
                                                 if (err != null) {
                                                     spaceNotice(
                                                         message = articleText(err.name),
                                                         tone = "is-error",
-                                                        onDismiss = { controller.clearError() },
+                                                        onDismiss = { controller.clearError(SpaceErrorScope.Library) },
                                                     )
                                                 }
                                             }
@@ -1102,11 +1185,19 @@ val ArticleSpacePage =
                                                                             ?.let { formatSpaceInstant(it).takeIf(String::isNotBlank) }
                                                                     p {
                                                                         className = ClassName("space-book-meta")
-                                                                        +(
+                                                                        val meta =
                                                                             volumeAndChapterCount(
                                                                                 book.volumeCount,
                                                                                 book.chapterCount,
-                                                                            ) + (if (updated != null) " · $updated" else "")
+                                                                            )
+                                                                        +(
+                                                                            if (updated != null) {
+                                                                                articleText("{summary} · {updated}")
+                                                                                    .replace("{summary}", meta)
+                                                                                    .replace("{updated}", updated)
+                                                                            } else {
+                                                                                meta
+                                                                            }
                                                                         )
                                                                     }
                                                                 }
@@ -1118,7 +1209,7 @@ val ArticleSpacePage =
                                                                         className =
                                                                             ClassName("btn btn-sm space-mini-btn is-danger")
                                                                         onClick = {
-                                                                            controller.clearError()
+                                                                            controller.clearError(SpaceErrorScope.Library)
                                                                             deletingBook = book
                                                                         }
                                                                         +articleText("Delete book")
@@ -1185,11 +1276,19 @@ val ArticleSpacePage =
                                                                             ?.let { formatSpaceInstant(it).takeIf(String::isNotBlank) }
                                                                     p {
                                                                         className = ClassName("space-book-meta")
-                                                                        +(
+                                                                        val meta =
                                                                             volumeAndChapterCount(
                                                                                 book.volumeCount,
                                                                                 book.chapterCount,
-                                                                            ) + (if (updated != null) " · $updated" else "")
+                                                                            )
+                                                                        +(
+                                                                            if (updated != null) {
+                                                                                articleText("{summary} · {updated}")
+                                                                                    .replace("{summary}", meta)
+                                                                                    .replace("{updated}", updated)
+                                                                            } else {
+                                                                                meta
+                                                                            }
                                                                         )
                                                                     }
                                                                 }
@@ -1238,12 +1337,20 @@ val ArticleSpacePage =
                                     } else {
                                         emptyList()
                                     }
+                                val discoverError = state.errorFor(SpaceErrorScope.Discover)
                                 val loadingInitial =
-                                    state.busy && state.publicSpaces.isEmpty() && state.feed.isEmpty() && state.error == null
+                                    state.isPending(SpaceRequestError.LoadFeed) &&
+                                        state.publicSpaces.isEmpty() &&
+                                        state.feed.isEmpty() &&
+                                        discoverError == null
                                 val filtered =
                                     trimmedQuery.isNotEmpty() || selectedTag != null || discoverKind != DiscoverKind.ALL
                                 val emptyResult =
-                                    !loadingInitial && !state.busy && state.error == null && books.isEmpty() && articles.isEmpty()
+                                    !loadingInitial &&
+                                        !state.isPending(SpaceRequestError.LoadFeed) &&
+                                        discoverError == null &&
+                                        books.isEmpty() &&
+                                        articles.isEmpty()
 
                                 div {
                                     className = ClassName("space-discover-controls")
@@ -1306,7 +1413,6 @@ val ArticleSpacePage =
                                         }
                                     }
                                 }
-                                val discoverError = state.error
                                 if (discoverError != null) {
                                     spaceNotice(
                                         message = articleText(discoverError.name),
@@ -1318,7 +1424,7 @@ val ArticleSpacePage =
                                                 controller.feed(state.filter)
                                             }
                                         },
-                                        onDismiss = { controller.clearError() },
+                                        onDismiss = { controller.clearError(SpaceErrorScope.Discover) },
                                     )
                                 }
                                 when {
@@ -1435,7 +1541,10 @@ val ArticleSpacePage =
                                                                     item.author.username,
                                                                 )
                                                             }
-                                                            span { +"· ${formatSpaceInstant(item.publishedAt)}" }
+                                                            span {
+                                                                +articleText("· {time}")
+                                                                    .replace("{time}", formatSpaceInstant(item.publishedAt))
+                                                            }
                                                         }
                                                         if (
                                                             item.tags.isNotEmpty() ||
@@ -1463,7 +1572,7 @@ val ArticleSpacePage =
                                                                             ClassName("space-tag-button space-tag-edit")
                                                                         onClick = {
                                                                             run {
-                                                                                controller.clearError()
+                                                                                controller.clearError(SpaceErrorScope.Discover)
                                                                                 controller.getTags(item.id)?.let { list ->
                                                                                     tagsText = list.joinToString()
                                                                                     tagsArticle = item.id
@@ -1486,7 +1595,7 @@ val ArticleSpacePage =
                                         ) {
                                             button {
                                                 className = ClassName("btn space-load-more")
-                                                disabled = state.busy
+                                                disabled = state.isPending(SpaceRequestError.LoadFeed)
                                                 onClick = { run { controller.feed(state.filter, true) } }
                                                 +articleText("More")
                                             }
@@ -1560,7 +1669,7 @@ val ArticleSpacePage =
                                                                 ?.let { spaceTitle ->
                                                                     span {
                                                                         className = ClassName("space-bookmark-book")
-                                                                        +"《$spaceTitle》"
+                                                                        +articleText("“{title}”").replace("{title}", spaceTitle)
                                                                     }
                                                                 }
                                                         }
@@ -1603,7 +1712,7 @@ val ArticleSpacePage =
                         } else {
                             val ws = workspace
                             if (ws == null) {
-                                val manageError = state.error
+                                val manageError = state.errorFor(SpaceErrorScope.Workspace)
                                 if (manageError != null) {
                                     spaceEmpty(
                                         title = articleText("OpenWorkspace"),
@@ -1628,20 +1737,10 @@ val ArticleSpacePage =
                                         },
                                 )
                             } else {
-                                val editable = draft != null
                                 val dirty = draft != null && draft != ws.draft
                                 val published = ws.published
                                 val review = ws.review
                                 val shownReview = review?.takeIf { it.state != SpaceReviewState.PUBLISHED }
-                                val tabs =
-                                    buildList {
-                                        if (editable) add(WorkspaceTab.DIRECTORY)
-                                        add(WorkspaceTab.PREVIEW)
-                                        add(WorkspaceTab.PUBLISH)
-                                        if (ws.role == SpaceRole.OWNER) add(WorkspaceTab.MEMBERS)
-                                    }
-                                val fallbackTab = if (editable) WorkspaceTab.DIRECTORY else WorkspaceTab.PUBLISH
-                                val currentTab = workspaceTab?.takeIf { it in tabs } ?: fallbackTab
                                 val workspaceTitle =
                                     draft?.title?.takeIf { it.isNotBlank() }
                                         ?: published?.manifest?.title
@@ -1660,7 +1759,7 @@ val ArticleSpacePage =
                                 }
                                 div {
                                     className = ClassName("space-tabs")
-                                    tabs.forEach { tab ->
+                                    workspaceTabs.forEach { tab ->
                                         val tabLabel =
                                             when (tab) {
                                                 WorkspaceTab.DIRECTORY -> articleText("Directory")
@@ -1671,30 +1770,30 @@ val ArticleSpacePage =
                                         button {
                                             this.key = Key(tab.name)
                                             className =
-                                                ClassName(if (currentTab == tab) "space-tab is-active" else "space-tab")
+                                                ClassName(if (activeWorkspaceTab == tab) "space-tab is-active" else "space-tab")
                                             onClick = { workspaceTab = tab }
                                             +tabLabel
                                         }
                                     }
                                 }
-                                val manageNotice = state.error
-                                if (manageNotice != null && manageNotice != SpaceRequestError.LoadChapter) {
+                                val manageNotice = state.errorFor(SpaceErrorScope.Workspace)
+                                if (manageNotice != null) {
                                     spaceNotice(
                                         message = articleText(manageNotice.name),
                                         tone = "is-error",
-                                        onDismiss = { controller.clearError() },
+                                        onDismiss = { controller.clearError(SpaceErrorScope.Workspace) },
                                     )
                                 }
 
-                                when (currentTab) {
+                                when (activeWorkspaceTab) {
                                     WorkspaceTab.DIRECTORY -> {
                                         if (draft != null) {
                                             val manifestDraft = draft
                                             val canAddArticles = ws.role == SpaceRole.OWNER
                                             val numbers = manifestDraft.chapterNumbers()
-                                            val volumeCount =
-                                                manifestDraft.entries.count { it.articleId == null && it.parentId == null }
-                                            val chapterCount = manifestDraft.entries.count { it.articleId != null }
+                                            val volumeCount = manifestDraft.volumeCount()
+                                            val chapterCount = manifestDraft.chapterCount()
+                                            val volumeCounts = manifestDraft.volumeChapterCounts()
                                             div {
                                                 className = ClassName("space-toolbar")
                                                 div {
@@ -1718,7 +1817,7 @@ val ArticleSpacePage =
                                                     button {
                                                         className =
                                                             ClassName(if (dirty) "btn btn-primary btn-sm" else "btn btn-sm")
-                                                        disabled = !dirty || state.busy
+                                                        disabled = !dirty || workspaceBusy
                                                         onClick = { run { controller.save(spaceId) } }
                                                         +articleText("Save")
                                                     }
@@ -1726,7 +1825,7 @@ val ArticleSpacePage =
                                                         button {
                                                             className = ClassName("btn btn-primary btn-sm")
                                                             onClick = {
-                                                                controller.clearError()
+                                                                controller.clearError(SpaceErrorScope.Workspace)
                                                                 workspaceDialog =
                                                                     WorkspaceDialog.PickChapter(parentId = null)
                                                             }
@@ -1736,7 +1835,7 @@ val ArticleSpacePage =
                                                     button {
                                                         className = ClassName("btn btn-sm")
                                                         onClick = {
-                                                            controller.clearError()
+                                                            controller.clearError(SpaceErrorScope.Workspace)
                                                             workspaceDialog = WorkspaceDialog.VolumeEdit(entry = null)
                                                         }
                                                         +articleText("New volume")
@@ -1773,14 +1872,12 @@ val ArticleSpacePage =
 
                                                                 is DirectoryRow.Volume -> {
                                                                     val volume = row.entry
-                                                                    val childCount =
-                                                                        manifestDraft.entries.count {
-                                                                            it.parentId == volume.id && it.articleId != null
-                                                                        }
+                                                                    val childCount = volumeCounts[volume.id] ?: 0
                                                                     div {
                                                                         this.key = Key("volume-${volume.id}")
                                                                         className =
                                                                             ClassName("space-entry-row space-volume-row")
+                                                                        style = indentStyle(row.depth)
                                                                         div {
                                                                             className = ClassName("space-entry-main")
                                                                             button {
@@ -1818,7 +1915,7 @@ val ArticleSpacePage =
                                                                                     className =
                                                                                         ClassName("btn btn-sm space-mini-btn")
                                                                                     onClick = {
-                                                                                        controller.clearError()
+                                                                                        controller.clearError(SpaceErrorScope.Workspace)
                                                                                         collapsedVolumes =
                                                                                             collapsedVolumes - volume.id
                                                                                         workspaceDialog =
@@ -1833,7 +1930,7 @@ val ArticleSpacePage =
                                                                                 className =
                                                                                     ClassName("btn btn-sm space-mini-btn")
                                                                                 onClick = {
-                                                                                    controller.clearError()
+                                                                                    controller.clearError(SpaceErrorScope.Workspace)
                                                                                     workspaceDialog =
                                                                                         WorkspaceDialog.VolumeEdit(entry = volume)
                                                                                 }
@@ -1843,11 +1940,12 @@ val ArticleSpacePage =
                                                                                 className =
                                                                                     ClassName("btn btn-sm space-mini-btn")
                                                                                 onClick = {
-                                                                                    controller.clearError()
+                                                                                    controller.clearError(SpaceErrorScope.Workspace)
                                                                                     workspaceDialog =
                                                                                         WorkspaceDialog.VolumeEdit(
                                                                                             entry = null,
                                                                                             beforeId = volume.id,
+                                                                                            parentId = volume.parentId,
                                                                                         )
                                                                                 }
                                                                                 +articleText("Insert volume above")
@@ -1856,11 +1954,12 @@ val ArticleSpacePage =
                                                                                 className =
                                                                                     ClassName("btn btn-sm space-mini-btn")
                                                                                 onClick = {
-                                                                                    controller.clearError()
+                                                                                    controller.clearError(SpaceErrorScope.Workspace)
                                                                                     workspaceDialog =
                                                                                         WorkspaceDialog.VolumeEdit(
                                                                                             entry = null,
                                                                                             afterId = volume.id,
+                                                                                            parentId = volume.parentId,
                                                                                         )
                                                                                 }
                                                                                 +articleText("Insert volume below")
@@ -1922,7 +2021,7 @@ val ArticleSpacePage =
                                                                                         null
                                                                                     }
                                                                                 onClick = {
-                                                                                    controller.clearError()
+                                                                                    controller.clearError(SpaceErrorScope.Workspace)
                                                                                     workspaceDialog =
                                                                                         WorkspaceDialog.DeleteVolume(volume)
                                                                                 }
@@ -1936,13 +2035,14 @@ val ArticleSpacePage =
                                                                     div {
                                                                         this.key = Key("empty-volume-${row.entry.id}")
                                                                         className = ClassName("space-empty-volume")
+                                                                        style = indentStyle(row.depth + 1)
                                                                         span { +articleText("Volume empty") }
                                                                         if (canAddArticles) {
                                                                             button {
                                                                                 className =
                                                                                     ClassName("btn btn-sm space-mini-btn")
                                                                                 onClick = {
-                                                                                    controller.clearError()
+                                                                                    controller.clearError(SpaceErrorScope.Workspace)
                                                                                     workspaceDialog =
                                                                                         WorkspaceDialog.PickChapter(
                                                                                             parentId = row.entry.id,
@@ -1958,19 +2058,19 @@ val ArticleSpacePage =
                                                                     val chapterEntry = row.entry
                                                                     val chapterNumber = numbers[chapterEntry.id]
                                                                     val selected = selectedEntryId == chapterEntry.id
-                                                                    val volumeTargets =
-                                                                        manifestDraft.entries
-                                                                            .filter { it.articleId == null && it.parentId == null }
-                                                                            .map { it.id }
-                                                                            .toSet()
+                                                                    val canMoveChapter =
+                                                                        chapterEntry.parentId != null ||
+                                                                            manifestDraft.entries.any {
+                                                                                it.articleId == null && it.id != chapterEntry.parentId
+                                                                            }
                                                                     div {
                                                                         this.key = Key("chapter-${chapterEntry.id}")
                                                                         className =
                                                                             ClassName(
-                                                                                "space-entry-row space-chapter-row " +
-                                                                                    "space-depth-${row.depth.coerceAtMost(3)}" +
+                                                                                "space-entry-row space-chapter-row" +
                                                                                     (if (selected) " is-selected" else ""),
                                                                             )
+                                                                        style = indentStyle(row.depth)
                                                                         div {
                                                                             className = ClassName("space-entry-main")
                                                                             span {
@@ -1997,7 +2097,7 @@ val ArticleSpacePage =
                                                                                 className =
                                                                                     ClassName("btn btn-sm space-mini-btn")
                                                                                 onClick = {
-                                                                                    controller.clearError()
+                                                                                    controller.clearError(SpaceErrorScope.Workspace)
                                                                                     workspaceDialog =
                                                                                         WorkspaceDialog.EditChapter(chapterEntry)
                                                                                 }
@@ -2007,7 +2107,7 @@ val ArticleSpacePage =
                                                                                 className =
                                                                                     ClassName("btn btn-sm space-mini-btn")
                                                                                 onClick = {
-                                                                                    controller.clearError()
+                                                                                    controller.clearError(SpaceErrorScope.Workspace)
                                                                                     workspaceDialog =
                                                                                         WorkspaceDialog.Version(chapterEntry)
                                                                                 }
@@ -2016,11 +2116,9 @@ val ArticleSpacePage =
                                                                             button {
                                                                                 className =
                                                                                     ClassName("btn btn-sm space-mini-btn")
-                                                                                disabled =
-                                                                                    volumeTargets.isEmpty() &&
-                                                                                    chapterEntry.parentId == null
+                                                                                disabled = !canMoveChapter
                                                                                 onClick = {
-                                                                                    controller.clearError()
+                                                                                    controller.clearError(SpaceErrorScope.Workspace)
                                                                                     workspaceDialog =
                                                                                         WorkspaceDialog.MoveChapter(
                                                                                             chapterEntry,
@@ -2035,7 +2133,7 @@ val ArticleSpacePage =
                                                                                             "btn btn-sm space-mini-btn",
                                                                                         )
                                                                                     onClick = {
-                                                                                        controller.clearError()
+                                                                                        controller.clearError(SpaceErrorScope.Workspace)
                                                                                         workspaceDialog =
                                                                                             WorkspaceDialog.PickChapter(
                                                                                                 parentId =
@@ -2051,7 +2149,7 @@ val ArticleSpacePage =
                                                                                             "btn btn-sm space-mini-btn",
                                                                                         )
                                                                                     onClick = {
-                                                                                        controller.clearError()
+                                                                                        controller.clearError(SpaceErrorScope.Workspace)
                                                                                         workspaceDialog =
                                                                                             WorkspaceDialog.PickChapter(
                                                                                                 parentId =
@@ -2127,7 +2225,7 @@ val ArticleSpacePage =
                                                                                         "btn btn-sm space-mini-btn is-danger",
                                                                                     )
                                                                                 onClick = {
-                                                                                    controller.clearError()
+                                                                                    controller.clearError(SpaceErrorScope.Workspace)
                                                                                     workspaceDialog =
                                                                                         WorkspaceDialog.RemoveChapter(
                                                                                             chapterEntry,
@@ -2204,7 +2302,9 @@ val ArticleSpacePage =
                                                         source?.let { choice ->
                                                             p {
                                                                 className = ClassName("space-preview-source")
-                                                                +"${choice.title} · ${versionLabel(choice)}"
+                                                                +articleText("{title} · {version}")
+                                                                    .replace("{title}", choice.title)
+                                                                    .replace("{version}", versionLabel(choice))
                                                             }
                                                         }
                                                         if (selected.tags.isNotEmpty()) {
@@ -2230,7 +2330,7 @@ val ArticleSpacePage =
                                                                 }
                                                             }
                                                         } else if (
-                                                            state.error == SpaceRequestError.LoadChapter
+                                                            state.errorFor(SpaceErrorScope.Chapter) == SpaceRequestError.LoadChapter
                                                         ) {
                                                             spaceNotice(
                                                                 message = articleText("LoadChapter"),
@@ -2286,10 +2386,8 @@ val ArticleSpacePage =
                                             val outline = manifest.outline()
                                             val numbers = manifest.chapterNumbers()
                                             val chapters = outline.map { it.second }.filter { it.articleId != null }
-                                            val volumes =
-                                                outline
-                                                    .filter { it.first == 0 && it.second.articleId == null }
-                                                    .map { it.second }
+                                            val volumeCount = manifest.volumeCount()
+                                            val chapterCount = manifest.chapterCount()
                                             val previewActions =
                                                 buildList {
                                                     if (draft == null && shownReview != null) {
@@ -2336,13 +2434,13 @@ val ArticleSpacePage =
                                                             span {
                                                                 className = ClassName("space-book-count")
                                                                 +(
-                                                                    if (volumes.isNotEmpty()) {
+                                                                    if (volumeCount > 0) {
                                                                         volumeAndChapterCount(
-                                                                            volumes.size,
-                                                                            chapters.size,
+                                                                            volumeCount,
+                                                                            chapterCount,
                                                                         )
                                                                     } else {
-                                                                        totalChapters(chapters.size)
+                                                                        totalChapters(chapterCount)
                                                                     }
                                                                 )
                                                             }
@@ -2375,14 +2473,14 @@ val ArticleSpacePage =
                                                     div {
                                                         className = ClassName("space-toc-head")
                                                         h2 { +articleText("Directory") }
-                                                        if (chapters.isNotEmpty()) {
+                                                        if (chapterCount > 0) {
                                                             span {
                                                                 className = ClassName("space-muted")
-                                                                +totalChapters(chapters.size)
+                                                                +totalChapters(chapterCount)
                                                             }
                                                         }
                                                     }
-                                                    if (chapters.isEmpty()) {
+                                                    if (chapterCount == 0) {
                                                         spaceEmpty(
                                                             title = articleText("No chapters yet"),
                                                             body = articleText("No chapters yet body"),
@@ -2405,6 +2503,7 @@ val ArticleSpacePage =
                                                                         this.key =
                                                                             Key("preview-volume-${row.entry.id}")
                                                                         className = ClassName("space-toc-volume")
+                                                                        style = indentStyle(row.depth)
                                                                         onClick = {
                                                                             previewCollapsed =
                                                                                 if (collapsed) {
@@ -2443,6 +2542,7 @@ val ArticleSpacePage =
                                                                     button {
                                                                         this.key = Key("preview-chapter-${item.id}")
                                                                         className = ClassName("space-toc-chapter")
+                                                                        style = indentStyle(row.depth)
                                                                         onClick = {
                                                                             when {
                                                                                 draft != null -> {
@@ -2618,7 +2718,7 @@ val ArticleSpacePage =
                                                             input {
                                                                 className = ClassName("space-input")
                                                                 value = currentDraft.title
-                                                                disabled = state.busy
+                                                                disabled = workspaceBusy
                                                                 placeholder = articleText("Book title")
                                                                 onChange = {
                                                                     controller.change(
@@ -2640,7 +2740,7 @@ val ArticleSpacePage =
                                                                 className = ClassName("space-textarea")
                                                                 value = currentDraft.description
                                                                 rows = 3
-                                                                disabled = state.busy
+                                                                disabled = workspaceBusy
                                                                 placeholder =
                                                                     articleText("Book description placeholder")
                                                                 onChange = {
@@ -2670,7 +2770,7 @@ val ArticleSpacePage =
                                                             input {
                                                                 type = InputType.checkbox
                                                                 checked = currentDraft.isPublic
-                                                                disabled = state.busy
+                                                                disabled = workspaceBusy
                                                                 onChange = {
                                                                     val nextPublic = it.target.checked
                                                                     controller.change(
@@ -2723,7 +2823,7 @@ val ArticleSpacePage =
                                                             input {
                                                                 type = InputType.checkbox
                                                                 checked = currentDraft.discoverable
-                                                                disabled = state.busy || !currentDraft.isPublic
+                                                                disabled = workspaceBusy || !currentDraft.isPublic
                                                                 onChange = {
                                                                     controller.change(
                                                                         currentDraft.copy(
@@ -2813,7 +2913,7 @@ val ArticleSpacePage =
                                                         if (canReview) {
                                                             button {
                                                                 className = ClassName("btn btn-sm")
-                                                                disabled = state.busy
+                                                                disabled = workspaceBusy
                                                                 onClick = {
                                                                     run { controller.decide(spaceId, false) }
                                                                 }
@@ -2821,7 +2921,7 @@ val ArticleSpacePage =
                                                             }
                                                             button {
                                                                 className = ClassName("btn btn-primary btn-sm")
-                                                                disabled = state.busy
+                                                                disabled = workspaceBusy
                                                                 onClick = {
                                                                     run { controller.decide(spaceId, true) }
                                                                 }
@@ -2831,7 +2931,7 @@ val ArticleSpacePage =
                                                         if (canSubmit) {
                                                             button {
                                                                 className = ClassName("btn btn-primary btn-sm")
-                                                                disabled = state.busy || !titleValid
+                                                                disabled = workspaceBusy || !titleValid
                                                                 onClick = {
                                                                     run { controller.submit(spaceId) }
                                                                 }
@@ -2841,7 +2941,7 @@ val ArticleSpacePage =
                                                         if (canPublish) {
                                                             button {
                                                                 className = ClassName("btn btn-primary btn-sm")
-                                                                disabled = state.busy
+                                                                disabled = workspaceBusy
                                                                 onClick = {
                                                                     run { controller.publish(spaceId) }
                                                                 }
@@ -2907,7 +3007,10 @@ val ArticleSpacePage =
                                                         div {
                                                             className = ClassName("space-change-list")
                                                             differences.forEach { change ->
-                                                                p { +"· ${changeLabel(change)}" }
+                                                                p {
+                                                                    +articleText("· {change}")
+                                                                        .replace("{change}", changeLabel(change))
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -2988,7 +3091,7 @@ val ArticleSpacePage =
                                                             className =
                                                                 ClassName("space-select space-member-role")
                                                             value = member.role?.name ?: ""
-                                                            disabled = state.busy
+                                                            disabled = workspaceBusy
                                                             onChange = { changeEvent ->
                                                                 val raw = changeEvent.target.value
                                                                 val next =
@@ -3038,7 +3141,7 @@ val ArticleSpacePage =
                                                         input {
                                                             className = ClassName("space-input")
                                                             value = memberUsername
-                                                            disabled = state.busy
+                                                            disabled = workspaceBusy
                                                             placeholder = articleText("Username")
                                                             onChange = {
                                                                 memberUsername = it.target.value
@@ -3051,7 +3154,7 @@ val ArticleSpacePage =
                                                         select {
                                                             className = ClassName("space-select")
                                                             value = memberRole.name
-                                                            disabled = state.busy
+                                                            disabled = workspaceBusy
                                                             onChange = { changeEvent ->
                                                                 memberRole =
                                                                     SpaceRole.entries.firstOrNull {
@@ -3074,7 +3177,7 @@ val ArticleSpacePage =
                                                         className = ClassName("space-action-row")
                                                         button {
                                                             className = ClassName("btn btn-primary btn-sm")
-                                                            disabled = state.busy || memberUsername.isBlank()
+                                                            disabled = workspaceBusy || memberUsername.isBlank()
                                                             onClick = {
                                                                 run {
                                                                     if (
@@ -3112,9 +3215,9 @@ val ArticleSpacePage =
                                 body = articleText(SpaceRequestError.Unavailable.name),
                             )
                         } else {
-                            val release = state.release
+                            val release = state.release?.takeIf { state.releaseSpaceId == spaceId }
                             if (release == null) {
-                                val readingError = state.error
+                                val readingError = state.errorFor(SpaceErrorScope.Reader)
                                 if (readingError != null) {
                                     spaceEmpty(
                                         title = articleText("Unavailable"),
@@ -3139,8 +3242,8 @@ val ArticleSpacePage =
                                 val outline = manifest.outline()
                                 val numbers = manifest.chapterNumbers()
                                 val chapters = outline.map { it.second }.filter { it.articleId != null }
-                                val volumes =
-                                    outline.filter { it.first == 0 && it.second.articleId == null }.map { it.second }
+                                val volumeCount = manifest.volumeCount()
+                                val chapterCount = manifest.chapterCount()
                                 val inReview =
                                     release.state != SpaceReviewState.PUBLISHED || mode == SpaceMode.REVIEW
                                 val releaseAuthor = authorName(release.author)?.takeIf { it.isNotBlank() }
@@ -3174,10 +3277,10 @@ val ArticleSpacePage =
                                                 span {
                                                     className = ClassName("space-book-count")
                                                     +(
-                                                        if (volumes.isNotEmpty()) {
-                                                            volumeAndChapterCount(volumes.size, chapters.size)
+                                                        if (volumeCount > 0) {
+                                                            volumeAndChapterCount(volumeCount, chapterCount)
                                                         } else {
-                                                            totalChapters(chapters.size)
+                                                            totalChapters(chapterCount)
                                                         }
                                                     )
                                                 }
@@ -3209,14 +3312,14 @@ val ArticleSpacePage =
                                         div {
                                             className = ClassName("space-toc-head")
                                             h2 { +articleText("Directory") }
-                                            if (chapters.isNotEmpty()) {
+                                            if (chapterCount > 0) {
                                                 span {
                                                     className = ClassName("space-muted")
-                                                    +totalChapters(chapters.size)
+                                                    +totalChapters(chapterCount)
                                                 }
                                             }
                                         }
-                                        if (chapters.isEmpty()) {
+                                        if (chapterCount == 0) {
                                             spaceEmpty(
                                                 title = articleText("No chapters yet"),
                                                 body = articleText("No chapters yet body"),
@@ -3236,6 +3339,7 @@ val ArticleSpacePage =
                                                         button {
                                                             this.key = Key("read-volume-${row.entry.id}")
                                                             className = ClassName("space-toc-volume")
+                                                            style = indentStyle(row.depth)
                                                             onClick = {
                                                                 readCollapsed =
                                                                     if (collapsed) {
@@ -3273,6 +3377,7 @@ val ArticleSpacePage =
                                                         a {
                                                             this.key = Key("read-chapter-${item.id}")
                                                             className = ClassName("space-toc-chapter")
+                                                            style = indentStyle(row.depth)
                                                             href =
                                                                 "#" +
                                                                 link(
@@ -3303,9 +3408,12 @@ val ArticleSpacePage =
                                 }
                             } else {
                                 val entryId = entry
-                                val chapter = state.chapter?.takeIf { state.chapterEntryId == entryId }
+                                val chapter =
+                                    state.chapter?.takeIf {
+                                        state.chapterEntryId == entryId && state.releaseSpaceId == spaceId
+                                    }
                                 if (chapter == null) {
-                                    val chapterError = state.error
+                                    val chapterError = state.errorFor(SpaceErrorScope.Reader)
                                     if (chapterError != null) {
                                         spaceEmpty(
                                             title = articleText("Unavailable"),
@@ -3480,18 +3588,18 @@ val ArticleSpacePage =
                     label = articleText("Book title")
                     confirmLabel = articleText("New book")
                     initialValue = ""
-                    busy = state.busy
+                    busy = state.isPending(SpaceRequestError.CreateSpace)
                     allowEmpty = false
                     errorText =
-                        if (state.error == SpaceRequestError.CreateSpace) {
+                        if (state.errorFor(SpaceErrorScope.Library) == SpaceRequestError.CreateSpace) {
                             articleText(SpaceRequestError.CreateSpace.name)
                         } else {
                             null
                         }
                     onDismiss = {
-                        if (!state.busy) {
+                        if (!state.isPending(SpaceRequestError.CreateSpace)) {
                             creating = false
-                            controller.clearError()
+                            controller.clearError(SpaceErrorScope.Library)
                         }
                     }
                     onConfirm = { titleValue ->
@@ -3511,20 +3619,21 @@ val ArticleSpacePage =
                     key = Key("delete-book-${book.id}")
                     title = articleText("Delete book")
                     message =
-                        "《${book.title}》 " +
-                        articleText("Delete book message")
+                        articleText("“{title}” {message}")
+                            .replace("{title}", book.title)
+                            .replace("{message}", articleText("Delete book message"))
                     confirmLabel = articleText("Delete book")
-                    busy = state.busy
+                    busy = state.isPending(SpaceRequestError.DeleteSpace)
                     errorText =
-                        if (state.error == SpaceRequestError.DeleteSpace) {
+                        if (state.errorFor(SpaceErrorScope.Library) == SpaceRequestError.DeleteSpace) {
                             articleText(SpaceRequestError.DeleteSpace.name)
                         } else {
                             null
                         }
                     onDismiss = {
-                        if (!state.busy) {
+                        if (!state.isPending(SpaceRequestError.DeleteSpace)) {
                             deletingBook = null
-                            controller.clearError()
+                            controller.clearError(SpaceErrorScope.Library)
                         }
                     }
                     onConfirm = {
@@ -3545,18 +3654,18 @@ val ArticleSpacePage =
                     label = articleText("Tags (comma separated)")
                     confirmLabel = articleText("Save tags")
                     initialValue = tagsText
-                    busy = state.busy
+                    busy = state.isPending(SpaceRequestError.SaveTags)
                     allowEmpty = true
                     errorText =
-                        if (state.error == SpaceRequestError.SaveTags) {
+                        if (state.errorFor(SpaceErrorScope.Discover) == SpaceRequestError.SaveTags) {
                             articleText(SpaceRequestError.SaveTags.name)
                         } else {
                             null
                         }
                     onDismiss = {
-                        if (!state.busy) {
+                        if (!state.isPending(SpaceRequestError.SaveTags)) {
                             tagsArticle = null
-                            controller.clearError()
+                            controller.clearError(SpaceErrorScope.Discover)
                         }
                     }
                     onConfirm = { value ->
@@ -3577,7 +3686,10 @@ val ArticleSpacePage =
                 when (activeDialog) {
                     is WorkspaceDialog.VolumeEdit -> {
                         SpacePromptDialog {
-                            key = Key("volume-edit-${activeDialog.entry?.id ?: "new"}-${activeDialog.beforeId}-${activeDialog.afterId}")
+                            key =
+                                Key(
+                                    "volume-edit-${activeDialog.entry?.id ?: "new"}-${activeDialog.beforeId}-${activeDialog.afterId}-${activeDialog.parentId}",
+                                )
                             title =
                                 if (activeDialog.entry == null) {
                                     articleText("New volume")
@@ -3598,7 +3710,11 @@ val ArticleSpacePage =
                                         dialogDraft.withEntry(existing.copy(label = labelValue))
                                     } else {
                                         dialogDraft.insertEntry(
-                                            SpaceEntry(id = Uuid.random(), label = labelValue),
+                                            SpaceEntry(
+                                                id = Uuid.random(),
+                                                label = labelValue,
+                                                parentId = activeDialog.parentId,
+                                            ),
                                             beforeId = activeDialog.beforeId,
                                             afterId = activeDialog.afterId,
                                         )

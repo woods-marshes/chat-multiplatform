@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Search
@@ -30,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleFeedItem
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceSummary
+import com.github.woodsmarshes.chat.core.data.repository.SpaceErrorScope
 import com.github.woodsmarshes.chat.core.data.repository.SpaceRequestError
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenState
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
@@ -70,7 +74,10 @@ internal fun SpaceDiscoverContent(
     val strings = LocalStrings.current
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableIntStateOf(DISCOVER_ALL) }
-    val error = state.error
+    val error = state.errorFor(SpaceErrorScope.Discover)
+    val loadingFeed = state.isPending(SpaceRequestError.LoadFeed)
+    val loadingSpaces = state.isPending(SpaceRequestError.LoadSpaces)
+    val savingTags = state.isPending(SpaceRequestError.SaveTags)
     val selectedTag = state.filter
     val tags =
         remember(state.feed, selectedTag) {
@@ -78,36 +85,50 @@ internal fun SpaceDiscoverContent(
         }
     val trimmedQuery = query.trim()
     val books =
-        if (kind != DISCOVER_ARTICLES && selectedTag == null) {
-            state.publicSpaces.filter { it.discoverable }.filter { book ->
-                trimmedQuery.isEmpty() ||
-                    book.title.contains(trimmedQuery, ignoreCase = true) ||
-                    book.description.contains(trimmedQuery, ignoreCase = true) ||
-                    book.owner?.let {
-                        it.username.contains(trimmedQuery, ignoreCase = true) ||
-                            it.displayName.orEmpty().contains(trimmedQuery, ignoreCase = true)
-                    } == true
+        remember(state.publicSpaces, trimmedQuery, kind, selectedTag) {
+            if (kind != DISCOVER_ARTICLES && selectedTag == null) {
+                state.publicSpaces.filter { it.discoverable }.filter { book ->
+                    trimmedQuery.isEmpty() ||
+                        book.title.contains(trimmedQuery, ignoreCase = true) ||
+                        book.description.contains(trimmedQuery, ignoreCase = true) ||
+                        book.owner?.let {
+                            it.username.contains(trimmedQuery, ignoreCase = true) ||
+                                it.displayName.orEmpty().contains(trimmedQuery, ignoreCase = true)
+                        } == true
+                }
+            } else {
+                emptyList()
             }
-        } else {
-            emptyList()
         }
     val articles =
-        if (kind != DISCOVER_BOOKS) {
-            state.feed.filter { item ->
-                trimmedQuery.isEmpty() ||
-                    item.title.contains(trimmedQuery, ignoreCase = true) ||
-                    item.author.username.contains(trimmedQuery, ignoreCase = true) ||
-                    item.author.displayName
-                        .orEmpty()
-                        .contains(trimmedQuery, ignoreCase = true) ||
-                    item.tags.any { it.contains(trimmedQuery, ignoreCase = true) }
+        remember(state.feed, trimmedQuery, kind) {
+            if (kind != DISCOVER_BOOKS) {
+                state.feed.filter { item ->
+                    trimmedQuery.isEmpty() ||
+                        item.title.contains(trimmedQuery, ignoreCase = true) ||
+                        item.author.username.contains(trimmedQuery, ignoreCase = true) ||
+                        item.author.displayName
+                            .orEmpty()
+                            .contains(trimmedQuery, ignoreCase = true) ||
+                        item.tags.any { it.contains(trimmedQuery, ignoreCase = true) }
+                }
+            } else {
+                emptyList()
             }
-        } else {
-            emptyList()
         }
-    val loadingInitial = state.busy && state.publicSpaces.isEmpty() && state.feed.isEmpty() && error == null
+    val loadingInitial =
+        (loadingFeed || loadingSpaces) &&
+            state.publicSpaces.isEmpty() &&
+            state.feed.isEmpty() &&
+            error == null
     val filtered = trimmedQuery.isNotEmpty() || selectedTag != null || kind != DISCOVER_ALL
-    val emptyResult = !loadingInitial && !state.busy && error == null && books.isEmpty() && articles.isEmpty()
+    val emptyResult =
+        !loadingInitial &&
+            !loadingFeed &&
+            !loadingSpaces &&
+            error == null &&
+            books.isEmpty() &&
+            articles.isEmpty()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -150,7 +171,11 @@ internal fun SpaceDiscoverContent(
                 }
                 if (tags.isNotEmpty()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -183,16 +208,17 @@ internal fun SpaceDiscoverContent(
 
         if (error != null) {
             item(key = "error") {
+                val retryable = error == SpaceRequestError.LoadFeed
                 SpaceNotice(
                     text = strings.errorLabel(error),
                     isError = true,
-                    actionLabel = strings.retry,
-                    onAction = {
-                        runAction {
-                            controller.list(false)
-                            controller.feed(state.filter)
-                        }
-                    },
+                    actionLabel = if (retryable) strings.retry else null,
+                    onAction =
+                        if (retryable) {
+                            { runAction { controller.feed(state.filter) } }
+                        } else {
+                            null
+                        },
                 )
             }
         }
@@ -230,7 +256,7 @@ internal fun SpaceDiscoverContent(
                 item(key = "books-header") {
                     SectionHeader(title = strings.spaceSectionBooks, count = books.size)
                 }
-                items(books, key = { "book-${it.id}" }) { book ->
+                items(books, key = { "book-${it.id}" }, contentType = { "book" }) { book ->
                     PublicBookCard(
                         book = book,
                         onClick = { onOpenSpace(book.id, SpaceMode.PUBLIC, null) },
@@ -241,7 +267,7 @@ internal fun SpaceDiscoverContent(
                 item(key = "articles-header") {
                     SectionHeader(title = strings.spaceSectionArticles, count = articles.size)
                 }
-                items(articles, key = { "article-${it.id}" }) { item ->
+                items(articles, key = { "article-${it.id}" }, contentType = { "article" }) { item ->
                     val canTag = item.spaceId == null && viewer != null && viewer == item.author.id
                     DiscoverArticleRow(
                         item = item,
@@ -262,15 +288,15 @@ internal fun SpaceDiscoverContent(
                     )
                 }
             }
-            if (state.cursor != null && kind != DISCOVER_BOOKS && selectedTag == null) {
+            if (state.cursor != null && kind != DISCOVER_BOOKS) {
                 item(key = "more") {
                     ChatAppButton(
                         onClick = { runAction { controller.feed(state.filter, true) } },
                         label = strings.spaceMore,
                         style = ButtonStyle.SECONDARY,
                         size = ButtonSize.SM,
-                        enabled = !state.busy,
-                        isLoading = state.busy,
+                        enabled = !loadingFeed,
+                        isLoading = loadingFeed,
                         fullWidth = true,
                     )
                 }
@@ -291,15 +317,19 @@ internal fun SpaceDiscoverContent(
                     draft.split(',', '，').map(String::trim).filter(String::isNotEmpty),
                 )
             },
-            confirmEnabled = !state.busy,
+            confirmEnabled = !savingTags,
             dismissLabel = strings.cancel,
-            busy = state.busy,
+            busy = savingTags,
         ) {
+            val tagError = state.errorFor(SpaceErrorScope.Discover) == SpaceRequestError.SaveTags
             AppTextField(
                 value = draft,
                 onValueChange = { draft = it },
                 label = strings.spaceTagsCommaSeparated,
                 singleLine = true,
+                enabled = !savingTags,
+                isError = tagError,
+                errorText = if (tagError) strings.errorLabel(SpaceRequestError.SaveTags) else null,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -396,7 +426,12 @@ private fun DiscoverArticleRow(
     val strings = LocalStrings.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 6.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
@@ -419,7 +454,7 @@ private fun DiscoverArticleRow(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Text(
-                    text = "· ${formatSpaceDate(item.publishedAt)}",
+                    text = strings.spaceFeedDateSuffix(formatSpaceDate(item.publishedAt)),
                     style = spaceLabelStyle(),
                     color = spaceMutedColor(),
                 )
@@ -440,7 +475,11 @@ private fun DiscoverArticleRow(
                                 text = "#$tag",
                                 style = spaceLabelStyle().copy(fontWeight = FontWeight.Medium),
                                 color = spaceAccentColor(),
-                                modifier = Modifier.clickable { onTag(tag) },
+                                modifier =
+                                    Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable(role = Role.Button) { onTag(tag) }
+                                        .padding(horizontal = 4.dp, vertical = 12.dp),
                                 maxLines = 1,
                             )
                         }

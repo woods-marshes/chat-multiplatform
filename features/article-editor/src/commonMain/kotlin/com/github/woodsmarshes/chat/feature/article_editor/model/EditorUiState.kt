@@ -1,7 +1,9 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.model
 
+import androidx.compose.runtime.Immutable
 import kotlin.uuid.Uuid
 
+@Immutable
 data class EditorUiState(
     val isLoading: Boolean = true,
     val isLoaded: Boolean = false,

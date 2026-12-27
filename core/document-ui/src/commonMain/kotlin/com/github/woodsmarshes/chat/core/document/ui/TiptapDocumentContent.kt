@@ -309,7 +309,9 @@ fun TiptapLazyDocumentContent(
     ) {
         itemsIndexed(
             items = document.blocks,
-            key = { index, block -> "$index:${block.blockId.orEmpty()}" },
+            key = { index, block ->
+                block.blockId?.takeIf { it.isNotBlank() }?.let { "block:$it" } ?: "index:$index"
+            },
             contentType = { _, block -> block::class },
         ) { index, block ->
             val blockDecorations = decorationsByBlock[index].orEmpty()
@@ -409,8 +411,11 @@ fun TiptapBlockContent(
 @Composable
 private fun rememberTiptapImageUrlResolver(provided: ((String) -> String)?): (String) -> String {
     val baseUrl = LocalServerBaseUrl.current
-    return remember(provided, baseUrl) {
-        provided ?: { source -> resolveTiptapImageUrl(source, baseUrl) }
+    val latestProvided = rememberUpdatedState(provided)
+    return remember(baseUrl) {
+        { source ->
+            latestProvided.value?.invoke(source) ?: resolveTiptapImageUrl(source, baseUrl)
+        }
     }
 }
 

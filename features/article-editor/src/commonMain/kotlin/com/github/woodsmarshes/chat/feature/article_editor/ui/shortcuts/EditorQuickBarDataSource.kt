@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts
 
+import androidx.compose.runtime.Stable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -28,6 +29,7 @@ data class EditorQuickBarScope(
     val actorId: String?,
 )
 
+@Stable
 class EditorQuickBarDataSource(
     private val dataStore: DataStore<Preferences>,
 ) {

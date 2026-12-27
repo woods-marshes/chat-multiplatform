@@ -1,8 +1,9 @@
 package com.github.woodsmarshes.chat.core.ui.theme
 
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
 /**
@@ -10,13 +11,13 @@ import androidx.compose.ui.unit.dp
  */
 @Immutable
 data class ShapeTokens(
-    val small: Shape,
-    val medium: Shape,
-    val large: Shape,
-    val extraLarge: Shape,
-    val ownBubble: Shape,
-    val otherBubble: Shape,
-    val mediaBubble: Shape,
+    val small: CornerBasedShape,
+    val medium: CornerBasedShape,
+    val large: CornerBasedShape,
+    val extraLarge: CornerBasedShape,
+    val ownBubble: CornerBasedShape,
+    val otherBubble: CornerBasedShape,
+    val mediaBubble: CornerBasedShape,
 )
 
 object ShapeDefaults {
@@ -40,5 +41,25 @@ object ShapeDefaults {
             ownBubble = RoundedCornerShape(18.dp, 6.dp, 18.dp, 18.dp),
             otherBubble = RoundedCornerShape(6.dp, 18.dp, 18.dp, 18.dp),
             mediaBubble = RoundedCornerShape(18.dp),
+        )
+
+    /** Material 3 [Shapes] derived from [Default] so the two shape systems stay in sync. */
+    val DefaultM3Shapes: Shapes =
+        Shapes(
+            extraSmall = RoundedCornerShape(4.dp),
+            small = Default.small,
+            medium = Default.medium,
+            large = Default.large,
+            extraLarge = Default.extraLarge,
+        )
+
+    /** Material 3 [Shapes] derived from [Miuix] so the two shape systems stay in sync. */
+    val MiuixM3Shapes: Shapes =
+        Shapes(
+            extraSmall = RoundedCornerShape(6.dp),
+            small = Miuix.small,
+            medium = Miuix.medium,
+            large = Miuix.large,
+            extraLarge = Miuix.extraLarge,
         )
 }

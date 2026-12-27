@@ -21,13 +21,15 @@ import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SecondaryTabRow
@@ -41,23 +43,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.ui.theme.isMiuixTheme
-import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog
@@ -332,22 +336,18 @@ fun AppModalBottomSheet(
         }
     } else {
         val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
-        val scope = rememberCoroutineScope()
         var isMounted by remember { mutableStateOf(show) }
-        val currentShow by rememberUpdatedState(show)
 
+        // Hide in the effect's own coroutine: a new `show` value or leaving composition
+        // cancels the pending hide before it can unmount the sheet.
         LaunchedEffect(show) {
             if (show) {
                 isMounted = true
             } else if (isMounted) {
-                scope
-                    .launch {
-                        sheetState.hide()
-                    }.invokeOnCompletion {
-                        if (!sheetState.isVisible && !currentShow) {
-                            isMounted = false
-                        }
-                    }
+                sheetState.hide()
+                if (!sheetState.isVisible) {
+                    isMounted = false
+                }
             }
         }
 
@@ -508,6 +508,164 @@ fun AppAlertDialog(
     }
 }
 
+private class TextFieldSyncState(
+    initialText: String,
+) {
+    var lastInternalText: String = initialText
+}
+
+/**
+ * Selection for an externally pushed text value: keep a collapsed-at-start caret at the end
+ * when growing from empty, otherwise clamp the existing selection into the new text.
+ */
+internal fun selectionForExternalText(
+    oldText: String,
+    selection: TextRange,
+    newText: String,
+): TextRange {
+    if (oldText.isEmpty() && selection.start == 0 && selection.end == 0) {
+        return TextRange(newText.length)
+    }
+    val start = selection.start.coerceIn(0, newText.length)
+    val end = selection.end.coerceIn(0, newText.length)
+    return if (start <= end) TextRange(start, end) else TextRange(end, start)
+}
+
+@Composable
+private fun rememberSyncedTextFieldState(
+    value: String,
+    onValueChange: (String) -> Unit,
+): TextFieldState {
+    val state = rememberTextFieldState(initialText = value)
+    val latestValue = rememberUpdatedState(value)
+    val latestOnValueChange = rememberUpdatedState(onValueChange)
+    val sync = remember(state) { TextFieldSyncState(initialText = value) }
+
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { text ->
+            sync.lastInternalText = text
+            if (text != latestValue.value) latestOnValueChange.value(text)
+        }
+    }
+    LaunchedEffect(state, value) {
+        val currentText = state.text.toString()
+        if (currentText == value) {
+            sync.lastInternalText = value
+            return@LaunchedEffect
+        }
+        // Ignore the parent echoing a value that just came from this field; only pull in
+        // genuine external updates such as normalization or asynchronous write-back.
+        if (value == sync.lastInternalText) return@LaunchedEffect
+        sync.lastInternalText = value
+        val targetSelection = selectionForExternalText(currentText, state.selection, value)
+        state.edit {
+            replace(0, length, value)
+            selection = targetSelection
+        }
+    }
+    return state
+}
+
+private fun Modifier.fieldErrorSemantics(
+    isError: Boolean,
+    errorText: String?,
+): Modifier {
+    val message = errorText?.takeIf { isError && it.isNotBlank() } ?: return this
+    return semantics { error(message) }
+}
+
+/**
+ * Miuix text field with shared placeholder, error text, and icon slots.
+ *
+ * Miuix [top.yukonga.miuix.kmp.basic.TextField] only supports a single label slot. When a
+ * [placeholder] is supplied the label is rendered as a caption above the field and the
+ * placeholder takes the inner label slot; the field keeps the label as its accessible name.
+ */
+@Composable
+private fun MiuixTextFieldBlock(
+    state: TextFieldState,
+    label: String,
+    placeholder: String?,
+    modifier: Modifier,
+    enabled: Boolean,
+    isError: Boolean,
+    errorText: String?,
+    leadingIcon: (@Composable () -> Unit)?,
+    trailingIcon: (@Composable () -> Unit)?,
+    keyboardOptions: KeyboardOptions,
+    onKeyboardAction: KeyboardActionHandler?,
+    lineLimits: TextFieldLineLimits,
+    outputTransformation: OutputTransformation? = null,
+) {
+    Column(modifier = modifier) {
+        val borderColor =
+            if (isError) {
+                MiuixTheme.colorScheme.error
+            } else {
+                MiuixTheme.colorScheme.primary
+            }
+        if (placeholder != null) {
+            MiuixText(
+                text = label,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = MiuixTheme.textStyles.footnote1,
+                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
+            )
+        }
+        MiuixTextField(
+            state = state,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .fieldErrorSemantics(isError, errorText)
+                    .then(
+                        if (placeholder != null) {
+                            Modifier.semantics { contentDescription = label }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            label = placeholder ?: label,
+            useLabelAsPlaceholder = true,
+            insideMargin = DpSize(16.dp, 14.dp),
+            colors =
+                MiuixTextFieldDefaults.textFieldColors(
+                    borderColor = borderColor,
+                ),
+            enabled = enabled,
+            leadingIcon =
+                leadingIcon?.let { icon ->
+                    {
+                        Box(modifier = Modifier.padding(start = 14.dp)) {
+                            icon()
+                        }
+                    }
+                },
+            trailingIcon =
+                trailingIcon?.let { icon ->
+                    {
+                        Box(modifier = Modifier.padding(end = 14.dp)) {
+                            icon()
+                        }
+                    }
+                },
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = onKeyboardAction,
+            lineLimits = lineLimits,
+            outputTransformation = outputTransformation,
+        )
+        if (isError && !errorText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            MiuixText(
+                text = errorText,
+                color = MiuixTheme.colorScheme.error,
+                style = MiuixTheme.textStyles.footnote1,
+                modifier = Modifier.padding(start = 12.dp),
+            )
+        }
+    }
+}
+
 /**
  * Dual-style TextField: renders Miuix's [MiuixTextField] in Miuix mode and
  * Material 3's [OutlinedTextField] in M3 mode.
@@ -530,17 +688,8 @@ fun AppTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onKeyboardAction: KeyboardActionHandler? = null,
 ) {
-    val state = rememberTextFieldState(initialText = value)
-    val latestValue = rememberUpdatedState(value)
-    val latestOnValueChange = rememberUpdatedState(onValueChange)
-    LaunchedEffect(value) {
-        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
-    }
-    LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }.collect { text ->
-            if (text != latestValue.value) latestOnValueChange.value(text)
-        }
-    }
+    val state = rememberSyncedTextFieldState(value, onValueChange)
+    val hint = placeholder?.takeIf { it.isNotEmpty() }
     val lineLimits =
         if (singleLine) {
             TextFieldLineLimits.SingleLine
@@ -552,60 +701,26 @@ fun AppTextField(
         }
 
     if (isMiuixTheme()) {
-        Column(modifier = modifier) {
-            val borderColor =
-                if (isError) {
-                    MiuixTheme.colorScheme.error
-                } else {
-                    MiuixTheme.colorScheme.primary
-                }
-            MiuixTextField(
-                state = state,
-                modifier = Modifier.fillMaxWidth(),
-                label = label,
-                useLabelAsPlaceholder = placeholder == null,
-                insideMargin = DpSize(16.dp, 14.dp),
-                colors =
-                    MiuixTextFieldDefaults.textFieldColors(
-                        borderColor = borderColor,
-                    ),
-                enabled = enabled,
-                leadingIcon =
-                    leadingIcon?.let { icon ->
-                        {
-                            Box(modifier = Modifier.padding(start = 14.dp)) {
-                                icon()
-                            }
-                        }
-                    },
-                trailingIcon =
-                    trailingIcon?.let { icon ->
-                        {
-                            Box(modifier = Modifier.padding(end = 14.dp)) {
-                                icon()
-                            }
-                        }
-                    },
-                keyboardOptions = keyboardOptions,
-                onKeyboardAction = onKeyboardAction,
-                lineLimits = lineLimits,
-            )
-            if (isError && !errorText.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                MiuixText(
-                    text = errorText,
-                    color = MiuixTheme.colorScheme.error,
-                    style = MiuixTheme.textStyles.footnote1,
-                    modifier = Modifier.padding(start = 12.dp),
-                )
-            }
-        }
+        MiuixTextFieldBlock(
+            state = state,
+            label = label,
+            placeholder = hint,
+            modifier = modifier,
+            enabled = enabled,
+            isError = isError,
+            errorText = errorText,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = onKeyboardAction,
+            lineLimits = lineLimits,
+        )
     } else {
         OutlinedTextField(
             state = state,
             label = { M3Text(label) },
-            placeholder = placeholder?.let { hint -> { M3Text(hint) } },
-            modifier = modifier,
+            placeholder = hint?.let { value -> { M3Text(value) } },
+            modifier = modifier.fieldErrorSemantics(isError, errorText),
             enabled = enabled,
             isError = isError,
             supportingText =
@@ -634,6 +749,7 @@ private object PasswordOutputTransformation : OutputTransformation {
  * Dual-style password field backed by [TextFieldState], since the value-based TextField flavors
  * cannot mask input without the deprecated VisualTransformation.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppPasswordField(
     value: String,
@@ -648,89 +764,47 @@ fun AppPasswordField(
     visible: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onKeyboardAction: KeyboardActionHandler? = null,
+    placeholder: String? = null,
 ) {
-    val state = rememberTextFieldState(initialText = value)
-    val latestValue = rememberUpdatedState(value)
-    val latestOnValueChange = rememberUpdatedState(onValueChange)
-    LaunchedEffect(value) {
-        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
-    }
-    LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }.collect { text ->
-            if (text != latestValue.value) latestOnValueChange.value(text)
-        }
-    }
+    val state = rememberSyncedTextFieldState(value, onValueChange)
+    val hint = placeholder?.takeIf { it.isNotEmpty() }
     val outputTransformation = if (visible) null else PasswordOutputTransformation
 
     if (isMiuixTheme()) {
-        Column(modifier = modifier) {
-            val borderColor =
-                if (isError) {
-                    MiuixTheme.colorScheme.error
-                } else {
-                    MiuixTheme.colorScheme.primary
-                }
-            MiuixTextField(
-                state = state,
-                modifier = Modifier.fillMaxWidth(),
-                label = label,
-                useLabelAsPlaceholder = true,
-                insideMargin = DpSize(16.dp, 14.dp),
-                colors =
-                    MiuixTextFieldDefaults.textFieldColors(
-                        borderColor = borderColor,
-                    ),
-                enabled = enabled,
-                keyboardOptions = keyboardOptions,
-                onKeyboardAction = onKeyboardAction,
-                lineLimits = TextFieldLineLimits.SingleLine,
-                leadingIcon =
-                    leadingIcon?.let { icon ->
-                        {
-                            Box(modifier = Modifier.padding(start = 14.dp)) {
-                                icon()
-                            }
-                        }
-                    },
-                trailingIcon =
-                    trailingIcon?.let { icon ->
-                        {
-                            Box(modifier = Modifier.padding(end = 14.dp)) {
-                                icon()
-                            }
-                        }
-                    },
-                outputTransformation = outputTransformation,
-            )
-            if (isError && !errorText.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                MiuixText(
-                    text = errorText,
-                    color = MiuixTheme.colorScheme.error,
-                    style = MiuixTheme.textStyles.footnote1,
-                    modifier = Modifier.padding(start = 12.dp),
-                )
-            }
-        }
-    } else {
-        OutlinedTextField(
+        MiuixTextFieldBlock(
             state = state,
-            label = { M3Text(label) },
+            label = label,
+            placeholder = hint,
             modifier = modifier,
             enabled = enabled,
             isError = isError,
+            errorText = errorText,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = onKeyboardAction,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            outputTransformation = outputTransformation,
+        )
+    } else {
+        OutlinedSecureTextField(
+            state = state,
+            modifier = modifier.fieldErrorSemantics(isError, errorText),
+            enabled = enabled,
+            label = { M3Text(label) },
+            placeholder = hint?.let { value -> { M3Text(value) } },
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
             supportingText =
                 if (isError && !errorText.isNullOrBlank()) {
                     { M3Text(errorText) }
                 } else {
                     null
                 },
-            leadingIcon = leadingIcon,
-            trailingIcon = trailingIcon,
-            outputTransformation = outputTransformation,
+            isError = isError,
+            textObfuscationMode = if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onKeyboardAction,
-            lineLimits = TextFieldLineLimits.SingleLine,
         )
     }
 }
@@ -798,9 +872,8 @@ fun AppDropdownMenu(
 }
 
 /**
- * Inset rounded-pill menu item for [AppDropdownMenu]. Disables initial focus
- * capture so opening a menu on Desktop does not paint a dark rectangular focus
- * block across the first item.
+ * Inset rounded-pill menu item for [AppDropdownMenu]. Keyboard focusable so
+ * desktop and switch-access users can move through and activate menu items.
  */
 @Composable
 fun AppDropdownMenuItem(
@@ -850,8 +923,7 @@ fun AppDropdownMenuItem(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .focusProperties { canFocus = false }
-                    .clickable(enabled = enabled, onClick = onClick)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

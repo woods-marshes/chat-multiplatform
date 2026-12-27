@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.chat.ui
 
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -55,6 +56,7 @@ import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@Stable
 class ChatViewModel(
     conversationId: String,
     private val isGroup: Boolean,

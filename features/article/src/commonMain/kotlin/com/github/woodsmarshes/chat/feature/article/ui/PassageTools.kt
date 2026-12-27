@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -55,6 +56,7 @@ internal data class PassageAnchor(
     val bottom: Float,
 )
 
+@Immutable
 internal data class PassageTool(
     val selection: TextSelection,
     val group: TextSelection? = null,

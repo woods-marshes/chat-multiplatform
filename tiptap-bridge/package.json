@@ -10,6 +10,7 @@
     "build:webview:viewer": "vite build --config vite.webview.viewer.config.js",
     "build:webview": "npm run build:webview:editor && npm run build:webview:viewer",
     "lint": "eslint .",
+    "test": "node --test tests/*.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

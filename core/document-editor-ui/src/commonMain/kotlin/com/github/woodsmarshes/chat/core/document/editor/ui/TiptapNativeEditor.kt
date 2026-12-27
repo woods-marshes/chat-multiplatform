@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,6 +72,7 @@ import com.github.woodsmarshes.chat.core.document.editor.toggleTaskItemCheckedAt
 import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentLineHeightStyle
 import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentStyle
 import com.github.woodsmarshes.chat.core.document.ui.rememberTiptapDocumentStyle
+import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.key.isAltPressed as keyIsAltPressed
@@ -122,6 +124,7 @@ fun TiptapNativeEditor(
     placeholder: String? = null,
     scrollState: ScrollState = rememberScrollState(),
     remoteCursors: List<EditorRemoteCursor> = emptyList(),
+    remoteCursorsProvider: (() -> List<EditorRemoteCursor>)? = null,
     clipboard: EditorClipboard? = null,
     focusRequester: FocusRequester? = null,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
@@ -131,12 +134,13 @@ fun TiptapNativeEditor(
 ) {
     val currentShortcutKeyEvent = rememberUpdatedState(onShortcutKeyEvent)
     val currentOnLinkClick = rememberUpdatedState(onLinkClick)
+    val strings = LocalStrings.current
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val platformClipboard = rememberEditorClipboard()
     val resolvedClipboard = clipboard ?: platformClipboard
     val clipboardScope = rememberCoroutineScope()
-    val textMeasurer = rememberTextMeasurer()
+    val textMeasurer = rememberTextMeasurer(cacheSize = 64)
     val layoutHolder = remember { EditorLayoutHolder() }
     val verticalGoal = remember(binding) { EditorVerticalGoal() }
     val imageHeightsPx = remember { mutableStateMapOf<String, Int>() }
@@ -150,17 +154,20 @@ fun TiptapNativeEditor(
     }
     val document = binding.document
     var viewportHeightPx by remember { mutableIntStateOf(0) }
-    val markerWidthsPx =
-        remember(document, style, density, textMeasurer) {
+    val markerTexts =
+        remember(document.presentation.lines) {
             document.presentation.lines
                 .mapNotNull { it.listMarker }
                 .distinct()
-                .associateWith { marker ->
-                    textMeasurer
-                        .measure(marker, style.list.markerStyle)
-                        .size.width
-                        .toFloat()
-                }
+        }
+    val markerWidthsPx =
+        remember(markerTexts, style.list.markerStyle, density, textMeasurer) {
+            markerTexts.associateWith { marker ->
+                textMeasurer
+                    .measure(marker, style.list.markerStyle)
+                    .size.width
+                    .toFloat()
+            }
         }
     val codeEndPaddingPx =
         with(density) {
@@ -195,19 +202,53 @@ fun TiptapNativeEditor(
     val outputTransformation =
         rememberEditorOutputTransformation(
             binding = binding,
+            plan = plan,
             style = style,
             density = density,
             imageHeightsPx = heightsSnapshot,
             markerWidthsPx = markerWidthsPx,
             codeTokens = codeTokens,
         )
+    val currentPlan = rememberUpdatedState(plan)
+    val currentStyle = rememberUpdatedState(style)
+    val currentDensity = rememberUpdatedState(density)
+    val currentLayoutDirection = rememberUpdatedState(layoutDirection)
+    val currentMarkerWidthsPx = rememberUpdatedState(markerWidthsPx)
+    val currentReadOnly = rememberUpdatedState(readOnly)
+    val currentClipboard = rememberUpdatedState(resolvedClipboard)
+    val remoteCursorLabelCache = remember(textMeasurer) { EditorRemoteCursorLabelCache() }
+    val imageOverlayPlacements by remember(plan, style, density, markerWidthsPx, layoutHolder) {
+        derivedStateOf {
+            layoutHolder.version
+            val layout = layoutHolder.layout ?: return@derivedStateOf emptyList()
+            val textLength = layout.layoutInput.text.length
+            if (textLength == 0) return@derivedStateOf emptyList()
+            val gapPx = with(density) { 8.dp.toPx() }
+            buildList {
+                for (atom in plan.inFlowAtoms) {
+                    if (atom.presentation.block !is TiptapImage) continue
+                    val displayOffset = atom.displayOffset ?: continue
+                    val visualLine = layout.getLineForOffset(displayOffset.coerceIn(0, textLength - 1))
+                    val indentPx = editorAtomIndentPx(atom.presentation, density, style, markerWidthsPx)
+                    add(
+                        EditorImageOverlayPlacement(
+                            atom = atom,
+                            topPx = layout.getLineTop(visualLine) + gapPx,
+                            indentPx = indentPx,
+                            availableWidthPx = (layout.size.width.toFloat() - indentPx).coerceAtLeast(1f),
+                        ),
+                    )
+                }
+            }
+        }
+    }
 
     Box(
         modifier =
             modifier
                 .onPlaced { editorCoordinates = it }
                 .onSizeChanged { viewportHeightPx = it.height }
-                .pointerInput(binding, plan, style, density, scrollState, layoutDirection, markerWidthsPx, verticalGoal, readOnly) {
+                .pointerInput(binding, scrollState, verticalGoal) {
                     awaitPointerEventScope {
                         var activePointerId: PointerId? = null
                         var activeTracker: EditorTapGestureTracker? = null
@@ -295,14 +336,20 @@ fun TiptapNativeEditor(
                                 verticalGoal.reset()
                                 if (event.changes.any { it !== down && it.pressed }) continue
                                 val layout = layoutHolder.layout ?: continue
+                                val pressPlan = currentPlan.value
+                                val pressStyle = currentStyle.value
+                                val pressDensity = currentDensity.value
+                                val pressLayoutDirection = currentLayoutDirection.value
+                                val pressMarkerWidthsPx = currentMarkerWidthsPx.value
+                                val pressReadOnly = currentReadOnly.value
                                 val geometry =
                                     collectEditorDecorationGeometry(
-                                        plan = plan,
+                                        plan = pressPlan,
                                         layout = layout,
-                                        style = style,
-                                        density = density,
-                                        layoutDirection = layoutDirection,
-                                        markerWidthsPx = markerWidthsPx,
+                                        style = pressStyle,
+                                        density = pressDensity,
+                                        layoutDirection = pressLayoutDirection,
+                                        markerWidthsPx = pressMarkerWidthsPx,
                                     )
                                 val pointerLayoutPosition = layoutPositionOf(down.position) ?: continue
                                 val copyTarget =
@@ -310,7 +357,7 @@ fun TiptapNativeEditor(
                                         target.rect.containsPoint(pointerLayoutPosition)
                                     }
                                 val checkboxTarget =
-                                    if (copyTarget == null && !readOnly) {
+                                    if (copyTarget == null && !pressReadOnly) {
                                         geometry.checkboxes.firstOrNull { box ->
                                             pointerLayoutPosition.x in box.left..(box.left + box.size) &&
                                                 pointerLayoutPosition.y in box.top..(box.top + box.size)
@@ -319,7 +366,7 @@ fun TiptapNativeEditor(
                                         null
                                     }
                                 if (copyTarget == null && checkboxTarget == null) {
-                                    if (!readOnly && currentOnLinkClick.value != null) {
+                                    if (!pressReadOnly && currentOnLinkClick.value != null) {
                                         val linkTracker =
                                             EditorTapGestureTracker(
                                                 touchSlop = viewConfiguration.touchSlop,
@@ -340,7 +387,7 @@ fun TiptapNativeEditor(
                                             val hit =
                                                 findEditorLinkHit(
                                                     layout = layout,
-                                                    plan = plan,
+                                                    plan = pressPlan,
                                                     position = pointerLayoutPosition,
                                                     engine = binding.engine,
                                                 )
@@ -378,7 +425,7 @@ fun TiptapNativeEditor(
                                     targetRect = copyTarget.rect
                                     tapAction = {
                                         clipboardScope.launch {
-                                            resolvedClipboard.write(
+                                            currentClipboard.value.write(
                                                 EditorClipboardContent(plainText = copyTarget.text),
                                             )
                                             copiedCodeBlockId = copyTarget.blockId
@@ -529,23 +576,30 @@ fun TiptapNativeEditor(
                         val layout = layoutHolder.layout ?: return@drawWithContent
                         layoutHolder.version
                         val textLength = layout.layoutInput.text.length
-                        if (textLength == 0 || remoteCursors.isEmpty()) return@drawWithContent
+                        val cursors = remoteCursorsProvider?.invoke() ?: remoteCursors
+                        if (textLength == 0 || cursors.isEmpty()) return@drawWithContent
+                        val scroll = scrollState.value.toFloat()
                         clipRect {
-                            translate(top = -scrollState.value.toFloat()) {
+                            translate(top = -scroll) {
                                 drawRemoteCursors(
                                     plan = plan,
                                     layout = layout,
-                                    cursors = remoteCursors,
+                                    cursors = cursors,
                                     textMeasurer = textMeasurer,
                                     density = density,
+                                    labelCache = remoteCursorLabelCache,
+                                    anonymousLabel = strings.anonymousUser,
+                                    visibleTopPx = scroll,
+                                    visibleBottomPx = scroll + size.height,
                                 )
                             }
                         }
                     }.drawBehind {
                         val layout = layoutHolder.layout ?: return@drawBehind
                         layoutHolder.version
+                        val scroll = scrollState.value.toFloat()
                         clipRect {
-                            translate(top = -scrollState.value.toFloat()) {
+                            translate(top = -scroll) {
                                 drawEditorDecorations(
                                     plan = plan,
                                     layout = layout,
@@ -554,6 +608,10 @@ fun TiptapNativeEditor(
                                     textMeasurer = textMeasurer,
                                     copiedCodeBlockId = copiedCodeBlockId,
                                     markerWidthsPx = markerWidthsPx,
+                                    copyLabel = strings.copy,
+                                    copiedLabel = strings.editorCopied,
+                                    visibleTopPx = scroll,
+                                    visibleBottomPx = scroll + size.height,
                                 )
                             }
                         }
@@ -588,16 +646,14 @@ fun TiptapNativeEditor(
             },
             scrollState = scrollState,
         )
-        val measuredLayout = layoutHolder.layout
-        if (measuredLayout != null) {
-            layoutHolder.version
+        if (imageOverlayPlacements.isNotEmpty()) {
             Box(modifier = Modifier.matchParentSize().padding(end = textEndPadding).clipToBounds()) {
-                for (atom in plan.inFlowAtoms) {
-                    if (atom.presentation.block !is TiptapImage) continue
+                for (placement in imageOverlayPlacements) {
+                    val atom = placement.atom
                     key(atom.blockId) {
                         EditorImageOverlay(
                             atom = atom,
-                            layout = measuredLayout,
+                            placement = placement,
                             style = style,
                             density = density,
                             scrollOffsetPx = { scrollState.value },
@@ -606,7 +662,6 @@ fun TiptapNativeEditor(
                                     imageHeightsPx[atom.blockId] = height
                                 }
                             },
-                            markerWidthsPx = markerWidthsPx,
                         )
                     }
                 }

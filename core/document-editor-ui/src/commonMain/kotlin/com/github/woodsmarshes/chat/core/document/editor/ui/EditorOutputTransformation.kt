@@ -12,8 +12,9 @@ import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentStyle
 internal fun applyEditorDisplayPlan(
     plan: EditorDisplayPlan,
     buffer: TextFieldBuffer,
+    rawText: String = buffer.asCharSequence().toString(),
 ) {
-    if (buffer.asCharSequence().toString() != plan.rawText) return
+    if (rawText != plan.rawText) return
     for (index in plan.replacements.lastIndex downTo 0) {
         val replacement = plan.replacements[index]
         buffer.replace(replacement.rawStart, replacement.rawEnd, replacement.replacement)
@@ -27,24 +28,29 @@ internal fun applyEditorDisplayPlan(
 }
 
 /**
- * Creates a stable output transformation that derives the display plan from the binding's current
- * document so style-only changes (marks, theme, image heights) also refresh the rendered text.
+ * Creates a stable output transformation that reuses [plan] when it matches the current buffer and
+ * only rebuilds the display plan when a pending edit has not reached composition yet.
  */
 @Composable
 internal fun rememberEditorOutputTransformation(
     binding: TiptapEditorBinding,
+    plan: EditorDisplayPlan,
     style: TiptapDocumentStyle,
     density: Density,
     imageHeightsPx: Map<String, Int>,
     markerWidthsPx: Map<String, Float> = emptyMap(),
     codeTokens: ((String, String?) -> List<TiptapCodeToken>)? = null,
 ): OutputTransformation =
-    remember(binding, style, density, imageHeightsPx, markerWidthsPx, codeTokens) {
+    remember(binding, plan, style, density, imageHeightsPx, markerWidthsPx, codeTokens) {
         OutputTransformation {
-            val document = binding.document
             val rawText = asCharSequence().toString()
+            if (rawText == plan.rawText) {
+                applyEditorDisplayPlan(plan, this, rawText)
+                return@OutputTransformation
+            }
+            val document = binding.document
             if (rawText != document.text) return@OutputTransformation
-            val plan =
+            val fallback =
                 buildEditorDisplayPlan(
                     presentation = document.presentation,
                     rawText = rawText,
@@ -54,6 +60,6 @@ internal fun rememberEditorOutputTransformation(
                     markerWidthsPx = markerWidthsPx,
                     codeTokens = codeTokens,
                 )
-            applyEditorDisplayPlan(plan, this)
+            applyEditorDisplayPlan(fallback, this, rawText)
         }
     }

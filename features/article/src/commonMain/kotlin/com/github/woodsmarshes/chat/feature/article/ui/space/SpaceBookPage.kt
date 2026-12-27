@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,12 +22,18 @@ import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,7 +42,10 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceManifest
 import com.github.woodsmarshes.chat.core.contract.dto.article.breadcrumb
 import com.github.woodsmarshes.chat.core.contract.dto.article.chapterNumbers
+import com.github.woodsmarshes.chat.core.contract.dto.article.descendantChapterCount
 import com.github.woodsmarshes.chat.core.contract.dto.article.outline
+import com.github.woodsmarshes.chat.core.contract.dto.article.volumeChapterCounts
+import com.github.woodsmarshes.chat.core.contract.dto.article.volumeCount
 import com.github.woodsmarshes.chat.core.ui.components.AppHorizontalDivider
 import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
 import com.github.woodsmarshes.chat.core.ui.components.ButtonStyle
@@ -66,12 +76,13 @@ internal fun SpaceBookPage(
     val outline = remember(manifest.entries, manifest.title) { manifest.outline() }
     val numbers = remember(manifest.entries) { manifest.chapterNumbers() }
     val chapters = remember(outline) { outline.map { it.second }.filter { it.articleId != null } }
-    val volumes = remember(outline) { outline.filter { it.first == 0 && it.second.articleId == null }.map { it.second } }
+    val volumes = remember(outline) { outline.filter { it.second.articleId == null }.map { it.second } }
     val hasVolumes = volumes.isNotEmpty()
+    val chapterCountsByVolume = remember(manifest.entries) { manifest.volumeChapterCounts() }
     var collapsed by remember(manifest.title) { mutableStateOf(setOf<Uuid>()) }
 
     val rows =
-        remember(outline, collapsed, hasVolumes) {
+        remember(outline, collapsed, hasVolumes, chapterCountsByVolume) {
             buildList {
                 var unnumberedAdded = false
                 outline.forEach { (depth, entry) ->
@@ -82,10 +93,10 @@ internal fun SpaceBookPage(
                         add(BookRow.Unnumbered)
                     }
                     if (entry.articleId == null) {
-                        val childCount = manifest.entries.count { it.parentId == entry.id && it.articleId != null }
-                        add(BookRow.Volume(entry, entry.id in collapsed, childCount))
+                        val childCount = chapterCountsByVolume[entry.id] ?: 0
+                        add(BookRow.Volume(entry, entry.id in collapsed, childCount, depth))
                     } else {
-                        add(BookRow.Chapter(entry))
+                        add(BookRow.Chapter(entry, depth))
                     }
                 }
             }
@@ -231,14 +242,18 @@ internal fun SpaceBookPage(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     collapsed =
                                         if (row.collapsed) {
                                             collapsed - row.entry.id
                                         } else {
                                             collapsed + row.entry.id
                                         }
-                                }.padding(vertical = 10.dp),
+                                }.semantics {
+                                    stateDescription = if (expanded) strings.spaceStateExpanded else strings.spaceStateCollapsed
+                                    role = Role.Button
+                                }.heightIn(min = 48.dp)
+                                .padding(start = (row.depth * 16).dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -246,7 +261,10 @@ internal fun SpaceBookPage(
                             imageVector = Icons.Filled.ExpandMore,
                             contentDescription = null,
                             tint = spaceMutedColor(),
-                            modifier = Modifier.size(20.dp),
+                            modifier =
+                                Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer { rotationZ = if (expanded) 0f else -90f },
                         )
                         Text(
                             text = row.entry.label,
@@ -272,8 +290,9 @@ internal fun SpaceBookPage(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { onChapterClick(row.entry) }
-                                .padding(vertical = 11.dp),
+                                .clickable(role = Role.Button) { onChapterClick(row.entry) }
+                                .heightIn(min = 48.dp)
+                                .padding(start = (row.depth * 16).dp, top = 11.dp, bottom = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -310,16 +329,21 @@ internal fun SpaceBookPage(
     }
 }
 
+@Immutable
 private sealed interface BookRow {
     data object Unnumbered : BookRow
 
+    @Immutable
     data class Volume(
         val entry: SpaceEntry,
         val collapsed: Boolean,
         val childCount: Int,
+        val depth: Int,
     ) : BookRow
 
+    @Immutable
     data class Chapter(
         val entry: SpaceEntry,
+        val depth: Int,
     ) : BookRow
 }

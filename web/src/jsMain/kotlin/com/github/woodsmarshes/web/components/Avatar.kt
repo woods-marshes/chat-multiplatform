@@ -8,17 +8,16 @@ import react.dom.html.ReactHTML.img
 import web.cssom.ClassName
 
 external interface AvatarProps : Props {
-    /** 当前用户。为 null 时显示灰色占位圆。 */
+    /** Current user. A null user renders a gray placeholder circle. */
     var user: User?
 
-    /** 头像尺寸类名，例如 "avatar-sm" / "avatar-md" / "avatar-lg"。默认 avatar-md。 */
+    /** Avatar size class, e.g. "avatar-sm" / "avatar-md" / "avatar-lg". Defaults to avatar-md. */
     var sizeClass: String?
 }
 
 /**
- * 圆形头像。优先展示 [User.avatarUrl]；
- * 缺失时用 displayName/username 首字母兜底；
- * user 为 null 时显示灰色占位。
+ * Circular avatar. Prefers [User.avatarUrl]; falls back to the first letter of
+ * displayName/username when it is missing; renders a gray placeholder when user is null.
  */
 val Avatar =
     FC<AvatarProps> { props ->
@@ -34,10 +33,9 @@ val Avatar =
                     className = ClassName("avatar-img")
                     src = url
                     alt = "avatar"
-                    // 头像加载失败时降级为字母兜底
+                    // Image load failures fall back to the letter avatar.
                     onError = { _ ->
-                        // 简单粗暴：隐藏 img，依赖 CSS .avatar::before 兜底不易，
-                        // 这里直接清空 src 让 alt 文案展示；更好的兜底交由样式层。
+                        // Keep the alt text visible; richer fallback belongs to the stylesheet.
                     }
                 }
             } else if (user != null) {

@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
+import com.github.woodsmarshes.chat.lyricist.ZhStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -42,7 +43,7 @@ class NativeEditorConnectionPresenterTest {
 
     @Test
     fun fastStartupStaysSilentAndNeverShowsRecoveryNotice() {
-        val presenter = NativeEditorConnectionPresenter()
+        val presenter = NativeEditorConnectionPresenter(ZhStrings)
         assertNull(presenter.onInput(input(), 0L).statusText)
         assertEquals(1_000L, presenter.nextDeadlineMs())
 
@@ -55,24 +56,24 @@ class NativeEditorConnectionPresenterTest {
 
     @Test
     fun slowStartupShowsSyncingAfterGraceThenBriefRecoveryNotice() {
-        val presenter = NativeEditorConnectionPresenter()
+        val presenter = NativeEditorConnectionPresenter(ZhStrings)
         assertNull(presenter.onInput(input(), 0L).statusText)
         assertNull(presenter.onTick(999L).statusText)
-        assertEquals("正在同步文档…", presenter.onTick(1_000L).statusText)
+        assertEquals(ZhStrings.articleEditorConnectionSyncing, presenter.onTick(1_000L).statusText)
         assertNull(presenter.nextDeadlineMs())
 
         val recovered = presenter.onInput(healthy(), 2_000L)
         assertNull(recovered.statusText)
-        assertEquals("文档已同步", recovered.recoveredNotice)
+        assertEquals(ZhStrings.articleEditorConnectionDocumentSynced, recovered.recoveredNotice)
         assertEquals(5_500L, presenter.nextDeadlineMs())
-        assertEquals("文档已同步", presenter.onTick(5_499L).recoveredNotice)
+        assertEquals(ZhStrings.articleEditorConnectionDocumentSynced, presenter.onTick(5_499L).recoveredNotice)
         assertNull(presenter.onTick(5_500L).recoveredNotice)
         assertNull(presenter.nextDeadlineMs())
     }
 
     @Test
     fun briefDropAfterHealthyStaysInvisible() {
-        val presenter = NativeEditorConnectionPresenter()
+        val presenter = NativeEditorConnectionPresenter(ZhStrings)
         presenter.onInput(healthy(), 0L)
         val dropped = presenter.onInput(input(hasRecovery = true), 5_000L)
         assertNull(dropped.statusText)
@@ -86,38 +87,38 @@ class NativeEditorConnectionPresenterTest {
 
     @Test
     fun sustainedDropShowsReconnectOnlyAfterGrace() {
-        val presenter = NativeEditorConnectionPresenter()
+        val presenter = NativeEditorConnectionPresenter(ZhStrings)
         presenter.onInput(healthy(), 0L)
         assertNull(presenter.onInput(input(), 10_000L).statusText)
         assertNull(presenter.onTick(12_499L).statusText)
 
         val degraded = presenter.onTick(12_500L)
-        assertEquals("正在重新连接…", degraded.statusText)
+        assertEquals(ZhStrings.articleEditorConnectionReconnecting, degraded.statusText)
         assertFalse(degraded.isRevoked)
 
         val recovered = presenter.onInput(healthy(), 14_000L)
         assertNull(recovered.statusText)
-        assertEquals("已恢复同步", recovered.recoveredNotice)
+        assertEquals(ZhStrings.articleEditorConnectionSyncRestored, recovered.recoveredNotice)
         assertEquals(17_500L, presenter.nextDeadlineMs())
         assertNull(presenter.onTick(17_500L).recoveredNotice)
     }
 
     @Test
     fun localRecoveryShowsOfflineEditingLabelWhileDisconnected() {
-        val presenter = NativeEditorConnectionPresenter()
+        val presenter = NativeEditorConnectionPresenter(ZhStrings)
         presenter.onInput(healthy(hasRecovery = true), 0L)
         presenter.onInput(input(hasRecovery = true), 10_000L)
         assertNull(presenter.onTick(12_499L).statusText)
-        assertEquals("离线编辑 · 本地已保存", presenter.onTick(12_500L).statusText)
+        assertEquals(ZhStrings.articleEditorConnectionOfflineSaved, presenter.onTick(12_500L).statusText)
 
-        val initial = NativeEditorConnectionPresenter()
+        val initial = NativeEditorConnectionPresenter(ZhStrings)
         assertNull(initial.onInput(input(hasRecovery = true), 0L).statusText)
-        assertEquals("离线编辑 · 本地已保存", initial.onTick(1_000L).statusText)
+        assertEquals(ZhStrings.articleEditorConnectionOfflineSaved, initial.onTick(1_000L).statusText)
     }
 
     @Test
     fun offlineEditsSyncedShowsSyncedNoticeEvenAfterFastReconnect() {
-        val presenter = NativeEditorConnectionPresenter()
+        val presenter = NativeEditorConnectionPresenter(ZhStrings)
         presenter.onInput(healthy(hasRecovery = true), 0L)
         presenter.onInput(input(hasRecovery = true), 1_000L)
         val recovered =
@@ -126,23 +127,23 @@ class NativeEditorConnectionPresenterTest {
                 1_500L,
             )
         assertNull(recovered.statusText)
-        assertEquals("更改已同步", recovered.recoveredNotice)
+        assertEquals(ZhStrings.articleEditorConnectionChangesSynced, recovered.recoveredNotice)
         assertEquals(5_000L, presenter.nextDeadlineMs())
     }
 
     @Test
     fun degradedLabelStaysStableAcrossReconnectHandshakeAttempts() {
-        val presenter = NativeEditorConnectionPresenter()
+        val presenter = NativeEditorConnectionPresenter(ZhStrings)
         presenter.onInput(healthy(hasRecovery = true), 0L)
         presenter.onInput(input(hasRecovery = true), 10_000L)
-        assertEquals("离线编辑 · 本地已保存", presenter.onTick(12_500L).statusText)
+        assertEquals(ZhStrings.articleEditorConnectionOfflineSaved, presenter.onTick(12_500L).statusText)
 
         val handshake =
             presenter.onInput(
                 input(isConnected = true, isAuthenticated = false, isSynced = false, hasRecovery = true),
                 13_000L,
             )
-        assertEquals("离线编辑 · 本地已保存", handshake.statusText)
+        assertEquals(ZhStrings.articleEditorConnectionOfflineSaved, handshake.statusText)
         assertNull(presenter.nextDeadlineMs())
 
         val authRetry =
@@ -150,16 +151,16 @@ class NativeEditorConnectionPresenterTest {
                 input(isConnected = true, isAuthenticated = true, isSynced = false, hasRecovery = true),
                 14_000L,
             )
-        assertEquals("离线编辑 · 本地已保存", authRetry.statusText)
+        assertEquals(ZhStrings.articleEditorConnectionOfflineSaved, authRetry.statusText)
         assertEquals(
-            "已恢复同步",
+            ZhStrings.articleEditorConnectionSyncRestored,
             presenter.onInput(healthy(hasRecovery = true), 15_000L).recoveredNotice,
         )
     }
 
     @Test
     fun backgroundRestartsGraceForNotYetVisibleDropAndSuppressesNoticesOnReturn() {
-        val presenter = NativeEditorConnectionPresenter()
+        val presenter = NativeEditorConnectionPresenter(ZhStrings)
         presenter.onInput(healthy(), 0L)
         presenter.onInput(input(), 1_000L)
 
@@ -172,7 +173,7 @@ class NativeEditorConnectionPresenterTest {
         assertNull(returned.statusText)
         assertEquals(102_500L, presenter.nextDeadlineMs())
         assertNull(presenter.onTick(102_499L).statusText)
-        assertEquals("正在重新连接…", presenter.onTick(102_500L).statusText)
+        assertEquals(ZhStrings.articleEditorConnectionReconnecting, presenter.onTick(102_500L).statusText)
 
         presenter.onInput(input(isForeground = false), 103_000L)
         assertNull(presenter.onInput(healthy(offlineEditSyncCount = 2, isForeground = false), 104_000L).recoveredNotice)
@@ -183,10 +184,10 @@ class NativeEditorConnectionPresenterTest {
 
     @Test
     fun visibleDegradationSurvivesBackgroundAndClearsSilentlyIfRecovered() {
-        val presenter = NativeEditorConnectionPresenter()
+        val presenter = NativeEditorConnectionPresenter(ZhStrings)
         presenter.onInput(healthy(), 0L)
         presenter.onInput(input(), 1_000L)
-        assertEquals("正在重新连接…", presenter.onTick(3_500L).statusText)
+        assertEquals(ZhStrings.articleEditorConnectionReconnecting, presenter.onTick(3_500L).statusText)
 
         val background = presenter.onInput(input(isForeground = false), 4_000L)
         assertNull(background.statusText)
@@ -194,9 +195,9 @@ class NativeEditorConnectionPresenterTest {
         assertNull(presenter.onTick(100_000L).statusText)
 
         val returned = presenter.onInput(input(), 100_000L)
-        assertEquals("正在重新连接…", returned.statusText)
+        assertEquals(ZhStrings.articleEditorConnectionReconnecting, returned.statusText)
         assertNull(presenter.nextDeadlineMs())
-        assertEquals("正在重新连接…", presenter.onTick(100_100L).statusText)
+        assertEquals(ZhStrings.articleEditorConnectionReconnecting, presenter.onTick(100_100L).statusText)
 
         presenter.onInput(input(isForeground = false), 101_000L)
         presenter.onInput(healthy(offlineEditSyncCount = 1, isForeground = false), 102_000L)
@@ -208,12 +209,12 @@ class NativeEditorConnectionPresenterTest {
 
     @Test
     fun revocationShowsImmediateStatusAndNoTimers() {
-        val presenter = NativeEditorConnectionPresenter()
+        val presenter = NativeEditorConnectionPresenter(ZhStrings)
         val revoked = presenter.onInput(input(isRevoked = true), 0L)
         assertTrue(revoked.isRevoked)
-        assertEquals("访问权限已撤销", revoked.statusText)
+        assertEquals(ZhStrings.articleEditorConnectionRevoked, revoked.statusText)
         assertNull(presenter.nextDeadlineMs())
         assertNull(presenter.onInput(input(isRevoked = true, isForeground = false), 100L).statusText)
-        assertEquals("访问权限已撤销", presenter.onInput(input(isRevoked = true), 200L).statusText)
+        assertEquals(ZhStrings.articleEditorConnectionRevoked, presenter.onInput(input(isRevoked = true), 200L).statusText)
     }
 }

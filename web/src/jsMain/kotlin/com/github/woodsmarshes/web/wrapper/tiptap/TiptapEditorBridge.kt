@@ -21,18 +21,18 @@ external interface TiptapEditorBridgeProps : Props {
     var roomId: String?
     var token: String?
     var imageUploadUrl: String?
-    var userInfo: dynamic // JS 动态对象，包含 name 和 color
+    var userInfo: dynamic // JS object with name and color
 }
 
 @JsName("TiptapEditorBridge")
 external val TiptapEditorBridge: FC<TiptapEditorBridgeProps>
 
 /**
- * 将 Tiptap JSON 文档渲染为 React 元素（无需编辑器实例）。
- * 实现位于 tiptap-bridge UMD 产物，内部使用 @tiptap/static-renderer/pm/react
- * 的 renderToReactElement 并注入与编辑器一致的扩展列表。
+ * Renders a Tiptap JSON document as a React element without an editor instance.
+ * The implementation lives in the tiptap-bridge UMD bundle, which uses
+ * @tiptap/static-renderer/pm/react renderToReactElement with the editor's extension list.
  *
- * @param json Tiptap JSON 文档（来自 editor.getJSON()，Kotlin 侧为已 parse 的 dynamic）
+ * @param json Tiptap JSON document (from editor.getJSON(), parsed into dynamic on the Kotlin side)
  */
 @JsName("renderArticleContent")
 external fun renderArticleContent(json: dynamic): ReactElement<Props>

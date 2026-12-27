@@ -38,6 +38,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceStatus
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceSummary
 import com.github.woodsmarshes.chat.core.data.repository.ArticleAnnotationRepository
+import com.github.woodsmarshes.chat.core.data.repository.SpaceErrorScope
 import com.github.woodsmarshes.chat.core.data.repository.SpaceRequestError
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenState
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
@@ -64,7 +65,8 @@ internal fun SpaceHome(
     viewer: Uuid?,
     controller: SpaceScreenStateHolder,
     runAction: (suspend () -> Unit) -> Unit,
-    initialTab: SpaceHomeTab = SpaceHomeTab.BOOKS,
+    selectedTab: SpaceHomeTab = SpaceHomeTab.BOOKS,
+    onSelectTab: (SpaceHomeTab) -> Unit = {},
     onCreate: () -> Unit,
     onDelete: (Uuid) -> Unit,
     onOpenSpace: (Uuid, SpaceMode, Uuid?) -> Unit,
@@ -75,16 +77,14 @@ internal fun SpaceHome(
     onSaveTags: (Uuid, List<String>) -> Unit,
 ) {
     val strings = LocalStrings.current
-    var tabOrdinal by rememberSaveable(initialTab) { mutableIntStateOf(initialTab.ordinal) }
-    val tab = SpaceHomeTab.entries[tabOrdinal.coerceIn(0, SpaceHomeTab.entries.lastIndex)]
+    val tab = selectedTab
     val bookmarkRepository = koinInject<ArticleAnnotationRepository>()
     var bookmarks by remember(signedIn) { mutableStateOf<List<ArticleBookmark>?>(null) }
     var bookmarksFailed by remember(signedIn) { mutableStateOf(false) }
     var bookmarksReload by remember(signedIn) { mutableIntStateOf(0) }
 
     LaunchedEffect(tab, signedIn, bookmarksReload) {
-        if (tab != SpaceHomeTab.BOOKMARKS || !signedIn) return@LaunchedEffect
-        bookmarks = null
+        if (tab != SpaceHomeTab.BOOKMARKS || !signedIn || bookmarks != null) return@LaunchedEffect
         bookmarksFailed = false
         try {
             bookmarks = bookmarkRepository.bookmarks()
@@ -104,7 +104,7 @@ internal fun SpaceHome(
                     strings.spaceTabBookmarks,
                 ),
             selectedTabIndex = tab.ordinal,
-            onTabSelected = { tabOrdinal = it },
+            onTabSelected = { onSelectTab(SpaceHomeTab.entries[it]) },
         )
         AppHorizontalDivider()
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -148,7 +148,7 @@ internal fun SpaceHome(
                         onRetry = { bookmarksReload++ },
                         onOpenSpace = onOpenSpace,
                         onArticle = onArticle,
-                        onGoDiscover = { tabOrdinal = SpaceHomeTab.DISCOVER.ordinal },
+                        onGoDiscover = { onSelectTab(SpaceHomeTab.DISCOVER) },
                     )
                 }
             }
@@ -166,7 +166,7 @@ private fun MyBooksTab(
     onRetry: () -> Unit,
 ) {
     val strings = LocalStrings.current
-    val error = state.error
+    val error = state.errorFor(SpaceErrorScope.Library)
     if (!signedIn) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             SpaceEmptyState(
@@ -177,9 +177,9 @@ private fun MyBooksTab(
         }
         return
     }
-    val owned = state.mySpaces.filter { it.role == null || it.role == SpaceRole.OWNER }
-    val participated = state.mySpaces.filter { it.role != null && it.role != SpaceRole.OWNER }
-    if (state.busy && state.mySpaces.isEmpty() && error == null) {
+    val owned = remember(state.mySpaces) { state.mySpaces.filter { it.role == null || it.role == SpaceRole.OWNER } }
+    val participated = remember(state.mySpaces) { state.mySpaces.filter { it.role != null && it.role != SpaceRole.OWNER } }
+    if (state.isPending(SpaceRequestError.LoadSpaces) && state.mySpaces.isEmpty() && error == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             AppProgressIndicator(size = 28.dp)
         }
@@ -242,7 +242,7 @@ private fun MyBooksTab(
                 }
             }
             if (owned.isNotEmpty()) {
-                items(owned, key = { "owned-${it.id}" }) { book ->
+                items(owned, key = { "owned-${it.id}" }, contentType = { "book" }) { book ->
                     BookCard(
                         book = book,
                         onClick = { onOpenSpace(book.id, SpaceMode.MANAGE, null) },
@@ -259,7 +259,7 @@ private fun MyBooksTab(
                         modifier = Modifier.padding(top = if (owned.isEmpty()) 0.dp else 8.dp),
                     )
                 }
-                items(participated, key = { "member-${it.id}" }) { book ->
+                items(participated, key = { "member-${it.id}" }, contentType = { "book" }) { book ->
                     BookCard(
                         book = book,
                         onClick = {
@@ -341,8 +341,14 @@ private fun BookCard(
                 }
                 val meta =
                     buildString {
-                        append(strings.spaceVolumeCount(book.volumeCount.toString(), book.chapterCount.toString()))
-                        book.updatedAt?.let { append(" · ").append(formatSpaceDate(it)) }
+                        append(
+                            book.updatedAt?.let { updated ->
+                                strings.spaceBookMetaWithDate(
+                                    strings.spaceVolumeCount(book.volumeCount.toString(), book.chapterCount.toString()),
+                                    formatSpaceDate(updated),
+                                )
+                            } ?: strings.spaceVolumeCount(book.volumeCount.toString(), book.chapterCount.toString()),
+                        )
                     }
                 Text(
                     text = meta,
@@ -401,7 +407,7 @@ private fun BookmarksTab(
             SpaceEmptyState(
                 icon = Icons.Outlined.BookmarkBorder,
                 title = strings.spaceCouldNotLoadBookmarks,
-                body = strings.spaceCouldNotLoadBookmarks,
+                body = strings.spaceBookmarksLoadFailedBody,
                 actionLabel = strings.retry,
                 onAction = onRetry,
             )
@@ -431,7 +437,11 @@ private fun BookmarksTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(bookmarks, key = { "${it.spaceId ?: "article"}-${it.entryId ?: ""}-${it.id}" }) { bookmark ->
+        items(
+            bookmarks,
+            key = { "${it.spaceId ?: "article"}-${it.entryId ?: ""}-${it.id}" },
+            contentType = { if (it.spaceId != null) "chapter" else "article" },
+        ) { bookmark ->
             SpaceCard(
                 onClick = {
                     val spaceId = bookmark.spaceId
@@ -454,7 +464,7 @@ private fun BookmarksTab(
                         )
                         bookmark.spaceTitle?.takeIf { it.isNotBlank() }?.let { title ->
                             Text(
-                                text = "《$title》",
+                                text = strings.spaceBookTitleQuoted(title),
                                 style = spaceLabelStyle(),
                                 color = spaceMutedColor(),
                                 maxLines = 1,

@@ -6,6 +6,7 @@ import com.github.woodsmarshes.chat.core.network.api.rest.AuthApi
 import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.state.useCurrentContext
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import react.FC
@@ -48,7 +49,7 @@ val SettingsPage =
                 className = ClassName("settings-shell")
                 h1 {
                     className = ClassName("settings-title")
-                    +"登录设备"
+                    +articleText("Sign-in devices")
                 }
                 when {
                     !status.initialized -> {
@@ -56,7 +57,7 @@ val SettingsPage =
                             className = ClassName("settings-card")
                             p {
                                 className = ClassName("settings-placeholder")
-                                +"正在读取登录状态…"
+                                +articleText("Reading sign-in status…")
                             }
                         }
                     }
@@ -67,7 +68,7 @@ val SettingsPage =
                             button {
                                 className = ClassName("btn btn-primary")
                                 onClick = { Router.navigate("/login?returnUrl=/settings") }
-                                +"登录后管理设备"
+                                +articleText("Sign in to manage devices")
                             }
                         }
                     }
@@ -132,7 +133,7 @@ private val DeviceSessions =
         val otherDevices = devices.filterNot { it.isCurrent || it.id == currentId }
         val canManage = !busy && error == null && currentId != null
         val canRevokeOthers = canManage && otherDevices.isNotEmpty()
-        val refreshLabel = if (error == null) "刷新列表" else "重试"
+        val refreshLabel = if (error == null) articleText("Refresh list") else articleText("Retry")
 
         div {
             className = ClassName("device-sessions")
@@ -143,7 +144,7 @@ private val DeviceSessions =
                     div { className = ClassName("device-icon-tile device-icon-tile-devices") }
                     p {
                         className = ClassName("device-sessions-description")
-                        +"查看仍在登录的设备。退出其他设备不会影响当前设备。"
+                        +articleText("Review devices that are still signed in. Signing out other devices does not affect this one.")
                     }
                 }
                 div { className = ClassName("device-sessions-divider") }
@@ -159,11 +160,11 @@ private val DeviceSessions =
                         className = ClassName("btn btn-danger")
                         disabled = !canRevokeOthers
                         onClick = {
-                            if (window.confirm("除当前设备外，其他设备都需要重新登录。确定要退出吗？")) {
+                            if (window.confirm(articleText("Other devices will need to sign in again. Sign out all other devices?"))) {
                                 action = DeviceAction.Others
                             }
                         }
-                        +"退出所有其他设备"
+                        +articleText("Sign out all other devices")
                     }
                 }
             }
@@ -171,7 +172,7 @@ private val DeviceSessions =
                 div {
                     className = ClassName("device-sessions-state")
                     div { className = ClassName("loading-spinner") }
-                    p { +"正在加载登录设备…" }
+                    p { +articleText("Loading sign-in devices…") }
                 }
             } else {
                 error?.let { currentError ->
@@ -180,9 +181,9 @@ private val DeviceSessions =
                         div { className = ClassName("device-icon-tile device-icon-tile-error") }
                         p {
                             +if (currentError == DeviceSessionsError.LOAD) {
-                                "无法加载登录设备，请重试。"
+                                articleText("Could not load sign-in devices. Try again.")
                             } else {
-                                "未能确认设备已退出，请刷新列表后核对。"
+                                articleText("Could not confirm the device was signed out. Refresh the list to check.")
                             }
                         }
                     }
@@ -192,13 +193,13 @@ private val DeviceSessions =
                         div {
                             className = ClassName("device-sessions-empty")
                             div { className = ClassName("device-icon-tile device-icon-tile-lg device-icon-tile-devices") }
-                            p { +"没有活动的登录设备" }
+                            p { +articleText("No active sign-in devices") }
                         }
                     } else {
                         currentDevice?.let { device ->
                             h2 {
                                 className = ClassName("device-sessions-section-title")
-                                +"当前设备"
+                                +articleText("Current device")
                             }
                             div {
                                 className = ClassName("device-sessions-card")
@@ -215,13 +216,15 @@ private val DeviceSessions =
                                             }
                                             span {
                                                 className = ClassName("device-session-badge")
-                                                +"当前设备"
+                                                +articleText("Current device")
                                             }
                                         }
                                         div {
                                             className = ClassName("device-session-meta")
                                             device.ipAddress?.takeIf(String::isNotBlank)?.let { ip ->
-                                                p { +"IP：$ip" }
+                                                p {
+                                                    +articleText("IP: {ip}").replace("{ip}", ip)
+                                                }
                                             }
                                             p { +deviceMetadataText(device) }
                                         }
@@ -232,7 +235,8 @@ private val DeviceSessions =
                         if (otherDevices.isNotEmpty()) {
                             h2 {
                                 className = ClassName("device-sessions-section-title")
-                                +"其他设备（${otherDevices.size}）"
+                                +articleText("Other devices ({count})")
+                                    .replace("{count}", otherDevices.size.toString())
                             }
                             div {
                                 className = ClassName("device-sessions-card")
@@ -251,7 +255,9 @@ private val DeviceSessions =
                                             div {
                                                 className = ClassName("device-session-meta")
                                                 device.ipAddress?.takeIf(String::isNotBlank)?.let { ip ->
-                                                    p { +"IP：$ip" }
+                                                    p {
+                                                        +articleText("IP: {ip}").replace("{ip}", ip)
+                                                    }
                                                 }
                                                 p { +deviceMetadataText(device) }
                                             }
@@ -260,11 +266,15 @@ private val DeviceSessions =
                                             className = ClassName("device-session-revoke")
                                             disabled = !canManage
                                             onClick = {
-                                                if (window.confirm("退出「$name」？\n\n此设备需要重新登录才能继续使用。确定要退出吗？")) {
+                                                val confirmMessage =
+                                                    articleText(
+                                                        "Sign out “{name}”? This device will need to sign in again. Sign out?",
+                                                    ).replace("{name}", name)
+                                                if (window.confirm(confirmMessage)) {
                                                     action = DeviceAction.One(device.id)
                                                 }
                                             }
-                                            +"退出"
+                                            +articleText("Sign out")
                                         }
                                     }
                                     if (index != otherDevices.lastIndex) {
@@ -279,14 +289,18 @@ private val DeviceSessions =
         }
     }
 
-private fun deviceName(device: AuthSessionInfo): String = device.deviceName?.takeIf(String::isNotBlank) ?: "未命名设备"
+private fun deviceName(device: AuthSessionInfo): String = device.deviceName?.takeIf(String::isNotBlank) ?: articleText("Unnamed device")
 
 private fun deviceTime(device: AuthSessionInfo): String =
     Date((device.lastUsedAt ?: device.createdAt).toEpochMilliseconds().toDouble()).toLocaleString()
 
 private fun deviceMetadataText(device: AuthSessionInfo): String {
     val time = deviceTime(device)
-    return if (device.lastUsedAt != null) "最近活动：$time" else "登录时间：$time"
+    return if (device.lastUsedAt != null) {
+        articleText("Last active: {time}").replace("{time}", time)
+    } else {
+        articleText("Signed in: {time}").replace("{time}", time)
+    }
 }
 
 private fun deviceIconClass(device: AuthSessionInfo): String {

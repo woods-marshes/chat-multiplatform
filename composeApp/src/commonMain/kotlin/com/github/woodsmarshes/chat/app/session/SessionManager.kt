@@ -1,5 +1,7 @@
 package com.github.woodsmarshes.chat.app.session
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Result
 import com.github.woodsmarshes.chat.core.data.model.toUserEntity
@@ -60,6 +62,7 @@ import kotlin.uuid.Uuid
  * the state enters [StartFailed] rather than leaving the UI on a
  * half-initialized screen or switching databases while old workers may still run.
  */
+@Immutable
 sealed interface SessionState {
     /** Initial persisted auth/user state has not been evaluated yet. */
     data object Initializing : SessionState
@@ -68,6 +71,7 @@ sealed interface SessionState {
     data object Idle : SessionState
 
     /** Opening DB, starting message workers, and starting the realtime loop for [userId] at [generation]. */
+    @Immutable
     data class Starting(
         val userId: Uuid,
         val generation: Long,
@@ -78,6 +82,7 @@ sealed interface SessionState {
      * message consumers/executor active, realtime connection loop started); UI
      * may enter authenticated screens.
      */
+    @Immutable
     data class Active(
         val userId: Uuid,
         val generation: Long,
@@ -87,6 +92,7 @@ sealed interface SessionState {
      * Startup or prior-session teardown for [userId] at [generation] failed;
      * recoverable via [SessionManager.retrySessionStart] or re-auth.
      */
+    @Immutable
     data class StartFailed(
         val userId: Uuid,
         val generation: Long,
@@ -94,6 +100,7 @@ sealed interface SessionState {
     ) : SessionState
 
     /** Tearing down producer, session workers, and database for [userId] at transition [generation]. */
+    @Immutable
     data class Stopping(
         val userId: Uuid?,
         val generation: Long,
@@ -140,6 +147,7 @@ sealed interface SessionState {
  * `AuthRepository` login/refresh writes or bind non-message repository /
  * Paging observers, which are tracked separately.
  */
+@Stable
 class SessionManager(
     private val authRepository: AuthRepository,
     private val userSettingDataSource: UserSettingDataSource,

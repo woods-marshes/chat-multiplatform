@@ -2,6 +2,7 @@ package com.github.woodsmarshes.chat.core.ui.theme
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -41,28 +42,44 @@ object BubbleDefaultTokens {
  */
 object BubbleDefaults {
     @Composable
-    fun miuixColors(): BubbleColorTokens =
-        with(MiuixTheme.colorScheme) {
-            BubbleColorTokens(
-                ownBackground = primary,
-                ownContent = onPrimary,
-                otherBackground = surfaceContainerHigh,
-                otherContent = onSurface,
-                timestampColor = onSurfaceVariantSummary,
-                senderNameColor = onSurfaceSecondary,
-                iconTint = onSurfaceSecondary,
-                inputBarBackground = surface.copy(alpha = 0.96f),
-                inputFieldBackground = surfaceContainer,
-                inputFieldContent = onSurfaceContainer,
-                inputFieldPlaceholder = onSurfaceVariantSummary,
-                inputIconTint = onSurfaceSecondary,
-                inputSendIconTint = primary,
-                panelBackground = surface,
-                errorColor = error,
-                surfaceColor = surface,
-                onSurfaceColor = onSurface,
-            )
+    fun miuixColors(): BubbleColorTokens {
+        val colors = MiuixTheme.colorScheme
+        // Key on every read role so an in-place ThemeController palette update rebuilds the tokens.
+        return remember(
+            colors.primary,
+            colors.onPrimary,
+            colors.surfaceContainerHigh,
+            colors.onSurface,
+            colors.onSurfaceVariantSummary,
+            colors.onSurfaceSecondary,
+            colors.surface,
+            colors.surfaceContainer,
+            colors.onSurfaceContainer,
+            colors.error,
+        ) {
+            with(colors) {
+                BubbleColorTokens(
+                    ownBackground = primary,
+                    ownContent = onPrimary,
+                    otherBackground = surfaceContainerHigh,
+                    otherContent = onSurface,
+                    timestampColor = onSurfaceVariantSummary,
+                    senderNameColor = onSurfaceSecondary,
+                    iconTint = onSurfaceSecondary,
+                    inputBarBackground = surface.copy(alpha = 0.96f),
+                    inputFieldBackground = surfaceContainer,
+                    inputFieldContent = onSurfaceContainer,
+                    inputFieldPlaceholder = onSurfaceVariantSummary,
+                    inputIconTint = onSurfaceSecondary,
+                    inputSendIconTint = primary,
+                    panelBackground = surface,
+                    errorColor = error,
+                    surfaceColor = surface,
+                    onSurfaceColor = onSurface,
+                )
+            }
         }
+    }
 
     fun material3Colors(isDark: Boolean): BubbleColorTokens = if (isDark) ColorTokens.dark().bubble else ColorTokens.light().bubble
 

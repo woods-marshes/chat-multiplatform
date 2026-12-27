@@ -302,4 +302,53 @@ class SpaceContractTest {
         assertEquals("Old", change.before)
         assertEquals("New", change.after)
     }
+
+    @Test
+    fun `numbering changes are reported`() {
+        val chapter = entry(1, "Chapter")
+        val previous = release(SpaceManifest(title = "Book", entries = listOf(chapter)))
+        val current = release(SpaceManifest(title = "Book", entries = listOf(chapter.copy(numbered = false))))
+
+        val change = current.changes(previous).single()
+
+        assertEquals(SpaceChange(SpaceChangeKind.NUMBERING, "Chapter", "true", "false"), change)
+    }
+
+    @Test
+    fun `inserting a sibling does not report existing entries as moved`() {
+        val first = entry(1, "One")
+        val second = entry(2, "Two")
+        val inserted = entry(3, "Inserted")
+        val previous = release(SpaceManifest(title = "Book", entries = listOf(first, second)))
+        val current = release(SpaceManifest(title = "Book", entries = listOf(inserted, first, second)))
+
+        val changes = current.changes(previous)
+
+        assertEquals(listOf(SpaceChange(SpaceChangeKind.ADDED, "Inserted")), changes)
+    }
+
+    @Test
+    fun `deleting a sibling does not report remaining entries as moved`() {
+        val first = entry(1, "One")
+        val second = entry(2, "Two")
+        val previous = release(SpaceManifest(title = "Book", entries = listOf(first, second)))
+        val current = release(SpaceManifest(title = "Book", entries = listOf(second)))
+
+        val changes = current.changes(previous)
+
+        assertEquals(listOf(SpaceChange(SpaceChangeKind.REMOVED, "One")), changes)
+    }
+
+    @Test
+    fun `summary helpers count nested volumes and descendant chapters`() {
+        val volume = entry(1, "Volume").copy(articleId = null, revisionId = null)
+        val nested = entry(2, "Nested").copy(articleId = null, revisionId = null, parentId = volume.id)
+        val chapter = entry(3, "Chapter", parentId = nested.id)
+        val manifest = SpaceManifest(title = "Book", entries = listOf(volume, nested, chapter))
+
+        assertEquals(2, manifest.volumeCount())
+        assertEquals(1, manifest.chapterCount())
+        assertEquals(1, manifest.descendantChapterCount(volume.id))
+        assertEquals(1, manifest.descendantChapterCount(nested.id))
+    }
 }

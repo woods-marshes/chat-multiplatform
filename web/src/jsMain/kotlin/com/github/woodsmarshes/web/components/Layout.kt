@@ -2,36 +2,43 @@ package com.github.woodsmarshes.web.components
 
 import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.wrapper.tiptap.articleText
+import kotlinx.browser.document
 import react.FC
 import react.PropsWithChildren
 import react.dom.html.ReactHTML.a
 import react.dom.html.ReactHTML.div
 import react.dom.html.ReactHTML.main
 import react.dom.html.ReactHTML.nav
+import react.useEffect
 import web.cssom.ClassName
 
 val Layout =
     FC<PropsWithChildren> { props ->
         val path = Router.currentPath()
+        val cleanPath = path.substringBefore('?').ifEmpty { "/" }
         val isEditorRoute = Router.isArticleEditorPath(path)
-        val isHome = path == "/" || path.isEmpty()
-        val isAdmin = path.startsWith("/admin")
+        val isHome = cleanPath == "/"
+        val isAdmin = cleanPath.startsWith("/admin")
         // The nav title is a link home, so it names the area rather than the page:
         // "Reading room" alone read as a page title on the spaces screens.
         val title =
             when {
-                isAdmin -> "管理后台"
-                path.startsWith("/feed") -> articleText("Article feed")
-                path.startsWith("/spaces") -> articleText("Spaces")
+                isAdmin -> articleText("Admin")
+                cleanPath.startsWith("/feed") -> articleText("Article feed")
+                cleanPath.startsWith("/spaces") -> articleText("Spaces")
                 else -> articleText("Reading room")
             }
         val titleTarget = if (isAdmin) "/admin" else "/"
+
+        useEffect(cleanPath) {
+            document.title = if (isHome) articleText("Reading room") else title
+        }
 
         nav {
             className = ClassName("app-nav")
             div {
                 className = ClassName("app-nav-container")
-                // 返回按钮：仅在非首页显示，调用浏览器历史回退
+                // Back button: hidden on the home page, uses browser history back.
                 if (!isHome) {
                     a {
                         href = "#"
@@ -52,8 +59,7 @@ val Layout =
                     }
                     +title
                 }
-                // 右侧：当前用户菜单（头像 + 下拉）
-                // 与左侧 Back 按钮对称，绝对定位在容器右端
+                // Right side: current user menu (avatar + dropdown), mirrored from Back.
                 div {
                     className = ClassName("app-nav-right")
                     UserMenu.invoke()

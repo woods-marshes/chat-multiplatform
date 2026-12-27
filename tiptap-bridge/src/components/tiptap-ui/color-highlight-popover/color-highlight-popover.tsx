@@ -5,6 +5,7 @@ import { type Editor } from "@tiptap/react"
 import { useMenuNavigation } from "@/hooks/use-menu-navigation"
 import { useIsBreakpoint } from "@/hooks/use-is-breakpoint"
 import { useTiptapEditor } from "@/hooks/use-tiptap-editor"
+import { articleText } from "@/article-strings.js"
 
 // --- Icons ---
 import { BanIcon } from "@/components/tiptap-icons/ban-icon"
@@ -111,7 +112,7 @@ export function ColorHighlightPopoverContent({
   const containerRef = useRef<HTMLDivElement>(null)
 
   const menuItems = useMemo(
-    () => [...colors, { label: "Remove highlight", value: "none" }],
+    () => [...colors, { label: articleText("Remove highlight"), value: "none" }],
     [colors]
   )
 
@@ -140,21 +141,26 @@ export function ColorHighlightPopoverContent({
       <CardBody style={isMobile ? { padding: 0 } : {}}>
         <CardItemGroup orientation="horizontal">
           <ButtonGroup>
-            {colors.map((color, index) => (
-              <ButtonGroup key={color.value}>
-                <ColorHighlightButton
-                  editor={editor}
-                  highlightColor={
-                    useColorValue ? color.colorValue : color.value
-                  }
-                  tooltip={color.label}
-                  aria-label={`${color.label} highlight color`}
-                  tabIndex={index === selectedIndex ? 0 : -1}
-                  data-highlighted={selectedIndex === index}
-                  useColorValue={useColorValue}
-                />
-              </ButtonGroup>
-            ))}
+            {colors.map((color, index) => {
+              const colorLabel = articleText(color.label)
+              return (
+                <ButtonGroup key={color.value}>
+                  <ColorHighlightButton
+                    editor={editor}
+                    highlightColor={
+                      useColorValue ? color.colorValue : color.value
+                    }
+                    tooltip={colorLabel}
+                    aria-label={articleText(
+                      "{color} highlight color"
+                    ).replace("{color}", colorLabel)}
+                    tabIndex={index === selectedIndex ? 0 : -1}
+                    data-highlighted={selectedIndex === index}
+                    useColorValue={useColorValue}
+                  />
+                </ButtonGroup>
+              )
+            })}
           </ButtonGroup>
           <Separator />
           <ButtonGroup>
@@ -217,7 +223,7 @@ export function ColorHighlightPopover({
           <Icon className="tiptap-button-icon" />
         </ColorHighlightPopoverButton>
       </PopoverTrigger>
-      <PopoverContent aria-label="Highlight colors">
+      <PopoverContent aria-label={articleText("Highlight colors")}>
         <ColorHighlightPopoverContent
           editor={editor}
           colors={colors}

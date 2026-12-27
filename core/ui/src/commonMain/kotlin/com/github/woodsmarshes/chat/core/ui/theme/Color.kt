@@ -8,9 +8,9 @@ import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
 
 /**
- * Material 3 ColorScheme 工厂（底层数据来自 ColorTokens）。
+ * Material 3 ColorScheme factories backed by [ColorTokens].
  *
- * 当 ThemeBrand == MATERIAL3 时，Theme.kt 使用此处生成的 ColorScheme。
+ * Theme.kt uses these schemes when ThemeBrand == MATERIAL3.
  */
 internal val m3LightColorScheme =
     with(ColorTokens.light()) {
@@ -139,6 +139,19 @@ internal fun miuixBridgedM3ColorScheme(
         surfaceContainerHighest = miuix.surfaceContainerHighest,
         // Miuix surfaces are flat; keep Material 3 tonal elevation from tinting them purple.
         surfaceTint = miuix.surface,
+        scrim = miuix.windowDimming,
+        primaryFixed = miuix.primary,
+        primaryFixedDim = miuix.primaryVariant,
+        onPrimaryFixed = miuix.onPrimary,
+        onPrimaryFixedVariant = miuix.onPrimaryVariant,
+        secondaryFixed = miuix.secondary,
+        secondaryFixedDim = miuix.secondaryVariant,
+        onSecondaryFixed = miuix.onSecondary,
+        onSecondaryFixedVariant = miuix.onSecondaryVariant,
+        tertiaryFixed = miuix.primaryContainer,
+        tertiaryFixedDim = miuix.primaryVariant,
+        onTertiaryFixed = miuix.onPrimaryContainer,
+        onTertiaryFixedVariant = miuix.onPrimaryContainer,
     )
 }
 
@@ -158,14 +171,26 @@ internal fun m3BridgedMiuixColors(
         onPrimaryVariant = m3.onPrimaryContainer,
         primaryContainer = m3.primaryContainer,
         onPrimaryContainer = m3.onPrimaryContainer,
+        disabledPrimary = m3.primary.copy(alpha = 0.38f),
+        disabledOnPrimary = m3.onPrimary.copy(alpha = 0.60f),
+        disabledPrimaryButton = m3.onSurface.copy(alpha = 0.12f),
+        disabledOnPrimaryButton = m3.onSurface.copy(alpha = 0.38f),
+        disabledPrimarySlider = m3.primary.copy(alpha = 0.38f),
         secondary = m3.secondaryContainer,
         onSecondary = m3.onSecondaryContainer,
         secondaryVariant = m3.secondaryContainer,
         onSecondaryVariant = m3.onSecondaryContainer,
+        disabledSecondary = m3.onSurface.copy(alpha = 0.12f),
+        disabledOnSecondary = m3.onSurface.copy(alpha = 0.38f),
+        disabledSecondaryVariant = m3.surfaceContainerHigh,
+        disabledOnSecondaryVariant = m3.onSurfaceVariant.copy(alpha = 0.38f),
         secondaryContainer = m3.surfaceContainerHigh,
         onSecondaryContainer = m3.onSurfaceVariant,
+        secondaryContainerVariant = m3.surfaceContainerHighest,
+        onSecondaryContainerVariant = m3.onSurfaceVariant,
         tertiaryContainer = m3.secondaryContainer,
         onTertiaryContainer = m3.onSecondaryContainer,
+        tertiaryContainerVariant = m3.tertiaryContainer,
         error = m3.error,
         onError = m3.onError,
         errorContainer = m3.errorContainer,
@@ -178,6 +203,8 @@ internal fun m3BridgedMiuixColors(
         surfaceVariant = m3.surfaceVariant,
         onSurfaceSecondary = m3.onSurfaceVariant,
         onSurfaceVariantSummary = m3.onSurfaceVariant,
+        onSurfaceVariantActions = m3.onSurfaceVariant,
+        disabledOnSurface = m3.onSurface.copy(alpha = 0.38f),
         surfaceContainer = m3.surfaceContainerLow,
         onSurfaceContainer = m3.onSurface,
         onSurfaceContainerVariant = m3.onSurfaceVariant,
@@ -187,5 +214,9 @@ internal fun m3BridgedMiuixColors(
         onSurfaceContainerHighest = m3.onSurface,
         outline = m3.outline,
         dividerLine = m3.outlineVariant,
+        windowDimming = m3.scrim.copy(alpha = if (isDark) 0.6f else 0.3f),
+        sliderKeyPoint = m3.primary,
+        sliderKeyPointForeground = m3.primary,
+        sliderBackground = m3.onSurface.copy(alpha = 0.06f),
     )
 }

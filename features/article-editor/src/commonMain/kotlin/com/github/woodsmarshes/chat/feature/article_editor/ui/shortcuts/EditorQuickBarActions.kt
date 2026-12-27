@@ -1,6 +1,7 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -217,6 +218,7 @@ private fun quickBarShortcutIndex(key: Key): Int? =
     }
 
 /** Tracks held shortcut slots so key repeat is ignored even where Compose exposes no repeat flag. */
+@Stable
 internal class EditorQuickBarKeyTracker {
     private val downSlots = mutableSetOf<Int>()
 

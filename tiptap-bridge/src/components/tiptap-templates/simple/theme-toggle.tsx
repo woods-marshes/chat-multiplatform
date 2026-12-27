@@ -1,4 +1,5 @@
 import { Button } from "@/components/tiptap-ui-primitive/button"
+import { articleText } from "@/article-strings.js"
 
 // --- Icons ---
 import { MoonStarIcon } from "@/components/tiptap-icons/moon-star-icon"
@@ -31,7 +32,9 @@ export function ThemeToggle() {
   return (
     <Button
       onClick={toggleDarkMode}
-      aria-label={`Switch to ${isDarkMode ? "light" : "dark"} mode`}
+      aria-label={articleText(
+        isDarkMode ? "Switch to light mode" : "Switch to dark mode"
+      )}
       variant="ghost"
     >
       {isDarkMode ? (

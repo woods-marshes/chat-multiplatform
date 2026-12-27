@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.michaelbull.result.onErr
@@ -29,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
+@Stable
 class ArticleEditorViewModel(
     private val articleRepository: ArticleRepository,
     private val userRepository: UserRepository,

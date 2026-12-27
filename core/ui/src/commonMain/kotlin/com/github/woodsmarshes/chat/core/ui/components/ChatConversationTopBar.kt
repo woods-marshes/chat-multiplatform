@@ -25,7 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,8 +104,7 @@ fun ChatConversationTopBar(
                             .weight(1f)
                             .padding(vertical = 4.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .focusProperties { canFocus = false }
-                            .clickable(enabled = onHeaderClick != null) { onHeaderClick?.invoke() }
+                            .clickable(enabled = onHeaderClick != null, role = Role.Button) { onHeaderClick?.invoke() }
                             .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -115,6 +114,7 @@ fun ChatConversationTopBar(
                             avatarUrl = avatarUrl,
                             modifier = Modifier.sharedConversationBounds(conversationId, "avatar"),
                             size = 40.dp,
+                            decorative = true,
                         )
                     } else {
                         Spacer(Modifier.width(40.dp).height(40.dp))

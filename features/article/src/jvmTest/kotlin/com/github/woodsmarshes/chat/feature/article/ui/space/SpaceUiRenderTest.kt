@@ -5,8 +5,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceManifest
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRelease
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceReviewState
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceStatus
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceSummary
@@ -187,6 +190,7 @@ class SpaceUiRenderTest {
                     spaceId = SpaceFixtures.spaceId,
                     mode = SpaceMode.PUBLIC,
                     entryId = null,
+                    releaseId = null,
                     state = SpaceScreenState(release = SpaceFixtures.release()),
                     controller = SpaceFixtures.controller(),
                     runAction = {},
@@ -241,5 +245,69 @@ class SpaceUiRenderTest {
             onNodeWithText(ZhStrings.spaceChapterEditorSummary).assertIsDisplayed()
             onNodeWithText(ZhStrings.spaceApply).performClick()
             assert(saved == (SpaceFixtures.CHAPTER_LABEL to emptyList<String>()))
+        }
+
+    @Test
+    fun readerBookPageRendersNestedVolumesAndCountsThem() =
+        runComposeUiTest {
+            val outer = SpaceEntry(SpaceFixtures.groupId, "Outer volume")
+            val nested =
+                SpaceEntry(
+                    SpaceFixtures.releaseId,
+                    "Nested volume",
+                    parentId = outer.id,
+                )
+            val chapter =
+                SpaceEntry(
+                    SpaceFixtures.chapterId,
+                    SpaceFixtures.CHAPTER_LABEL,
+                    parentId = nested.id,
+                    articleId = SpaceFixtures.articleId,
+                    revisionId = SpaceFixtures.publishedRevision,
+                )
+            val manifest = SpaceManifest("Nested book", isPublic = true, entries = listOf(outer, nested, chapter))
+            setContent {
+                SpaceReader(
+                    spaceId = SpaceFixtures.spaceId,
+                    mode = SpaceMode.PUBLIC,
+                    entryId = null,
+                    releaseId = null,
+                    state =
+                        SpaceScreenState(
+                            release = SpaceRelease(SpaceFixtures.releaseId, manifest, SpaceReviewState.PUBLISHED),
+                            releaseSpaceId = SpaceFixtures.spaceId,
+                        ),
+                    controller = SpaceFixtures.controller(),
+                    runAction = {},
+                    onOpen = { _, _, _ -> },
+                )
+            }
+
+            onNodeWithText("Outer volume").assertIsDisplayed()
+            onNodeWithText("Nested volume").assertIsDisplayed()
+            onNodeWithText(ZhStrings.spaceVolumeCount("2", "1")).assertIsDisplayed()
+            onNodeWithText(SpaceFixtures.CHAPTER_LABEL).assertIsDisplayed()
+        }
+
+    @Test
+    fun previewTabOffersTheFirstReviewPreview() =
+        runComposeUiTest {
+            val draft = SpaceFixtures.manifest()
+            val review = SpaceRelease(SpaceFixtures.releaseId, draft, SpaceReviewState.PENDING)
+            val workspace = SpaceFixtures.workspace(draft = draft, review = review)
+            var opened: SpaceMode? = null
+            setContent {
+                SpaceWorkspace(
+                    spaceId = SpaceFixtures.spaceId,
+                    state = SpaceScreenState(workspace = workspace, draft = draft, activeSpaceId = SpaceFixtures.spaceId),
+                    controller = SpaceFixtures.controller(),
+                    runAction = {},
+                    onOpen = { mode, _, _ -> opened = mode },
+                )
+            }
+
+            onNodeWithText(ZhStrings.spaceTabPreview).performClick()
+            onNodeWithText(ZhStrings.spaceReviewPreview).assertIsDisplayed().performClick()
+            assert(opened == SpaceMode.REVIEW)
         }
 }

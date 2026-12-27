@@ -21,17 +21,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleColors
 
 val LocalServerBaseUrl = compositionLocalOf { "http://127.0.0.1:9051" }
+
+private val avatarPalette =
+    listOf(
+        Color(0xFFC62828),
+        Color(0xFF2E7D32),
+        Color(0xFF1565C0),
+        Color(0xFFBF360C),
+        Color(0xFF6A1B9A),
+        Color(0xFF00695C),
+        Color(0xFFAD1457),
+        Color(0xFF283593),
+    )
 
 fun resolveMediaUrl(
     url: String?,
@@ -56,6 +72,8 @@ fun UserAvatar(
     showOnlineDot: Boolean = false,
     onClick: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
+    decorative: Boolean = false,
+    onlineStatusDescription: String? = null,
 ) {
     val initials =
         name
@@ -64,9 +82,11 @@ fun UserAvatar(
             ?.uppercase()
             ?.ifEmpty { null } ?: "?"
     val bgColor = avatarColor(name)
+    val contentColor = avatarContentColor(bgColor)
     val bubbleColors = LocalBubbleColors.current
     val resolvedAvatarUrl = resolveMediaUrl(avatarUrl, LocalServerBaseUrl.current)
     val strings = LocalStrings.current
+    val initialsFontSize = with(LocalDensity.current) { (size * 0.38f).toSp() }
 
     val interactionModifier =
         when {
@@ -89,12 +109,29 @@ fun UserAvatar(
                 Modifier
             }
         }
+    val semanticsModifier =
+        when {
+            decorative -> {
+                Modifier.clearAndSetSemantics {}
+            }
+
+            showOnlineDot && !onlineStatusDescription.isNullOrBlank() -> {
+                Modifier.semantics(mergeDescendants = true) {
+                    stateDescription = onlineStatusDescription
+                }
+            }
+
+            else -> {
+                Modifier
+            }
+        }
 
     Box(
         modifier =
             modifier
                 .size(size)
-                .then(interactionModifier),
+                .then(interactionModifier)
+                .then(semanticsModifier),
         contentAlignment = Alignment.Center,
     ) {
         if (resolvedAvatarUrl != null) {
@@ -122,13 +159,13 @@ fun UserAvatar(
             ) {
                 AsyncImage(
                     model = resolvedAvatarUrl,
-                    contentDescription = name ?: strings.avatarCd,
+                    contentDescription = if (decorative) null else name ?: strings.avatarCd,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     onState = { imageState = it },
                 )
                 if (imageState !is AsyncImagePainter.State.Success) {
-                    placeholderImage(size)
+                    placeholderImage(size, contentColor)
                 }
             }
         } else {
@@ -149,9 +186,10 @@ fun UserAvatar(
             ) {
                 Text(
                     text = initials,
-                    color = Color.White,
-                    fontSize = (size.value * 0.38f).sp,
+                    color = contentColor,
+                    fontSize = initialsFontSize,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                 )
             }
         }
@@ -165,35 +203,30 @@ fun UserAvatar(
                         .size(dotSize)
                         .clip(CircleShape)
                         .background(Color(0xFF2E7D32))
-                        .border(1.5.dp, bubbleColors.surfaceColor, CircleShape),
+                        .border(1.5.dp, bubbleColors.surfaceColor, CircleShape)
+                        .clearAndSetSemantics {},
             )
         }
     }
 }
 
 @Composable
-private fun placeholderImage(size: Dp) {
+private fun placeholderImage(
+    size: Dp,
+    tint: Color,
+) {
     androidx.compose.material3.Icon(
         imageVector = Icons.Default.Person,
         contentDescription = null,
         modifier = Modifier.size(size * 0.6f),
-        tint = Color.White.copy(alpha = 0.6f),
+        tint = tint.copy(alpha = 0.6f),
     )
 }
 
+private fun avatarContentColor(background: Color): Color = if (background.luminance() > 0.45f) Color(0xFF1B1B1F) else Color.White
+
 private fun avatarColor(key: String?): Color {
-    val colors =
-        listOf(
-            Color(0xFFD32F2F),
-            Color(0xFF388E3C),
-            Color(0xFF1976D2),
-            Color(0xFFF57C00),
-            Color(0xFF8E24AA),
-            Color(0xFF00796B),
-            Color(0xFFE64A19),
-            Color(0xFF3949AB),
-        )
     val hash = key?.hashCode() ?: 0
-    val index = hash.mod(colors.size).let { if (it < 0) it + colors.size else it }
-    return colors[index]
+    val index = hash.mod(avatarPalette.size).let { if (it < 0) it + avatarPalette.size else it }
+    return avatarPalette[index]
 }

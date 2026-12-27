@@ -18,11 +18,11 @@ actual fun rememberScreenCornerRadius(): Dp {
     val density = LocalDensity.current
     val insets = view.rootWindowInsets ?: return 0.dp
 
-    // 获取左上角的物理圆角信息
+    // Read the physical top-left corner radius, if any.
     val topLeftCorner = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
     return if (topLeftCorner != null) {
         with(density) { topLeftCorner.radius.toDp() }
     } else {
-        0.dp // 直角屏幕返回 0
+        0.dp // Square screens report no corner radius.
     }
 }

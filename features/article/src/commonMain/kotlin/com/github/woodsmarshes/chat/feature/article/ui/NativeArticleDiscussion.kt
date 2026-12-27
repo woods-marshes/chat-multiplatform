@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -56,7 +57,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,9 +74,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -155,14 +155,9 @@ internal fun NativeArticleDiscussion(
     var pending by remember { mutableStateOf<AnnotationCommand?>(null) }
     var shareMenu by remember { mutableStateOf(false) }
     var forward by remember { mutableStateOf(false) }
-    val windowInfo = LocalWindowInfo.current
+    var paneWidthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val narrow by
-        remember(windowInfo, density) {
-            derivedStateOf {
-                with(density) { windowInfo.containerSize.width.toDp() < 720.dp }
-            }
-        }
+    val narrow = paneWidthPx > 0 && with(density) { paneWidthPx.toDp() < 720.dp }
     val count = view.annotations.count { !it.hidden && it.discussion }.toString() + if (view.older != null) "+" else ""
 
     val latestView = rememberUpdatedState(view)
@@ -223,7 +218,7 @@ internal fun NativeArticleDiscussion(
             }
         }
     // The bar overlays the reader; the reader reserves bottom padding while interactive.
-    Box(modifier) {
+    Box(modifier.onSizeChanged { paneWidthPx = it.width }) {
         reader(
             readerModifier,
             onReaderBarVisible,
@@ -375,20 +370,40 @@ internal fun NativeArticleDiscussion(
             movableContentOf {
                 val view = latestView.value
                 val strings = LocalStrings.current
-                val active = view.annotations.find { it.id.toString() == focus }
+                val active = remember(view.annotations, focus) { view.annotations.find { it.id.toString() == focus } }
                 val shown =
-                    view.annotations.filter { mark ->
-                        val inRange = filter?.let { outer -> mark.position?.let(outer::containsMark) == true } ?: true
-                        inRange &&
-                            if (tab == 2) {
-                                mark.hidden || mark.reportCount > 0
-                            } else {
-                                !mark.hidden && mark.fullArticle == (tab == 0)
-                            }
+                    remember(view.annotations, filter, tab) {
+                        view.annotations.filter { mark ->
+                            val inRange = filter?.let { outer -> mark.position?.let(outer::containsMark) == true } ?: true
+                            inRange &&
+                                if (tab == 2) {
+                                    mark.hidden || mark.reportCount > 0
+                                } else {
+                                    !mark.hidden && mark.fullArticle == (tab == 0)
+                                }
+                        }
                     }
                 val count =
-                    view.annotations.count { !it.hidden && it.discussion }.toString() +
-                        if (view.older != null) "+" else ""
+                    remember(view.annotations, view.older) {
+                        view.annotations.count { !it.hidden && it.discussion }.toString() +
+                            if (view.older != null) "+" else ""
+                    }
+                val highlightGroups =
+                    remember(shown, tab) {
+                        if (tab == 2) {
+                            emptyList()
+                        } else {
+                            shown
+                                .filter { !it.discussion && !it.fullArticle }
+                                .groupBy { it.position ?: it.original.selection }
+                                .values
+                                .toList()
+                        }
+                    }
+                val threads =
+                    remember(shown, tab) {
+                        shown.filter { tab == 2 || it.discussion || it.fullArticle }
+                    }
                 val fillsWindow = LocalArticlePanelFillsWindow.current
                 Column(
                     Modifier
@@ -563,13 +578,13 @@ internal fun NativeArticleDiscussion(
                             }
                         } else {
                             items(
-                                shown
-                                    .filter { tab != 2 && !it.discussion && !it.fullArticle }
-                                    .groupBy { it.position ?: it.original.selection }
-                                    .values
-                                    .toList(),
+                                highlightGroups,
+                                key = { marks -> marks.joinToString("-") { it.id.toString() } },
                             ) { marks ->
-                                val people = marks.distinctBy { it.author }.joinToString("、") { it.author }
+                                val people =
+                                    marks
+                                        .distinctBy { it.author }
+                                        .joinToString(strings.readerPeopleSeparator) { it.author }
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(16.dp),
@@ -577,21 +592,25 @@ internal fun NativeArticleDiscussion(
                                 ) {
                                     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
                                         Text(
-                                            "$people${strings.readerHighlighted}",
+                                            strings.readerHighlightedBy(people),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Text(
-                                            "「${marks.first().original.selection.quote}」",
+                                            strings.readerHighlightQuote(
+                                                marks
+                                                    .first()
+                                                    .original.selection.quote,
+                                            ),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
                                 }
                             }
-                            items(shown.filter { tab == 2 || it.discussion || it.fullArticle }, key = { it.id.toString() }) { thread ->
+                            items(threads, key = { it.id.toString() }) { thread ->
                                 ReaderComment(
                                     thread,
                                     view,
@@ -699,64 +718,41 @@ internal fun NativeArticleDiscussion(
                                                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
                                                 decorator = { innerTextField ->
                                                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                                                        if (textState.text.isEmpty()) {
-                                                            Text(
-                                                                strings.readerCompose,
-                                                                style = MaterialTheme.typography.bodyMedium,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                                            )
-                                                        }
+                                                        CommentPlaceholder(
+                                                            textState = textState,
+                                                            text = strings.readerCompose,
+                                                        )
                                                         innerTextField()
                                                     }
                                                 },
                                             )
                                         }
-                                        val sendEnabled = textState.text.isNotBlank() && !busy
-                                        Surface(
-                                            onClick = {
-                                                val action =
-                                                    when {
-                                                        active != null -> AnnotationAction.REPLY
-                                                        quote != null -> AnnotationAction.DISCUSS
-                                                        else -> AnnotationAction.COMMENT
-                                                    }
-                                                latestSend.value(
-                                                    AnnotationCommand(
-                                                        Uuid.random(),
-                                                        action,
-                                                        threadId = active?.id,
-                                                        selection =
-                                                            quote.takeIf {
-                                                                action == AnnotationAction.DISCUSS
-                                                            },
-                                                        text = textState.text.toString().trim(),
-                                                    ),
-                                                )
-                                            },
-                                            enabled = sendEnabled,
-                                            modifier = Modifier.size(44.dp),
-                                            shape = CircleShape,
-                                            color =
-                                                if (sendEnabled) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                                },
-                                            contentColor =
-                                                if (sendEnabled) {
-                                                    MaterialTheme.colorScheme.onPrimary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                                },
-                                        ) {
-                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    Icons.AutoMirrored.Filled.Send,
-                                                    contentDescription = strings.sendCd,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
+                                        val send = {
+                                            val action =
+                                                when {
+                                                    active != null -> AnnotationAction.REPLY
+                                                    quote != null -> AnnotationAction.DISCUSS
+                                                    else -> AnnotationAction.COMMENT
+                                                }
+                                            latestSend.value(
+                                                AnnotationCommand(
+                                                    Uuid.random(),
+                                                    action,
+                                                    threadId = active?.id,
+                                                    selection =
+                                                        quote.takeIf {
+                                                            action == AnnotationAction.DISCUSS
+                                                        },
+                                                    text = textState.text.toString().trim(),
+                                                ),
+                                            )
                                         }
+                                        CommentSendButton(
+                                            textState = textState,
+                                            busy = busy,
+                                            contentDescription = strings.sendCd,
+                                            onClick = send,
+                                        )
                                     }
                                 } else if (active == null) {
                                     Surface(
@@ -791,6 +787,56 @@ internal fun NativeArticleDiscussion(
                     },
                 shape = RoundedCornerShape(18.dp),
             ) { body() }
+        }
+    }
+}
+
+@Composable
+private fun CommentPlaceholder(
+    textState: TextFieldState,
+    text: String,
+) {
+    if (textState.text.isEmpty()) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+        )
+    }
+}
+
+@Composable
+private fun CommentSendButton(
+    textState: TextFieldState,
+    busy: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val sendEnabled = textState.text.isNotBlank() && !busy
+    Surface(
+        onClick = onClick,
+        enabled = sendEnabled,
+        modifier = Modifier.size(48.dp),
+        shape = CircleShape,
+        color =
+            if (sendEnabled) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHighest
+            },
+        contentColor =
+            if (sendEnabled) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            },
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.AutoMirrored.Filled.Send,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

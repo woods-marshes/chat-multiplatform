@@ -49,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,6 +106,8 @@ import com.github.woodsmarshes.chat.core.document.editor.toggleTaskList
 import com.github.woodsmarshes.chat.core.document.editor.toggleUnderline
 import com.github.woodsmarshes.chat.core.ui.components.AppTooltip
 import com.github.woodsmarshes.chat.core.ui.components.AppTooltipPosition
+import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.lyricist.Strings
 
 /**
  * Non-focus-stealing formatting toolbar for [TiptapNativeEditor].
@@ -127,23 +130,39 @@ fun TiptapEditorToolbar(
     onLinkEditorToggle: ((href: String) -> Unit)? = null,
     onLinkEditorAnchorChanged: ((Rect) -> Unit)? = null,
 ) {
-    val snapshot = binding.snapshot
     val engine = binding.engine
-    val activeMarks = engine.activeMarks
-    val lineIndex = engine.currentLine?.index
-    val line =
-        lineIndex?.let {
-            snapshot.document.presentation.lines
-                .getOrNull(it)
+    val editorState by remember(binding) {
+        derivedStateOf {
+            val snapshot = binding.snapshot
+            val currentEngine = binding.engine
+            val lineIndex = currentEngine.currentLine?.index
+            val line =
+                lineIndex?.let {
+                    snapshot.document.presentation.lines
+                        .getOrNull(it)
+                }
+            ToolbarEditorState(
+                activeMarks = currentEngine.activeMarks,
+                canUndo = currentEngine.canUndo,
+                canRedo = currentEngine.canRedo,
+                headingLevel = line?.headingLevel,
+                isCodeBlock = line?.kind == EditorLineType.CODE_BLOCK,
+                listKind = line?.listKind,
+                listMarkerPresent = line?.listMarker != null,
+                nonEmptyListMarker = !line?.listMarker.isNullOrEmpty(),
+                taskChecked = line?.taskChecked,
+                textAlign = line?.textAlign,
+                quoteDepth = line?.quoteDepth ?: 0,
+                canIndentListItem = currentEngine.canIndentListItem(),
+                canOutdentListItem = currentEngine.canOutdentListItem(),
+            )
         }
-    val headingLevel = line?.headingLevel
-    val isCodeBlock = line?.kind == EditorLineType.CODE_BLOCK
-    val listMarker = line?.listMarker
-    val taskChecked = line?.taskChecked
-    val textAlign = line?.textAlign
+    }
+    val activeMarks = editorState.activeMarks
     val activeLink = activeMarks.filterIsInstance<TiptapMark.Link>().firstOrNull()
     val hasLink = activeLink != null
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
 
     var headingMenuOpen by remember { mutableStateOf(false) }
     var overflowMenuOpen by remember { mutableStateOf(false) }
@@ -171,9 +190,9 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "undo",
                     icon = Icons.AutoMirrored.Outlined.Undo,
-                    label = "撤销",
+                    label = strings.editorToolbarUndo,
                     shortcut = editorShortcut("Z"),
-                    enabled = enabled && engine.canUndo,
+                    enabled = enabled && editorState.canUndo,
                     tier = 0,
                     group = 0,
                     onClick = { command { undo() } },
@@ -183,9 +202,9 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "redo",
                     icon = Icons.AutoMirrored.Outlined.Redo,
-                    label = "重做",
+                    label = strings.editorToolbarRedo,
                     shortcut = editorShortcut("Z", shift = true),
-                    enabled = enabled && engine.canRedo,
+                    enabled = enabled && editorState.canRedo,
                     tier = 0,
                     group = 0,
                     onClick = { command { redo() } },
@@ -195,7 +214,7 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "bold",
                     icon = Icons.Outlined.FormatBold,
-                    label = "加粗",
+                    label = strings.editorToolbarBold,
                     shortcut = editorShortcut("B"),
                     active = activeMarks.any { it.type == EditorMarkKind.BOLD.type },
                     enabled = enabled,
@@ -208,7 +227,7 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "italic",
                     icon = Icons.Outlined.FormatItalic,
-                    label = "斜体",
+                    label = strings.editorToolbarItalic,
                     shortcut = editorShortcut("I"),
                     active = activeMarks.any { it.type == EditorMarkKind.ITALIC.type },
                     enabled = enabled,
@@ -221,7 +240,7 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "underline",
                     icon = Icons.Outlined.FormatUnderlined,
-                    label = "下划线",
+                    label = strings.editorToolbarUnderline,
                     shortcut = editorShortcut("U"),
                     active = activeMarks.any { it.type == EditorMarkKind.UNDERLINE.type },
                     enabled = enabled,
@@ -234,7 +253,7 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "strike",
                     icon = Icons.Outlined.FormatStrikethrough,
-                    label = "删除线",
+                    label = strings.editorToolbarStrike,
                     shortcut = editorShortcut("S", shift = true),
                     active = activeMarks.any { it.type == EditorMarkKind.STRIKE.type },
                     enabled = enabled,
@@ -247,7 +266,7 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "code",
                     icon = Icons.Outlined.Code,
-                    label = "行内代码",
+                    label = strings.editorToolbarInlineCode,
                     shortcut = editorShortcut("E"),
                     active = activeMarks.any { it.type == EditorMarkKind.CODE.type },
                     enabled = enabled,
@@ -260,7 +279,7 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "highlight",
                     icon = Icons.Outlined.Highlight,
-                    label = "高亮",
+                    label = strings.editorToolbarHighlight,
                     active = activeMarks.any { it.type == EditorMarkKind.HIGHLIGHT.type },
                     enabled = enabled,
                     tier = 1,
@@ -272,7 +291,7 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "link",
                     icon = Icons.Outlined.Link,
-                    label = if (hasLink) "编辑链接" else "添加链接",
+                    label = if (hasLink) strings.editorToolbarLinkEdit else strings.editorToolbarLinkAdd,
                     active = hasLink,
                     enabled = enabled && onLinkEditorToggle != null,
                     tier = 0,
@@ -286,11 +305,13 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "bullet-list",
                     icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                    label = "无序列表",
+                    label = strings.editorToolbarBulletList,
                     shortcut = editorShortcut("8", shift = true),
                     active =
-                        listMarker != null && taskChecked == null && listMarker != "" &&
-                            line.listKind == EditorListKind.BULLET,
+                        editorState.listMarkerPresent &&
+                            editorState.taskChecked == null &&
+                            editorState.nonEmptyListMarker &&
+                            editorState.listKind == EditorListKind.BULLET,
                     enabled = enabled,
                     tier = 1,
                     group = 2,
@@ -301,9 +322,9 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "ordered-list",
                     icon = Icons.Outlined.FormatListNumbered,
-                    label = "有序列表",
+                    label = strings.editorToolbarOrderedList,
                     shortcut = editorShortcut("7", shift = true),
-                    active = line?.listKind == EditorListKind.ORDERED,
+                    active = editorState.listKind == EditorListKind.ORDERED,
                     enabled = enabled,
                     tier = 1,
                     group = 2,
@@ -314,9 +335,9 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "task-list",
                     icon = Icons.Outlined.Checklist,
-                    label = "任务列表",
+                    label = strings.editorToolbarTaskList,
                     shortcut = editorShortcut("9", shift = true),
-                    active = line?.listKind == EditorListKind.TASK,
+                    active = editorState.listKind == EditorListKind.TASK,
                     enabled = enabled,
                     tier = 2,
                     group = 2,
@@ -327,9 +348,9 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "quote",
                     icon = Icons.Outlined.FormatQuote,
-                    label = "引用",
+                    label = strings.editorToolbarQuote,
                     shortcut = editorShortcut("B", shift = true),
-                    active = (line?.quoteDepth ?: 0) > 0,
+                    active = editorState.quoteDepth > 0,
                     enabled = enabled,
                     tier = 2,
                     group = 2,
@@ -340,9 +361,9 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "code-block",
                     icon = Icons.Outlined.DataObject,
-                    label = "代码块",
+                    label = strings.editorToolbarCodeBlock,
                     shortcut = editorShortcut("C", alt = true),
-                    active = isCodeBlock,
+                    active = editorState.isCodeBlock,
                     enabled = enabled,
                     tier = 2,
                     group = 2,
@@ -353,8 +374,8 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "align-left",
                     icon = Icons.AutoMirrored.Outlined.FormatAlignLeft,
-                    label = "左对齐",
-                    active = textAlign == null || textAlign == TiptapTextAlign.LEFT,
+                    label = strings.editorToolbarAlignLeft,
+                    active = editorState.textAlign == null || editorState.textAlign == TiptapTextAlign.LEFT,
                     enabled = enabled,
                     tier = 2,
                     group = 3,
@@ -365,8 +386,8 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "align-center",
                     icon = Icons.Outlined.FormatAlignCenter,
-                    label = "居中对齐",
-                    active = textAlign == TiptapTextAlign.CENTER,
+                    label = strings.editorToolbarAlignCenter,
+                    active = editorState.textAlign == TiptapTextAlign.CENTER,
                     enabled = enabled,
                     tier = 2,
                     group = 3,
@@ -377,8 +398,8 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "align-right",
                     icon = Icons.AutoMirrored.Outlined.FormatAlignRight,
-                    label = "右对齐",
-                    active = textAlign == TiptapTextAlign.RIGHT,
+                    label = strings.editorToolbarAlignRight,
+                    active = editorState.textAlign == TiptapTextAlign.RIGHT,
                     enabled = enabled,
                     tier = 2,
                     group = 3,
@@ -389,8 +410,8 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "align-justify",
                     icon = Icons.Outlined.FormatAlignJustify,
-                    label = "两端对齐",
-                    active = textAlign == TiptapTextAlign.JUSTIFY,
+                    label = strings.editorToolbarAlignJustify,
+                    active = editorState.textAlign == TiptapTextAlign.JUSTIFY,
                     enabled = enabled,
                     tier = 3,
                     group = 3,
@@ -401,7 +422,7 @@ fun TiptapEditorToolbar(
                 ToolbarAction(
                     key = "horizontal-rule",
                     icon = Icons.Outlined.HorizontalRule,
-                    label = "分割线",
+                    label = strings.editorToolbarHorizontalRule,
                     enabled = enabled,
                     tier = 3,
                     group = 4,
@@ -413,7 +434,7 @@ fun TiptapEditorToolbar(
                     ToolbarAction(
                         key = "image",
                         icon = Icons.Outlined.Image,
-                        label = "插入图片",
+                        label = strings.editorToolbarInsertImage,
                         enabled = enabled,
                         tier = 3,
                         group = 4,
@@ -421,14 +442,14 @@ fun TiptapEditorToolbar(
                     ),
                 )
             }
-            if (listMarker != null || taskChecked != null) {
+            if (editorState.listMarkerPresent || editorState.taskChecked != null) {
                 add(
                     ToolbarAction(
                         key = "indent-list",
                         icon = Icons.AutoMirrored.Outlined.FormatIndentIncrease,
-                        label = "增加列表缩进",
+                        label = strings.editorToolbarIndent,
                         shortcut = "Tab",
-                        enabled = enabled && engine.canIndentListItem(),
+                        enabled = enabled && editorState.canIndentListItem,
                         tier = 3,
                         group = 4,
                         onClick = { command { indentListItem() } },
@@ -438,9 +459,9 @@ fun TiptapEditorToolbar(
                     ToolbarAction(
                         key = "outdent-list",
                         icon = Icons.AutoMirrored.Outlined.FormatIndentDecrease,
-                        label = "减少列表缩进",
+                        label = strings.editorToolbarOutdent,
                         shortcut = "Shift+Tab",
-                        enabled = enabled && engine.canOutdentListItem(),
+                        enabled = enabled && editorState.canOutdentListItem,
                         tier = 3,
                         group = 4,
                         onClick = { command { outdentListItem() } },
@@ -496,7 +517,7 @@ fun TiptapEditorToolbar(
                     when (entry) {
                         is HeadingEntry -> {
                             HeadingMenu(
-                                headingLevel = headingLevel,
+                                headingLevel = editorState.headingLevel,
                                 enabled = enabled,
                                 expanded = headingMenuOpen,
                                 onOpen = { headingMenuOpen = true },
@@ -539,12 +560,12 @@ fun TiptapEditorToolbar(
                             },
                     ) {
                         AppTooltip(
-                            text = "更多格式",
+                            text = strings.editorToolbarMoreFormats,
                             position = AppTooltipPosition.Below,
                         ) {
                             ToolbarIconButton(
                                 icon = Icons.Default.MoreVert,
-                                label = "更多格式",
+                                label = strings.editorToolbarMoreFormats,
                                 enabled = enabled,
                                 onClick = { overflowMenuOpen = true },
                             )
@@ -559,8 +580,10 @@ fun TiptapEditorToolbar(
                         ) {
                             val groupedActions = layout.overflowActions.groupBy { it.group }
                             val sections =
-                                TOOLBAR_MENU_GROUPS.mapNotNull { (group, title) ->
-                                    groupedActions[group]?.let { actions -> title to actions }
+                                TOOLBAR_MENU_GROUPS.mapNotNull { group ->
+                                    groupedActions[group]?.let { actions ->
+                                        toolbarMenuGroupTitle(group, strings) to actions
+                                    }
                                 }
                             sections.forEachIndexed { index, (title, groupActions) ->
                                 if (index > 0) {
@@ -592,7 +615,11 @@ fun TiptapEditorToolbar(
                                             if (action.active != null) {
                                                 Modifier.semantics {
                                                     stateDescription =
-                                                        if (action.active) "已开启" else "未开启"
+                                                        if (action.active) {
+                                                            strings.editorToolbarStateOn
+                                                        } else {
+                                                            strings.editorToolbarStateOff
+                                                        }
                                                 }
                                             } else {
                                                 Modifier
@@ -629,14 +656,36 @@ private val TOOLBAR_HORIZONTAL_PADDING = 8.dp
 private val TOOLBAR_HEIGHT = 44.dp
 private val TOOLBAR_MENU_MIN_WIDTH = 230.dp
 
-private val TOOLBAR_MENU_GROUPS =
-    listOf(
-        0 to "历史操作",
-        1 to "文本样式",
-        2 to "段落与列表",
-        3 to "对齐",
-        4 to "插入与缩进",
-    )
+private val TOOLBAR_MENU_GROUPS = listOf(0, 1, 2, 3, 4)
+
+private fun toolbarMenuGroupTitle(
+    group: Int,
+    strings: Strings,
+): String =
+    when (group) {
+        0 -> strings.editorToolbarGroupHistory
+        1 -> strings.editorToolbarGroupTextStyle
+        2 -> strings.editorToolbarGroupParagraphList
+        3 -> strings.editorToolbarGroupAlign
+        4 -> strings.editorToolbarGroupInsertIndent
+        else -> ""
+    }
+
+private data class ToolbarEditorState(
+    val activeMarks: List<TiptapMark>,
+    val canUndo: Boolean,
+    val canRedo: Boolean,
+    val headingLevel: Int?,
+    val isCodeBlock: Boolean,
+    val listKind: EditorListKind?,
+    val listMarkerPresent: Boolean,
+    val nonEmptyListMarker: Boolean,
+    val taskChecked: Boolean?,
+    val textAlign: TiptapTextAlign?,
+    val quoteDepth: Int,
+    val canIndentListItem: Boolean,
+    val canOutdentListItem: Boolean,
+)
 
 private data class ToolbarAction(
     val key: String,
@@ -761,10 +810,11 @@ private fun HeadingMenu(
     onSelect: (TiptapEditorState.() -> Unit) -> Unit,
     width: Dp,
 ) {
+    val strings = LocalStrings.current
     Box {
         ToolbarTextButton(
             text = if (headingLevel != null) "H$headingLevel" else "P",
-            label = "段落样式",
+            label = strings.editorToolbarParagraphStyle,
             modifier = Modifier.width(width),
             enabled = enabled,
             active = headingLevel != null,
@@ -777,7 +827,10 @@ private fun HeadingMenu(
         ) {
             DropdownMenuItem(
                 text = {
-                    ToolbarMenuLabel(text = "正文", shortcut = editorShortcut("0", alt = true))
+                    ToolbarMenuLabel(
+                        text = strings.editorToolbarParagraph,
+                        shortcut = editorShortcut("0", alt = true),
+                    )
                 },
                 onClick = { onSelect { setParagraph() } },
             )
@@ -785,7 +838,7 @@ private fun HeadingMenu(
                 DropdownMenuItem(
                     text = {
                         ToolbarMenuLabel(
-                            text = "标题 $level",
+                            text = strings.editorToolbarHeading(level.toString()),
                             shortcut = editorShortcut(level.toString(), alt = true),
                         )
                     },
@@ -856,6 +909,7 @@ private fun ToolbarIconButton(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     val background =
@@ -886,7 +940,8 @@ private fun ToolbarIconButton(
                     contentDescription = label
                     role = Role.Button
                     if (active != null) {
-                        stateDescription = if (active) "已开启" else "未开启"
+                        stateDescription =
+                            if (active) strings.editorToolbarStateOn else strings.editorToolbarStateOff
                     }
                     if (enabled) {
                         onClick {
@@ -918,6 +973,7 @@ private fun ToolbarTextButton(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     val background =
@@ -947,7 +1003,8 @@ private fun ToolbarTextButton(
                         contentDescription = spokenLabel
                         role = Role.Button
                         if (active != null) {
-                            stateDescription = if (active) "已开启" else "未开启"
+                            stateDescription =
+                                if (active) strings.editorToolbarStateOn else strings.editorToolbarStateOff
                         }
                         if (enabled) {
                             onClick {

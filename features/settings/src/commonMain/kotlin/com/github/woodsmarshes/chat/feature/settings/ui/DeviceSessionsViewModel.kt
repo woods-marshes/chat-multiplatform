@@ -1,5 +1,7 @@
 package com.github.woodsmarshes.chat.feature.settings.ui
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.woodsmarshes.chat.core.contract.dto.auth.AuthSessionListResponse
@@ -22,6 +24,7 @@ internal sealed interface DeviceRevocation {
 
 internal enum class DeviceSessionsError { LOAD, REVOKE }
 
+@Immutable
 internal data class DeviceSessionsState(
     val generation: Long? = null,
     val sessions: AuthSessionListResponse? = null,
@@ -29,6 +32,7 @@ internal data class DeviceSessionsState(
     val error: DeviceSessionsError? = null,
 )
 
+@Stable
 internal class DeviceSessionsViewModel(
     private val repository: DeviceSessionsRepository,
 ) : ViewModel() {

@@ -9,6 +9,7 @@ import com.github.woodsmarshes.web.components.Sidebar
 import com.github.woodsmarshes.web.state.useCurrentContext
 import com.github.woodsmarshes.web.storage.ArticleRepository
 import com.github.woodsmarshes.web.wrapper.tiptap.articleText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
@@ -16,6 +17,7 @@ import kotlinx.datetime.toLocalDateTime
 import react.FC
 import react.Props
 import react.dom.html.ReactHTML.a
+import react.dom.html.ReactHTML.button
 import react.dom.html.ReactHTML.div
 import react.dom.html.ReactHTML.h1
 import react.dom.html.ReactHTML.p
@@ -37,29 +39,42 @@ val ArticleViewPage =
 
         var article: Article? by useState(null)
         var loading: Boolean by useState(true)
+        var loadFailed: Boolean by useState(false)
+        var retryToken: Int by useState(0)
         var loadedFor by useState<Pair<String, Long>?>(null)
         val requestKey = path to session.generation
         val visibleArticle = article.takeIf { loadedFor == requestKey && (!authorPreview || it?.author?.id == session.user?.id) }
 
-        useEffect(articleId, authorPreview, session.generation, session.initialized) {
+        useEffect(articleId, authorPreview, session.generation, session.initialized, retryToken) {
             if (!session.initialized) return@useEffect
             loading = true
+            loadFailed = false
             article = null
             val id = articleId?.let(Uuid::parseOrNull)
-            val result =
-                when {
-                    id == null -> null
-                    !authorPreview -> ArticleRepository.getById(id)
-                    session.isLoggedIn -> ArticleRepository.getMy(id)
-                    else -> null
-                }
-            ensureActive()
-            article = result
-            loadedFor = requestKey
-            loading = false
+            try {
+                val result =
+                    when {
+                        id == null -> null
+                        !authorPreview -> ArticleRepository.getById(id)
+                        session.isLoggedIn -> ArticleRepository.getMy(id)
+                        else -> null
+                    }
+                ensureActive()
+                article = result
+                loadedFor = requestKey
+                loading = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (error: Exception) {
+                console.log("Failed to load article: ${error.message}")
+                article = null
+                loadedFor = requestKey
+                loadFailed = true
+                loading = false
+            }
         }
 
-        // 双栏布局：左栏显示作者文章列表，右栏显示文章正文
+        // Two-column layout: author's other articles on the left, article body on the right.
         div {
             className = ClassName("layout-with-sidebar")
 
@@ -76,6 +91,24 @@ val ArticleViewPage =
                     div {
                         className = ClassName("loading-container")
                         div { className = ClassName("loading-spinner") }
+                    }
+                } else if (loadFailed) {
+                    div {
+                        className = ClassName("error-message")
+                        h1 { +articleText("Could not load the article.") }
+                        p {
+                            className = ClassName("auth-text")
+                            +articleText("Check your connection and try again.")
+                        }
+                        button {
+                            className = ClassName("btn")
+                            onClick = {
+                                loading = true
+                                loadFailed = false
+                                retryToken++
+                            }
+                            +articleText("Retry")
+                        }
                     }
                 } else if (visibleArticle == null) {
                     div {

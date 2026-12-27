@@ -41,6 +41,9 @@ import androidx.compose.material3.Badge as M3Badge
 import top.yukonga.miuix.kmp.basic.Badge as MiuixBadge
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 
+private const val UNREAD_COUNT_CAP = 99
+private const val UNREAD_OVERFLOW_LABEL = "$UNREAD_COUNT_CAP+"
+
 @Composable
 fun ConversationItem(
     conversation: ConversationUiModel,
@@ -82,7 +85,7 @@ fun ConversationItem(
                 .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 头像 + 未读角标
+        // Avatar with unread badge
         Box(modifier = Modifier.size(52.dp)) {
             if (conversation.type == ConversationType.GROUP) {
                 ConversationAvatar(
@@ -91,6 +94,7 @@ fun ConversationItem(
                     avatarUrl = conversation.avatarUrl,
                     modifier = Modifier.sharedConversationBounds(conversation.id.toString(), "avatar"),
                     size = 52.dp,
+                    decorative = true,
                 )
             } else {
                 UserAvatar(
@@ -98,10 +102,16 @@ fun ConversationItem(
                     avatarUrl = conversation.avatarUrl,
                     modifier = Modifier.sharedConversationBounds(conversation.id.toString(), "avatar"),
                     size = 52.dp,
+                    decorative = true,
                 )
             }
             if (conversation.unreadCount > 0) {
-                val badgeText = if (conversation.unreadCount > 99) "99+" else conversation.unreadCount.toString()
+                val badgeText =
+                    if (conversation.unreadCount > UNREAD_COUNT_CAP) {
+                        UNREAD_OVERFLOW_LABEL
+                    } else {
+                        conversation.unreadCount.toString()
+                    }
                 Box(
                     modifier =
                         Modifier
@@ -133,7 +143,7 @@ fun ConversationItem(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // 中间信息区
+        // Center column: title and last message preview
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = convName,
@@ -155,7 +165,7 @@ fun ConversationItem(
             )
         }
 
-        // 右侧时间 + 置顶标记
+        // Trailing column: relative time and pinned marker
         Column(horizontalAlignment = Alignment.End) {
             if (lastMsg != null) {
                 Text(

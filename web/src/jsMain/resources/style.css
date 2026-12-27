@@ -2881,3 +2881,43 @@ body:has(.space-page) .app-main {
         justify-content: center;
     }
 }
+
+/* === Focus visibility & list states === */
+a:focus-visible,
+button:focus-visible,
+[role="menuitem"]:focus-visible,
+.user-menu-item:focus-visible,
+summary:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.sidebar-load-more {
+    display: block;
+    width: 100%;
+    margin-top: 10px;
+}
+
+.sidebar-error,
+.list-error {
+    color: var(--color-danger);
+    font-size: 13px;
+    text-align: center;
+}
+
+.sidebar-error {
+    padding: 8px 0;
+}
+
+.sidebar-error p,
+.list-error p {
+    margin-bottom: 8px;
+}
+
+.list-error {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 20px 0;
+}

@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.conversations.ui
 
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.michaelbull.result.onErr
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
+@Stable
 class GroupInfoViewModel(
     conversationId: String,
     private val conversationRepository: ConversationRepository,

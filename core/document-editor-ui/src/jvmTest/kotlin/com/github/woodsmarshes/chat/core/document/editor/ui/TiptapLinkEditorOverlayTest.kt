@@ -60,6 +60,7 @@ import com.github.woodsmarshes.chat.core.document.TiptapText
 import com.github.woodsmarshes.chat.core.document.editor.EditorMarkKind
 import com.github.woodsmarshes.chat.core.document.editor.EditorSelection
 import com.github.woodsmarshes.chat.core.document.editor.TiptapEditorState
+import com.github.woodsmarshes.chat.lyricist.ZhStrings
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -259,8 +260,8 @@ class TiptapLinkEditorOverlayTest {
             editorField.performTouchInput { click(linkCenter) }
             waitForIdle()
 
-            onNodeWithContentDescription("链接地址").assertExists()
-            onNodeWithContentDescription("链接地址").assertIsNotFocused()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertExists()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertIsNotFocused()
             onNode(LINK_EDITOR_EDITOR_TEXT_MATCHER).assertIsFocused()
             assertTrue(engine.isMarkTypeActive(EditorMarkKind.LINK.type))
         }
@@ -291,16 +292,16 @@ class TiptapLinkEditorOverlayTest {
             val linkCenter = layout.getBoundingBox(layoutText.indexOf("Example") + 2).center
             editorField.performTouchInput { click(linkCenter) }
             waitForIdle()
-            onNodeWithContentDescription("链接地址").assertExists()
-            onNodeWithContentDescription("链接地址").performClick()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertExists()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).performClick()
             waitForIdle()
-            onNodeWithContentDescription("链接地址").assertIsFocused()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertIsFocused()
             onNode(LINK_EDITOR_EDITOR_TEXT_MATCHER).assertIsNotFocused()
 
             val plainCenter = layout.getBoundingBox(layoutText.indexOf("world") + 1).center
             onNode(LINK_EDITOR_EDITOR_TEXT_MATCHER).performTouchInput { click(plainCenter) }
             waitForIdle()
-            onNodeWithContentDescription("链接地址").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertDoesNotExist()
             onNode(LINK_EDITOR_EDITOR_TEXT_MATCHER).assertIsFocused()
         }
 
@@ -317,7 +318,7 @@ class TiptapLinkEditorOverlayTest {
             }
             waitForIdle()
             assertTrue(state.request == null)
-            onNodeWithContentDescription("链接地址").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertDoesNotExist()
         }
 
     @Test
@@ -334,7 +335,7 @@ class TiptapLinkEditorOverlayTest {
             state.requestOpen("https://old.example", autoFocusInput = true)
             waitForIdle()
 
-            val urlField = onNodeWithContentDescription("链接地址")
+            val urlField = onNodeWithContentDescription(ZhStrings.editorLinkAddressCd)
             urlField.assertIsFocused()
             urlField.assertTextContains("https://old.example")
             urlField.performTextInput("https://replacement.example")
@@ -364,8 +365,8 @@ class TiptapLinkEditorOverlayTest {
 
             state.requestOpen("https://old.example", autoFocusInput = false)
             waitForIdle()
-            onNodeWithContentDescription("链接地址").assertExists()
-            onNodeWithContentDescription("链接地址").assertIsNotFocused()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertExists()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertIsNotFocused()
             onNode(LINK_EDITOR_EDITOR_TEXT_MATCHER).assertIsFocused()
         }
 
@@ -382,13 +383,13 @@ class TiptapLinkEditorOverlayTest {
             waitForIdle()
             state.requestOpen("https://old.example")
             waitForIdle()
-            onNodeWithContentDescription("链接地址").assertExists()
-            onNodeWithContentDescription("链接地址").performTextReplacement("https://updated.example")
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertExists()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).performTextReplacement("https://updated.example")
             waitForIdle()
-            onNodeWithContentDescription("应用链接").performClick()
+            onNodeWithContentDescription(ZhStrings.editorLinkApply).performClick()
             waitForIdle()
 
-            onNodeWithContentDescription("链接地址").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertDoesNotExist()
             assertEquals(EditorSelection(8, 8), engine.selection)
             assertEquals(
                 listOf(
@@ -413,10 +414,10 @@ class TiptapLinkEditorOverlayTest {
             waitForIdle()
             state.requestOpen("https://old.example")
             waitForIdle()
-            onNodeWithContentDescription("移除链接").performClick()
+            onNodeWithContentDescription(ZhStrings.editorLinkRemove).performClick()
             waitForIdle()
 
-            onNodeWithContentDescription("链接地址").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertDoesNotExist()
             assertEquals(EditorSelection(8, 8), engine.selection)
             assertEquals(
                 listOf(TiptapText("Hello Example world")),
@@ -440,23 +441,23 @@ class TiptapLinkEditorOverlayTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("添加链接").performClick()
+            onNodeWithContentDescription(ZhStrings.editorToolbarLinkAdd).performClick()
             waitForIdle()
-            onNodeWithContentDescription("链接地址").assertIsFocused()
-            onNodeWithContentDescription("应用链接").assertIsNotEnabled()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertIsFocused()
+            onNodeWithContentDescription(ZhStrings.editorLinkApply).assertIsNotEnabled()
 
-            onNodeWithContentDescription("链接地址").performTextReplacement("javascript:alert(1)")
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).performTextReplacement("javascript:alert(1)")
             waitForIdle()
-            onNodeWithContentDescription("应用链接").performClick()
+            onNodeWithContentDescription(ZhStrings.editorLinkApply).performClick()
             waitForIdle()
-            onNodeWithText("仅支持 http、https、mailto、tel 或相对链接").assertExists()
+            onNodeWithText(ZhStrings.editorLinkErrorScheme).assertExists()
             assertFalse(engine.isMarkTypeActive(EditorMarkKind.LINK.type))
 
-            onNodeWithContentDescription("链接地址").performTextReplacement("https://new.example")
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).performTextReplacement("https://new.example")
             waitForIdle()
-            onNodeWithContentDescription("应用链接").performClick()
+            onNodeWithContentDescription(ZhStrings.editorLinkApply).performClick()
             waitForIdle()
-            onNodeWithContentDescription("链接地址").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertDoesNotExist()
             assertEquals(EditorSelection(0, 5), engine.selection)
             assertEquals(
                 listOf(TiptapText("Hello", listOf(TiptapMark.Link("https://new.example")))),
@@ -485,11 +486,11 @@ class TiptapLinkEditorOverlayTest {
             waitForIdle()
             state.requestOpen(originalLink.href)
             waitForIdle()
-            onNodeWithContentDescription("链接地址").performTextReplacement("javascript:alert(1)")
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).performTextReplacement("javascript:alert(1)")
             waitForIdle()
-            onNodeWithContentDescription("应用链接").performClick()
+            onNodeWithContentDescription(ZhStrings.editorLinkApply).performClick()
             waitForIdle()
-            onNodeWithText("仅支持 http、https、mailto、tel 或相对链接").assertExists()
+            onNodeWithText(ZhStrings.editorLinkErrorScheme).assertExists()
             assertEquals(
                 listOf(TiptapText("Example", listOf(originalLink))),
                 (engine.tiptapDocument.blocks.single() as TiptapParagraph).content.let { content ->
@@ -497,11 +498,11 @@ class TiptapLinkEditorOverlayTest {
                 },
             )
 
-            onNodeWithContentDescription("链接地址").performTextReplacement("https://new.example")
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).performTextReplacement("https://new.example")
             waitForIdle()
-            onNodeWithContentDescription("应用链接").performClick()
+            onNodeWithContentDescription(ZhStrings.editorLinkApply).performClick()
             waitForIdle()
-            onNodeWithContentDescription("链接地址").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertDoesNotExist()
             val updatedLink =
                 TiptapMark.Link(
                     href = "https://new.example",
@@ -542,10 +543,10 @@ class TiptapLinkEditorOverlayTest {
             waitForIdle()
             state.requestOpen("https://old.example", autoFocusInput = true)
             waitForIdle()
-            onNodeWithContentDescription("打开链接").performClick()
+            onNodeWithContentDescription(ZhStrings.editorLinkOpen).performClick()
             waitForIdle()
             assertEquals(listOf("https://old.example"), opened)
-            onNodeWithContentDescription("链接地址").assertExists()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertExists()
         }
 
     @Test
@@ -564,12 +565,12 @@ class TiptapLinkEditorOverlayTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("编辑链接").performClick()
+            onNodeWithContentDescription(ZhStrings.editorToolbarLinkEdit).performClick()
             waitForIdle()
-            onNodeWithContentDescription("链接地址").assertIsFocused()
-            onNodeWithContentDescription("链接地址").performKeyInput { pressKey(Key.Escape) }
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertIsFocused()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).performKeyInput { pressKey(Key.Escape) }
             waitForIdle()
-            onNodeWithContentDescription("链接地址").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertDoesNotExist()
             onNode(LINK_EDITOR_EDITOR_TEXT_MATCHER).assertIsFocused()
         }
 
@@ -584,14 +585,14 @@ class TiptapLinkEditorOverlayTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("编辑链接").assertDoesNotExist()
-            onNodeWithContentDescription("更多格式").performClick()
+            onNodeWithContentDescription(ZhStrings.editorToolbarLinkEdit).assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).performClick()
             waitForIdle()
-            onNodeWithText("编辑链接").performClick()
+            onNodeWithText(ZhStrings.editorToolbarLinkEdit).performClick()
             waitForIdle()
 
-            onNodeWithContentDescription("链接地址").assertExists()
-            onNodeWithContentDescription("链接地址").assertIsDisplayed()
-            onNodeWithContentDescription("链接地址").assertIsFocused()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertExists()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertIsDisplayed()
+            onNodeWithContentDescription(ZhStrings.editorLinkAddressCd).assertIsFocused()
         }
 }

@@ -18,6 +18,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceStatus
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceSummary
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceWorkspace
+import com.github.woodsmarshes.chat.core.contract.dto.article.volumeCount
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.model.error.ArticleError
@@ -182,7 +183,7 @@ class ArticleSpaceRepository {
             description = visibleManifest.description,
             owner = author,
             chapterCount = visibleManifest.entries.count { it.articleId != null },
-            volumeCount = visibleManifest.entries.count { it.articleId == null && it.parentId == null },
+            volumeCount = visibleManifest.volumeCount(),
             updatedAt = space[ArticleSpaces.updatedAt],
             status = status,
             isPublic = visibleManifest.isPublic,

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Block
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
@@ -58,8 +59,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,7 +95,8 @@ import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
 import com.github.woodsmarshes.chat.core.ui.components.ChatAppCard
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.avatar.UserAvatar
-import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarHost
+import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarState
+import com.github.woodsmarshes.chat.core.ui.components.feedback.SnackbarType
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
 import com.github.woodsmarshes.chat.core.ui.components.item.SectionHeader
 import com.github.woodsmarshes.chat.core.ui.components.item.SettingsItem
@@ -131,7 +131,7 @@ import top.yukonga.miuix.kmp.basic.RadioButton as MiuixRadioButton
 @Composable
 internal fun AboutSettingsContent(
     onOpenLicenses: () -> Unit,
-    snackbarHostState: SnackbarHostState,
+    snackbarState: AppSnackbarState,
 ) {
     val strings = LocalStrings.current
     val serverEndpointProvider = koinInject<ServerEndpointProvider>()
@@ -192,10 +192,10 @@ internal fun AboutSettingsContent(
             modifier =
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .clickable {
+                    .clickable(role = Role.Button) {
                         scope.launch {
                             runCatching { clipboard.setPlainText(fullVersionText) }
-                            snackbarHostState.showSnackbar(strings.copied)
+                            snackbarState.show(strings.copied, SnackbarType.SUCCESS)
                         }
                     },
         ) {
@@ -236,7 +236,7 @@ internal fun AboutSettingsContent(
                     onClick = {
                         scope.launch {
                             runCatching { clipboard.setPlainText(AppBuildInfo.versionName) }
-                            snackbarHostState.showSnackbar(strings.copied)
+                            snackbarState.show(strings.copied, SnackbarType.SUCCESS)
                         }
                     },
                     trailingIcon = Icons.Default.ContentCopy,
@@ -255,7 +255,7 @@ internal fun AboutSettingsContent(
                             runCatching {
                                 clipboard.setPlainText("${AppBuildInfo.versionCode} (${AppBuildInfo.gitRevision})")
                             }
-                            snackbarHostState.showSnackbar(strings.copied)
+                            snackbarState.show(strings.copied, SnackbarType.SUCCESS)
                         }
                     },
                     trailingIcon = Icons.Default.ContentCopy,
@@ -342,7 +342,7 @@ internal fun AboutSettingsContent(
                             strings.openSourceLicensesDesc
                         },
                     onClick = onOpenLicenses,
-                    trailingIcon = Icons.Default.ChevronRight,
+                    trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 )
             }
         }
@@ -392,8 +392,14 @@ private fun AboutInfoRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                    .padding(horizontal = 20.dp, vertical = 11.dp),
+                    .heightIn(min = 48.dp)
+                    .then(
+                        if (onClick != null) {
+                            Modifier.clickable(role = Role.Button, onClick = onClick)
+                        } else {
+                            Modifier
+                        },
+                    ).padding(horizontal = 20.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(

@@ -2,6 +2,7 @@ package com.github.woodsmarshes.chat.core.ui.components.item
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,7 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -27,6 +28,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -151,7 +156,7 @@ fun SettingsItem(
                 trailing()
             } else if (onClick != null) {
                 Icon(
-                    imageVector = Icons.Default.ChevronRight,
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -198,7 +203,10 @@ fun SettingsItemWithSwitch(
         BasicComponent(
             title = title,
             summary = subtitle,
-            modifier = modifier.fillMaxWidth(),
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .semantics { toggleableState = ToggleableState(checked) },
             onClick = { onCheckedChange(!checked) },
             role = Role.Switch,
             startAction = {
@@ -210,10 +218,14 @@ fun SettingsItemWithSwitch(
                 )
             },
             endActions = {
-                MiuixSwitch(
-                    checked = checked,
-                    onCheckedChange = onCheckedChange,
-                )
+                // The row owns the single switch semantics node; the trailing visual
+                // switch is display-only and hides its duplicate semantics subtree.
+                Box(modifier = Modifier.clearAndSetSemantics {}) {
+                    MiuixSwitch(
+                        checked = checked,
+                        onCheckedChange = null,
+                    )
+                }
             },
         )
     } else {

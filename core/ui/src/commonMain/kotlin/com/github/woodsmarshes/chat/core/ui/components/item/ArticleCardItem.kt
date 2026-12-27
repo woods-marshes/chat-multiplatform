@@ -31,12 +31,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -204,29 +214,45 @@ fun ArticleCardItem(
                 },
             ).then(
                 if (hasMenu) {
-                    Modifier.pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.type == PointerEventType.Press) {
-                                    event.changes
-                                        .firstOrNull()
-                                        ?.position
-                                        ?.let { pressOffset = it }
-                                    if (event.buttons.isSecondaryPressed) {
-                                        menuExpanded = true
-                                        event.changes.forEach { it.consume() }
+                    Modifier
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.type == PointerEventType.Press) {
+                                        event.changes
+                                            .firstOrNull()
+                                            ?.position
+                                            ?.let { pressOffset = it }
+                                        if (event.buttons.isSecondaryPressed) {
+                                            menuExpanded = true
+                                            event.changes.forEach { it.consume() }
+                                        }
                                     }
                                 }
                             }
+                        }.onPreviewKeyEvent { event ->
+                            val isMenuKey =
+                                event.key == Key.Menu ||
+                                    (event.key == Key.F10 && event.isShiftPressed)
+                            if (hasMenu && event.type == KeyEventType.KeyDown && isMenuKey) {
+                                pressOffset = Offset.Zero
+                                menuExpanded = true
+                                true
+                            } else {
+                                false
+                            }
                         }
-                    }
                 } else {
                     Modifier
                 },
             ).then(
                 if (selectionMode) {
-                    Modifier.semantics { this.selected = checked }
+                    Modifier.semantics {
+                        this.selected = checked
+                        role = Role.Checkbox
+                        toggleableState = ToggleableState(checked)
+                    }
                 } else {
                     Modifier
                 },

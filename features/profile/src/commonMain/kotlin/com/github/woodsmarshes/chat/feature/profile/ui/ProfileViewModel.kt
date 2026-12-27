@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.profile.ui
 
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.michaelbull.result.onErr
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
+@Stable
 class ProfileViewModel(
     userId: String,
     private val userRepository: UserRepository,

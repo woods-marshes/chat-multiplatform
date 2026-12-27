@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
+import com.github.woodsmarshes.chat.lyricist.ZhStrings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -32,6 +33,7 @@ class ArticleProposalConflictTest {
             validateConflictResolutions(
                 listOf(titleConflict, conflict("excerpt")),
                 mapOf("title" to ConflictChoice("main"), "excerpt" to ConflictChoice("manual", "\"摘要\"")),
+                ZhStrings,
             )
         assertTrue(validation.allChosen)
         assertTrue(validation.errors.isEmpty())
@@ -53,6 +55,7 @@ class ArticleProposalConflictTest {
             validateConflictResolutions(
                 listOf(conflict("text:block-1")),
                 mapOf("text:block-1" to ConflictChoice("proposal")),
+                ZhStrings,
             )
         assertTrue(proposalOnly.errors.isEmpty())
         val proposalResolutions = assertNotNull(proposalOnly.resolutions)
@@ -69,7 +72,7 @@ class ArticleProposalConflictTest {
 
     @Test
     fun reportsMissingAndInvalidManualResolutions() {
-        val missing = validateConflictResolutions(listOf(conflict("title")), emptyMap())
+        val missing = validateConflictResolutions(listOf(conflict("title")), emptyMap(), ZhStrings)
         assertEquals(false, missing.allChosen)
         assertNull(missing.resolutions)
         assertTrue(missing.errors.isEmpty())
@@ -78,6 +81,7 @@ class ArticleProposalConflictTest {
             validateConflictResolutions(
                 listOf(conflict("title")),
                 mapOf("title" to ConflictChoice("manual", "{broken")),
+                ZhStrings,
             )
         assertNotNull(invalidJson.errors["title"])
 
@@ -89,6 +93,7 @@ class ArticleProposalConflictTest {
                     "order:document" to ConflictChoice("manual", "[1, 2]"),
                     "block:123" to ConflictChoice("manual", "\"not a block\""),
                 ),
+                ZhStrings,
             )
         assertNotNull(invalidShape.errors["title"])
         assertNotNull(invalidShape.errors["order:document"])
@@ -117,7 +122,7 @@ class ArticleProposalConflictTest {
                 .filterNot { (key, _) -> key == "title" }
                 .associate { (key, value) -> key to ConflictChoice("manual", value) }
                 .plus("title" to ConflictChoice("main"))
-        val validation = validateConflictResolutions(conflicts, choices)
+        val validation = validateConflictResolutions(conflicts, choices, ZhStrings)
         assertTrue(validation.allChosen)
         assertTrue(validation.errors.isEmpty(), "unexpected errors: ${validation.errors}")
 
@@ -135,6 +140,7 @@ class ArticleProposalConflictTest {
                 validateConflictResolutions(
                     listOf(conflict(key)),
                     mapOf(key to ConflictChoice("manual", value)),
+                    ZhStrings,
                 )
             assertNotNull(result.errors[key], "expected $key to reject $value")
         }
@@ -146,6 +152,7 @@ class ArticleProposalConflictTest {
             validateConflictResolutions(
                 listOf(conflict("title")),
                 mapOf("title" to ConflictChoice("other")),
+                ZhStrings,
             )
         assertNotNull(validation.errors["title"])
         assertTrue(validation.allChosen)

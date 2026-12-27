@@ -144,7 +144,7 @@ class ArticleSpaceApi(
     suspend fun feed(
         cursor: ArticleFeedCursor?,
         tag: String?,
-        standalone: Boolean = false,
+        standalone: Boolean = true,
     ): ArticleFeedPage =
         client
             .get(

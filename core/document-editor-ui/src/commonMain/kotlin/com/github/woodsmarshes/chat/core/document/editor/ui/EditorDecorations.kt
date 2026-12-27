@@ -262,6 +262,10 @@ internal fun DrawScope.drawEditorDecorations(
     textMeasurer: TextMeasurer,
     copiedCodeBlockId: String? = null,
     markerWidthsPx: Map<String, Float> = emptyMap(),
+    copyLabel: String,
+    copiedLabel: String,
+    visibleTopPx: Float = 0f,
+    visibleBottomPx: Float = Float.MAX_VALUE,
 ) {
     val textLength = layout.layoutInput.text.length
     if (textLength == 0) return
@@ -293,6 +297,7 @@ internal fun DrawScope.drawEditorDecorations(
         }
 
     for (bar in collectEditorQuoteBars(plan, layout)) {
+        if (bar.bottom < visibleTopPx || bar.top > visibleBottomPx) continue
         val x = (originX + bar.left).coerceIn(originX, (originX + contentWidth - barWidthPx).coerceAtLeast(originX))
         drawRoundRect(
             color = colors.quoteBar,
@@ -305,6 +310,7 @@ internal fun DrawScope.drawEditorDecorations(
     for (chrome in plan.codeBlocks) {
         val line = plan.lines.getOrNull(chrome.lineIndex) ?: continue
         val metrics = codeChromeMetrics(chrome, line, layout, style, density, layoutDirection) ?: continue
+        if (metrics.cardBottom < visibleTopPx || metrics.cardTop > visibleBottomPx) continue
         val cardWidth = (metrics.cardRight - metrics.cardLeft).coerceAtLeast(0f)
         val cardHeight = (metrics.cardBottom - metrics.cardTop).coerceAtLeast(0f)
         if (cardWidth > 0f && cardHeight > 0f) {
@@ -343,7 +349,7 @@ internal fun DrawScope.drawEditorDecorations(
                 style.codeBlock.languageStyle.copy(
                     color = if (copied) colors.codeActionCopiedForeground else colors.codeActionForeground,
                 )
-            val measure = textMeasurer.measure(if (copied) "已复制" else "复制", labelStyle)
+            val measure = textMeasurer.measure(if (copied) copiedLabel else copyLabel, labelStyle)
             val labelX = actionRect.left + (actionRect.width - measure.size.width) / 2f
             val labelY = actionRect.top + (actionRect.height - measure.size.height) / 2f
             drawText(measure, topLeft = Offset(labelX, labelY))
@@ -355,6 +361,7 @@ internal fun DrawScope.drawEditorDecorations(
         val range = visualLineRange(layout, line.displayStart, line.displayEnd, textLength)
         val top = layout.getLineTop(range.first)
         val firstLineHeight = layout.getLineBottom(range.first) - top
+        if (top + firstLineHeight < visibleTopPx || top > visibleBottomPx) continue
 
         val marker = presentation.listMarker
         if (marker != null) {
@@ -424,6 +431,7 @@ internal fun DrawScope.drawEditorDecorations(
         val visualLine = layout.getLineForOffset(offset.coerceIn(0, textLength - 1))
         val lineTop = layout.getLineTop(visualLine)
         val lineBottom = layout.getLineBottom(visualLine)
+        if (lineBottom < visibleTopPx || lineTop > visibleBottomPx) continue
         when (atom.presentation.block) {
             is TiptapHorizontalRule -> {
                 val y = (lineTop + lineBottom) / 2f

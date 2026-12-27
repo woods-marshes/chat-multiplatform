@@ -63,7 +63,6 @@ val ArticleCard =
 
 private fun formatTimestamp(instant: kotlin.time.Instant): String =
     try {
-        // 🟢 kotlinx-datetime 在最新版本中已能原生直接处理 kotlin.time.Instant，省去繁琐转换
         val dt = instant.toLocalDateTime(TimeZone.currentSystemDefault())
         "${dt.year}-${dt.month.number.toString().padStart(2, '0')}-${dt.day.toString().padStart(2, '0')}"
     } catch (e: Exception) {

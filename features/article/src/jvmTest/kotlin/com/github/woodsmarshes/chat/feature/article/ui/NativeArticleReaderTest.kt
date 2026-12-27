@@ -1,6 +1,7 @@
 package com.github.woodsmarshes.chat.feature.article.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -785,20 +786,14 @@ class NativeArticleReaderTest {
     @Test
     fun selectionToolCommentButtonOpensFilteredComments() =
         runComposeUiTest {
-            val narrowWindow =
-                object : WindowInfo {
-                    override val isWindowFocused: Boolean = true
-                    override val containerSize: IntSize = IntSize(360, 800)
-                }
             var selectionState: SelectionState? = null
             setContent {
                 CompositionLocalProvider(
                     LocalThemeConfig provides ThemeConfig(ThemeBrand.MATERIAL3, DarkThemeConfig.LIGHT),
-                    LocalWindowInfo provides narrowWindow,
                 ) {
                     MaterialTheme(colorScheme = lightColorScheme()) {
                         NativeArticleDiscussion(
-                            modifier = Modifier,
+                            modifier = Modifier.width(360.dp).fillMaxHeight(),
                             view = AnnotationView(annotations = emptyList(), canWrite = true),
                             execute = { true },
                         ) { readerModifier, onBarVisible, onTool, onOpenComments ->
@@ -1332,19 +1327,13 @@ class NativeArticleReaderTest {
                     commenters = listOf(Uuid.random()),
                 )
             val view = AnnotationView(annotations = listOf(annotation), canWrite = true)
-            val narrowWindow =
-                object : WindowInfo {
-                    override val isWindowFocused: Boolean = true
-                    override val containerSize: IntSize = IntSize(360, 800)
-                }
             setContent {
                 CompositionLocalProvider(
                     LocalThemeConfig provides ThemeConfig(ThemeBrand.MATERIAL3, DarkThemeConfig.LIGHT),
-                    LocalWindowInfo provides narrowWindow,
                 ) {
                     MaterialTheme(colorScheme = lightColorScheme()) {
                         NativeArticleDiscussion(
-                            modifier = Modifier,
+                            modifier = Modifier.width(360.dp).fillMaxHeight(),
                             view = view,
                             execute = { true },
                         ) { readerModifier, _, _, onOpenComments ->

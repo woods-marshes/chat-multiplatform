@@ -9,6 +9,7 @@ import com.github.woodsmarshes.web.components.formatAdminTime
 import com.github.woodsmarshes.web.components.userRoleLabel
 import com.github.woodsmarshes.web.storage.AdminRepository
 import com.github.woodsmarshes.web.storage.describeAdminError
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import react.FC
 import react.Key
 import react.Props
@@ -94,14 +95,14 @@ val AdminUsersPage =
 
             div {
                 className = ClassName("toolbar")
-                h2 { +"用户管理" }
+                h2 { +articleText("Users") }
             }
 
             div {
                 className = ClassName("admin-filter-bar")
                 input {
                     className = ClassName("auth-input admin-filter-input")
-                    placeholder = "关键词（用户名/邮箱）"
+                    placeholder = articleText("Keyword (username/email)")
                     value = keyword
                     onChange = { event -> keyword = event.target.value.unsafeCast<String>() }
                 }
@@ -111,7 +112,7 @@ val AdminUsersPage =
                     onChange = { event -> roleSel = event.target.value.unsafeCast<String>() }
                     option {
                         value = ""
-                        +"全部角色"
+                        +articleText("All roles")
                     }
                     option {
                         value = "ADMIN"
@@ -136,15 +137,15 @@ val AdminUsersPage =
                     onChange = { event -> bannedSel = event.target.value.unsafeCast<String>() }
                     option {
                         value = ""
-                        +"全部状态"
+                        +articleText("All statuses")
                     }
                     option {
                         value = "false"
-                        +"正常"
+                        +articleText("Normal")
                     }
                     option {
                         value = "true"
-                        +"已封禁"
+                        +articleText("Banned")
                     }
                 }
                 button {
@@ -158,7 +159,7 @@ val AdminUsersPage =
                                 page = 1,
                             )
                     }
-                    +"查询"
+                    +articleText("Search")
                 }
             }
 
@@ -182,7 +183,7 @@ val AdminUsersPage =
                     if (items.isEmpty()) {
                         div {
                             className = ClassName("empty-state")
-                            p { +"没有匹配的用户" }
+                            p { +articleText("No matching users") }
                         }
                     } else {
                         div {
@@ -191,12 +192,12 @@ val AdminUsersPage =
                                 className = ClassName("admin-table")
                                 thead {
                                     tr {
-                                        th { +"用户" }
-                                        th { +"角色" }
-                                        th { +"状态" }
-                                        th { +"活跃登录会话" }
-                                        th { +"注册时间" }
-                                        th { +"操作" }
+                                        th { +articleText("User") }
+                                        th { +articleText("Role") }
+                                        th { +articleText("Status") }
+                                        th { +articleText("Active sign-in sessions") }
+                                        th { +articleText("Registered") }
+                                        th { +articleText("Actions") }
                                     }
                                 }
                                 tbody {
@@ -230,12 +231,12 @@ val AdminUsersPage =
                                                 if (u.bannedAt != null) {
                                                     span {
                                                         className = ClassName("admin-badge admin-badge-banned")
-                                                        +"已封禁"
+                                                        +articleText("Banned")
                                                     }
                                                 } else {
                                                     span {
                                                         className = ClassName("admin-badge admin-badge-normal")
-                                                        +"正常"
+                                                        +articleText("Normal")
                                                     }
                                                 }
                                             }
@@ -249,7 +250,7 @@ val AdminUsersPage =
                                                         event.preventDefault()
                                                         Router.navigate("/admin/users/${u.id}")
                                                     }
-                                                    +"详情"
+                                                    +articleText("Details")
                                                 }
                                             }
                                         }

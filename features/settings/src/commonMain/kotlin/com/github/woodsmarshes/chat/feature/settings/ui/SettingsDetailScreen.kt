@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
@@ -58,8 +57,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,6 +93,9 @@ import com.github.woodsmarshes.chat.core.ui.components.ChatAppCard
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.avatar.UserAvatar
 import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarHost
+import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarState
+import com.github.woodsmarshes.chat.core.ui.components.feedback.SnackbarType
+import com.github.woodsmarshes.chat.core.ui.components.feedback.rememberAppSnackbarState
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
 import com.github.woodsmarshes.chat.core.ui.components.item.SectionHeader
 import com.github.woodsmarshes.chat.core.ui.components.item.SettingsItem
@@ -144,12 +144,17 @@ fun SettingsDetailScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
     val inMultiPane = isInListDetailScene()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarState = rememberAppSnackbarState()
 
     LaunchedEffect(uiState.profileMessage, uiState.profileError) {
-        val message = uiState.profileMessage ?: uiState.profileError
-        if (message != null) {
-            snackbarHostState.showSnackbar(message)
+        val message = uiState.profileMessage
+        val error = uiState.profileError
+        val text = message ?: error
+        if (text != null) {
+            snackbarState.show(
+                text,
+                if (message != null) SnackbarType.SUCCESS else SnackbarType.ERROR,
+            )
             viewModel.clearProfileFeedback()
         }
     }
@@ -178,7 +183,7 @@ fun SettingsDetailScreen(
                 onBackClick = onBack,
             )
         },
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
+        snackbarHost = { AppSnackbarHost(snackbarState) },
     ) { padding ->
         Box(
             modifier =
@@ -197,7 +202,7 @@ fun SettingsDetailScreen(
                         onSaveProfile = viewModel::saveProfile,
                         onUploadAvatar = viewModel::uploadAvatar,
                         onLogout = onLogout,
-                        snackbarHostState = snackbarHostState,
+                        snackbarState = snackbarState,
                     )
                 }
 
@@ -228,7 +233,7 @@ fun SettingsDetailScreen(
                 SettingsCategory.ABOUT -> {
                     AboutSettingsContent(
                         onOpenLicenses = onOpenLicenses,
-                        snackbarHostState = snackbarHostState,
+                        snackbarState = snackbarState,
                     )
                 }
 

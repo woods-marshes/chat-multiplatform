@@ -2,7 +2,6 @@ package com.github.woodsmarshes.chat.feature.article.ui.space
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,12 +10,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,15 +37,12 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceArticleChoice
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceManifest
 import com.github.woodsmarshes.chat.core.contract.dto.article.outline
+import com.github.woodsmarshes.chat.core.contract.dto.article.volumeChapterCounts
 import com.github.woodsmarshes.chat.core.ui.components.AppTextField
 import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
 import com.github.woodsmarshes.chat.core.ui.components.ButtonStyle
 import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.number
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /** Single-field dialog used for creating a book and naming volumes or chapters. */
@@ -99,12 +99,10 @@ internal fun SpaceArticlePickerDialog(
     val alreadyAdded = remember(draft.entries) { draft.entries.mapNotNull { it.articleId }.toSet() }
     val articles =
         remember(choices, query) {
-            val seen = mutableSetOf<Uuid>()
+            val trimmed = query.trim()
             choices
-                .filter { choice ->
-                    seen.add(choice.articleId) &&
-                        (query.isBlank() || choice.title.contains(query.trim(), ignoreCase = true))
-                }
+                .distinctBy { it.articleId }
+                .filter { choice -> trimmed.isEmpty() || choice.title.contains(trimmed, ignoreCase = true) }
         }
     SpaceDialog(
         title = strings.spaceAddChapter,
@@ -149,6 +147,7 @@ internal fun SpaceArticlePickerDialog(
                         subtitle = subtitle,
                         selected = false,
                         enabled = !added,
+                        role = Role.Button,
                         onClick = { onSelect(choice) },
                     )
                 }
@@ -222,7 +221,7 @@ internal fun SpaceVersionPickerDialog(
             SpaceNotice(text = strings.spaceNoAvailableArticles)
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(versions, key = { it.revisionId.toString() }) { choice ->
@@ -246,9 +245,13 @@ internal fun SpaceMoveChapterDialog(
     onDismiss: () -> Unit,
 ) {
     val strings = LocalStrings.current
+    val volumeCounts = remember(draft.entries) { draft.volumeChapterCounts() }
     val volumes =
         remember(draft.entries) {
-            draft.outline().filter { (depth, item) -> depth == 0 && item.articleId == null }.map { it.second }
+            draft
+                .outline()
+                .filter { (_, item) -> item.articleId == null }
+                .map { (depth, item) -> item to depth }
         }
     SpaceDialog(
         title = strings.spaceMoveToTitle,
@@ -257,22 +260,30 @@ internal fun SpaceMoveChapterDialog(
         dismissLabel = strings.cancel,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+                    .selectableGroup(),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             SpaceSelectableRow(
                 title = strings.spaceMoveToRoot,
                 selected = entry.parentId == null,
+                enabled = entry.parentId != null,
                 onClick = { onMove(null) },
             )
-            volumes.forEach { volume ->
+            volumes.forEach { (volume, depth) ->
                 SpaceSelectableRow(
                     title = volume.label,
                     subtitle =
                         strings.spaceVolumeChapterCount(
-                            draft.entries.count { it.parentId == volume.id && it.articleId != null }.toString(),
+                            (volumeCounts[volume.id] ?: 0).toString(),
                         ),
                     selected = entry.parentId == volume.id,
+                    enabled = entry.parentId != volume.id,
+                    modifier = Modifier.padding(start = (depth * 12).dp),
                     onClick = { onMove(volume.id) },
                 )
             }
@@ -288,16 +299,29 @@ internal fun SpaceSelectableRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     enabled: Boolean = true,
+    role: Role = Role.RadioButton,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val container = if (selected) spaceSelectedColor() else spaceControlTrackColor().copy(alpha = 0.55f)
     val content = if (selected) spaceOnSelectedColor() else spaceOnSurfaceColor()
+    val interaction =
+        if (role == Role.RadioButton) {
+            Modifier.selectable(
+                selected = selected,
+                enabled = enabled,
+                role = role,
+                onClick = onClick,
+            )
+        } else {
+            Modifier.clickable(enabled = enabled, role = role, onClick = onClick)
+        }
     Surface(
         modifier =
             modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(enabled = enabled, onClick = onClick),
+                .heightIn(min = 48.dp)
+                .then(interaction),
         shape = RoundedCornerShape(12.dp),
         color = container,
         contentColor = content,
@@ -337,26 +361,4 @@ internal fun SpaceSelectableRow(
             }
         }
     }
-}
-
-@Composable
-internal fun SpaceNoticeButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    ChatAppButton(
-        onClick = onClick,
-        label = label,
-        style = ButtonStyle.TEXT,
-        size = ButtonSize.SM,
-        modifier = modifier,
-    )
-}
-
-internal fun formatSpaceDate(instant: Instant): String {
-    val local = instant.toLocalDateTime(TimeZone.currentSystemDefault())
-
-    fun Int.two() = toString().padStart(2, '0')
-    return "${local.year}-${local.month.number.two()}-${local.day.two()} ${local.hour.two()}:${local.minute.two()}"
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.model.ThemeBrand
 import com.github.woodsmarshes.chat.core.ui.theme.LocalThemeConfig
 import com.github.woodsmarshes.chat.core.ui.theme.ThemeConfig
+import com.github.woodsmarshes.chat.lyricist.ZhStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -58,11 +59,11 @@ class ArticleWorkspaceUiTest {
                 }
             }
             waitForIdle()
-            onNodeWithText("创建第一个协作提案").assertExists()
-            onNodeWithText("从主线版本创建提案").assertExists()
-            onNodeWithText("邀请编辑者修改并送审").assertExists()
-            onNodeWithText("审阅通过，预览合并回主线").assertExists()
-            onNodeWithText("新建提案").performClick()
+            onNodeWithText(ZhStrings.articleProposalEmptyCreateTitle).assertExists()
+            onNodeWithText(ZhStrings.articleProposalEmptyStepCreate).assertExists()
+            onNodeWithText(ZhStrings.articleProposalEmptyStepInvite).assertExists()
+            onNodeWithText(ZhStrings.articleProposalEmptyStepMerge).assertExists()
+            onNodeWithText(ZhStrings.articleProposalNew).performClick()
             assertEquals(1, created)
             assertEquals(0, returned)
         }
@@ -96,8 +97,8 @@ class ArticleWorkspaceUiTest {
                 }
             }
             waitForIdle()
-            onNodeWithText("先保存一个主线版本").assertExists()
-            onNodeWithText("返回编辑器保存版本").performClick()
+            onNodeWithText(ZhStrings.articleProposalEmptySaveFirstTitle).assertExists()
+            onNodeWithText(ZhStrings.articleProposalEmptyReturnToEditor).performClick()
             assertEquals(0, created)
             assertEquals(1, returned)
         }
@@ -120,9 +121,9 @@ class ArticleWorkspaceUiTest {
                 }
             }
             waitForIdle()
-            onNodeWithText("无法查看此提案").assertExists()
-            onNodeWithText("新建提案").assertDoesNotExist()
-            onNodeWithText("关闭").performClick()
+            onNodeWithText(ZhStrings.articleProposalCannotViewTitle).assertExists()
+            onNodeWithText(ZhStrings.articleProposalNew).assertDoesNotExist()
+            onNodeWithText(ZhStrings.dismiss).performClick()
             assertEquals(1, returned)
         }
 
@@ -149,7 +150,9 @@ class ArticleWorkspaceUiTest {
             }
             waitForIdle()
             onNodeWithText("历史版本 12-20 14:30 → 当前草稿").assertExists()
-            onNodeWithText("+1 新增 · −1 删除 · 绿色 + 为新增，红色 − 为删除。").assertExists()
+            onNodeWithText(
+                "${ZhStrings.articleHistoryDiffChangeCounts("1", "1")} · ${ZhStrings.articleHistoryDiffLegend}",
+            ).assertExists()
             onNodeWithText("新增段落").assertExists()
             onNodeWithText("删除段落").assertExists()
             onNodeWithText("移动段落：A").assertExists()
@@ -162,7 +165,7 @@ class ArticleWorkspaceUiTest {
             setContent {
                 TestTheme(ThemeBrand.MIUIX) {
                     WorkspaceUnderlineTabs(
-                        tabs = listOf("差异", "正文"),
+                        tabs = listOf(ZhStrings.articleHistoryViewDiff, ZhStrings.articleHistoryViewContent),
                         selectedIndex = selectedIndex,
                         onTabSelected = { selectedIndex = it },
                         modifier = Modifier.testTag("tabs"),
@@ -170,11 +173,11 @@ class ArticleWorkspaceUiTest {
                 }
             }
             waitForIdle()
-            onNodeWithText("差异").assertIsSelected()
-            onNodeWithText("正文").performClick()
+            onNodeWithText(ZhStrings.articleHistoryViewDiff).assertIsSelected()
+            onNodeWithText(ZhStrings.articleHistoryViewContent).performClick()
             waitForIdle()
             assertEquals(1, selectedIndex)
             onNodeWithTag("tabs").assertExists()
-            onNodeWithText("正文").assertIsSelected()
+            onNodeWithText(ZhStrings.articleHistoryViewContent).assertIsSelected()
         }
 }

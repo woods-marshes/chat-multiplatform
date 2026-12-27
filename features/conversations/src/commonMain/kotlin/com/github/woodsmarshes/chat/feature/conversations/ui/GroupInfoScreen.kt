@@ -40,8 +40,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -69,6 +70,8 @@ import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.RoleMicroBadge
 import com.github.woodsmarshes.chat.core.ui.components.avatar.UserAvatar
 import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarHost
+import com.github.woodsmarshes.chat.core.ui.components.feedback.SnackbarType
+import com.github.woodsmarshes.chat.core.ui.components.feedback.rememberAppSnackbarState
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
 import com.github.woodsmarshes.chat.core.ui.components.item.SectionHeader
 import com.github.woodsmarshes.chat.core.ui.components.item.SettingsItem
@@ -113,7 +116,7 @@ fun GroupInfoScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
     val inMultiPane = isInListDetailScene()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarState = rememberAppSnackbarState()
     val scope = rememberCoroutineScope()
 
     val isOwner = uiState.canChangeGroup && uiState.myRole == ConversationRole.OWNER
@@ -121,9 +124,14 @@ fun GroupInfoScreen(
     val canInvite = uiState.canChangeGroup && (isAdminOrOwner || uiState.settings.allowMemberInvite)
 
     LaunchedEffect(uiState.actionMessage, uiState.actionError) {
-        val msg = uiState.actionMessage ?: uiState.actionError
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
+        val message = uiState.actionMessage
+        val error = uiState.actionError
+        val text = message ?: error
+        if (text != null) {
+            snackbarState.show(
+                text,
+                if (message != null) SnackbarType.SUCCESS else SnackbarType.ERROR,
+            )
             viewModel.clearFeedback()
         }
     }
@@ -169,7 +177,7 @@ fun GroupInfoScreen(
                 },
             )
         },
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
+        snackbarHost = { AppSnackbarHost(snackbarState) },
     ) { padding ->
         when {
             uiState.notFound -> {
@@ -244,18 +252,26 @@ fun GroupInfoScreen(
                                         Box(
                                             modifier =
                                                 Modifier
-                                                    .size(36.dp)
+                                                    .minimumInteractiveComponentSize()
                                                     .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.primary)
-                                                    .clickable { avatarPickerLauncher.launch() },
-                                            contentAlignment = Alignment.Center,
+                                                    .clickable(role = Role.Button) { avatarPickerLauncher.launch() },
+                                            contentAlignment = Alignment.BottomEnd,
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.PhotoCamera,
-                                                contentDescription = strings.changeAvatar,
-                                                tint = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(18.dp),
-                                            )
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .size(36.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.PhotoCamera,
+                                                    contentDescription = strings.changeAvatar,
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.ui.components.AppAlertDialog
@@ -287,8 +289,12 @@ internal fun InviteFriendsDialog(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.small)
-                                .clickable { viewModel.toggleInviteSelection(friend.id) }
-                                .padding(vertical = 6.dp, horizontal = 4.dp),
+                                .heightIn(min = 48.dp)
+                                .toggleable(
+                                    value = isSelected,
+                                    role = Role.Checkbox,
+                                    onValueChange = { viewModel.toggleInviteSelection(friend.id) },
+                                ).padding(vertical = 6.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         UserAvatar(
@@ -310,7 +316,7 @@ internal fun InviteFriendsDialog(
                         }
                         Checkbox(
                             checked = isSelected,
-                            onCheckedChange = { viewModel.toggleInviteSelection(friend.id) },
+                            onCheckedChange = null,
                         )
                     }
                 }
@@ -378,7 +384,8 @@ internal fun TransferOwnershipDialog(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(MaterialTheme.shapes.small)
-                                .clickable { viewModel.onTransferCandidateSelected(candidate) }
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button) { viewModel.onTransferCandidateSelected(candidate) }
                                 .padding(vertical = 8.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

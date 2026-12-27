@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,14 +41,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +86,8 @@ import com.github.woodsmarshes.chat.core.ui.components.AppProgressIndicator
 import com.github.woodsmarshes.chat.core.ui.components.ChatConversationTopBar
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarHost
+import com.github.woodsmarshes.chat.core.ui.components.feedback.SnackbarType
+import com.github.woodsmarshes.chat.core.ui.components.feedback.rememberAppSnackbarState
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
 import com.github.woodsmarshes.chat.core.ui.components.item.ConversationItem
 import com.github.woodsmarshes.chat.core.ui.components.motion.AppMotion
@@ -171,7 +173,7 @@ private fun ChatScreenContent(
         }
     val coroutineScope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarState = rememberAppSnackbarState()
     val forwardTargets by viewModel.forwardTargets.collectAsStateWithLifecycle(initialValue = emptyList<ConversationUiModel>())
     val navigationEventState = rememberNavigationEventState(NavigationEventInfo.None)
     val strings = LocalStrings.current
@@ -183,7 +185,7 @@ private fun ChatScreenContent(
     // the state after display so a rotation does not replay the toast.
     LaunchedEffect(uiState.error) {
         uiState.error?.let { message ->
-            snackbarHostState.showSnackbar(message)
+            snackbarState.show(message, SnackbarType.ERROR)
             viewModel.consumeError()
         }
     }
@@ -272,13 +274,13 @@ private fun ChatScreenContent(
     }
 
     val showScrollToBottomFab by remember {
-        derivedStateOf {
+        computedStateOf {
             listState.firstVisibleItemIndex >= 5
         }
     }
 
     val isAtBottom by remember {
-        derivedStateOf {
+        computedStateOf {
             listState.firstVisibleItemIndex == 0
         }
     }
@@ -314,7 +316,7 @@ private fun ChatScreenContent(
             }
         }
     val menuContentCallback: @Composable (MessageUiModel, () -> Unit) -> Unit =
-        remember(viewModel, clipboard, snackbarHostState, coroutineScope, strings, isArchived) {
+        remember(viewModel, clipboard, snackbarState, coroutineScope, strings, isArchived) {
             { message: MessageUiModel, dismiss: () -> Unit ->
                 MessageContextMenu(
                     isText = message.content is TextContent,
@@ -331,7 +333,7 @@ private fun ChatScreenContent(
                                 } catch (_: Throwable) {
                                     // Clipboard access can be denied; still report the copy action.
                                 }
-                                snackbarHostState.showSnackbar(strings.copied)
+                                snackbarState.show(strings.copied, SnackbarType.SUCCESS)
                             }
                         }
                     },
@@ -350,7 +352,7 @@ private fun ChatScreenContent(
                 .onSuccess { bytes -> viewModel.sendMediaFile(file.name, bytes) }
                 .onFailure {
                     if (it is CancellationException) throw it
-                    snackbarHostState.showSnackbar(strings.mediaUploadFailed)
+                    snackbarState.show(strings.mediaUploadFailed, SnackbarType.ERROR)
                 }
         }
     }
@@ -369,8 +371,9 @@ private fun ChatScreenContent(
                 val bytes = viewModel.downloadFileContent(file)
                 val saved =
                     bytes != null && fileSaver(file.fileName, bytes, file.mimeType)
-                snackbarHostState.showSnackbar(
+                snackbarState.show(
                     if (saved) strings.fileDownloaded else strings.fileDownloadFailed,
+                    if (saved) SnackbarType.SUCCESS else SnackbarType.ERROR,
                 )
             } finally {
                 isDownloadingFile = false
@@ -380,7 +383,7 @@ private fun ChatScreenContent(
 
     val showUploadFailed: () -> Unit = {
         coroutineScope.launch {
-            snackbarHostState.showSnackbar(strings.mediaUploadFailed)
+            snackbarState.show(strings.mediaUploadFailed, SnackbarType.ERROR)
         }
     }
 
@@ -425,7 +428,7 @@ private fun ChatScreenContent(
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+            snackbarHost = { AppSnackbarHost(snackbarState) },
             topBar = {
                 if (uiState.selectionMode) {
                     ChatTopAppBar(
@@ -554,7 +557,7 @@ private fun ChatScreenContent(
                                 } catch (_: Throwable) {
                                     // Clipboard access can be denied; still report the copy action.
                                 }
-                                snackbarHostState.showSnackbar(strings.copied)
+                                snackbarState.show(strings.copied, SnackbarType.SUCCESS)
                             }
                         },
                         onForward = { viewModel.startForward(uiState.selectedMessages) },
@@ -728,7 +731,10 @@ private fun ChatScreenContent(
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         tonalElevation = 4.dp,
                         shadowElevation = 4.dp,
-                        modifier = Modifier.height(40.dp),
+                        modifier =
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .minimumInteractiveComponentSize(),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -935,7 +941,7 @@ private fun ForwardDialog(
         onDismiss = onDismiss,
         dismissEnabled = !isSending,
     ) {
-        LazyColumn(modifier = Modifier.height(320.dp)) {
+        LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
             items(targets, key = { it.id }) { conversation ->
                 ConversationItem(
                     conversation = conversation,

@@ -58,8 +58,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -95,7 +93,8 @@ import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
 import com.github.woodsmarshes.chat.core.ui.components.ChatAppCard
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.avatar.UserAvatar
-import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarHost
+import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarState
+import com.github.woodsmarshes.chat.core.ui.components.feedback.SnackbarType
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
 import com.github.woodsmarshes.chat.core.ui.components.item.SectionHeader
 import com.github.woodsmarshes.chat.core.ui.components.item.SettingsItem
@@ -134,7 +133,7 @@ internal fun ProfileEditContent(
     onSaveProfile: () -> Unit,
     onUploadAvatar: (ByteArray) -> Unit,
     onLogout: () -> Unit,
-    snackbarHostState: SnackbarHostState,
+    snackbarState: AppSnackbarState,
 ) {
     val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
@@ -146,14 +145,14 @@ internal fun ProfileEditContent(
             type = FileKitType.Image,
             mode = FileKitMode.Single,
             onError = { _ ->
-                scope.launch { snackbarHostState.showSnackbar(strings.avatarUploadFailed) }
+                scope.launch { snackbarState.show(strings.avatarUploadFailed, SnackbarType.ERROR) }
             },
             onResult = { file ->
                 if (file != null) {
                     scope.launch {
                         runCatching { file.readBytes() }
                             .onSuccess { bytes -> onUploadAvatar(bytes) }
-                            .onFailure { snackbarHostState.showSnackbar(strings.avatarUploadFailed) }
+                            .onFailure { snackbarState.show(strings.avatarUploadFailed, SnackbarType.ERROR) }
                     }
                 }
             },
@@ -333,7 +332,7 @@ internal fun ProfileEditContent(
                         onClick = {
                             scope.launch {
                                 runCatching { clipboard.setPlainText(uiState.userId) }
-                                snackbarHostState.showSnackbar(strings.copied)
+                                snackbarState.show(strings.copied, SnackbarType.SUCCESS)
                             }
                         },
                         trailing = {

@@ -22,6 +22,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceReviewState
 import com.github.woodsmarshes.chat.core.contract.dto.article.breadcrumb
 import com.github.woodsmarshes.chat.core.contract.dto.article.chapterNumbers
 import com.github.woodsmarshes.chat.core.contract.dto.article.outline
+import com.github.woodsmarshes.chat.core.data.repository.SpaceErrorScope
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenState
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
 import com.github.woodsmarshes.chat.core.ui.components.AppHorizontalDivider
@@ -39,6 +40,7 @@ internal fun SpaceReader(
     spaceId: Uuid,
     mode: SpaceMode,
     entryId: Uuid?,
+    releaseId: Uuid?,
     state: SpaceScreenState,
     controller: SpaceScreenStateHolder,
     runAction: (suspend () -> Unit) -> Unit,
@@ -46,7 +48,7 @@ internal fun SpaceReader(
 ) {
     val strings = LocalStrings.current
     val release = state.release
-    val error = state.error
+    val error = state.errorFor(SpaceErrorScope.Reader)
 
     if (release == null) {
         if (error != null) {
@@ -56,7 +58,9 @@ internal fun SpaceReader(
                     title = strings.spaceErrorUnavailable,
                     body = strings.errorLabel(error),
                     actionLabel = strings.retry,
-                    onAction = { runAction { controller.read(spaceId, entryId, null, mode.restricted) } },
+                    onAction = {
+                        runAction { controller.read(spaceId, entryId, releaseId, mode.restricted) }
+                    },
                 )
             }
         } else {

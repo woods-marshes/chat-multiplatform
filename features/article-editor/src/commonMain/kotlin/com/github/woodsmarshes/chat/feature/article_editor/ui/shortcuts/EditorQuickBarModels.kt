@@ -1,5 +1,7 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts
 
+import androidx.compose.runtime.Immutable
+import com.github.woodsmarshes.chat.lyricist.Strings
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlin.uuid.Uuid
@@ -11,84 +13,111 @@ enum class EditorQuickBarItemKind {
 }
 
 @Serializable
-enum class EditorQuickBarFunction(
-    val label: String,
-) {
+enum class EditorQuickBarFunction {
     @SerialName("undo")
-    UNDO("撤销"),
+    UNDO,
 
     @SerialName("redo")
-    REDO("重做"),
+    REDO,
 
     @SerialName("cursor_left")
-    CURSOR_LEFT("光标左移"),
+    CURSOR_LEFT,
 
     @SerialName("cursor_right")
-    CURSOR_RIGHT("光标右移"),
+    CURSOR_RIGHT,
 
     @SerialName("indent_list")
-    INDENT_LIST("增加列表缩进"),
+    INDENT_LIST,
 
     @SerialName("outdent_list")
-    OUTDENT_LIST("减少列表缩进"),
+    OUTDENT_LIST,
 
     @SerialName("scroll_top")
-    SCROLL_TOP("滚动到顶部"),
+    SCROLL_TOP,
 
     @SerialName("scroll_bottom")
-    SCROLL_BOTTOM("滚动到底部"),
+    SCROLL_BOTTOM,
 
     @SerialName("copy")
-    COPY("复制"),
+    COPY,
 
     @SerialName("paste")
-    PASTE("粘贴"),
+    PASTE,
 
     @SerialName("bold")
-    BOLD("加粗"),
+    BOLD,
 
     @SerialName("italic")
-    ITALIC("斜体"),
+    ITALIC,
 
     @SerialName("underline")
-    UNDERLINE("下划线"),
+    UNDERLINE,
 
     @SerialName("strike")
-    STRIKE("删除线"),
+    STRIKE,
 
     @SerialName("inline_code")
-    INLINE_CODE("行内代码"),
+    INLINE_CODE,
 
     @SerialName("highlight")
-    HIGHLIGHT("高亮"),
+    HIGHLIGHT,
 
     @SerialName("bullet_list")
-    BULLET_LIST("无序列表"),
+    BULLET_LIST,
 
     @SerialName("ordered_list")
-    ORDERED_LIST("有序列表"),
+    ORDERED_LIST,
 
     @SerialName("task_list")
-    TASK_LIST("任务列表"),
+    TASK_LIST,
 
     @SerialName("blockquote")
-    BLOCKQUOTE("引用"),
+    BLOCKQUOTE,
 
     @SerialName("code_block")
-    CODE_BLOCK("代码块"),
+    CODE_BLOCK,
 
     @SerialName("paragraph")
-    PARAGRAPH("正文"),
+    PARAGRAPH,
 
     @SerialName("heading_1")
-    HEADING_1("标题 1"),
+    HEADING_1,
 
     @SerialName("heading_2")
-    HEADING_2("标题 2"),
+    HEADING_2,
 
     @SerialName("heading_3")
-    HEADING_3("标题 3"),
+    HEADING_3,
     ;
+
+    fun label(strings: Strings): String =
+        when (this) {
+            UNDO -> strings.editorToolbarUndo
+            REDO -> strings.editorToolbarRedo
+            CURSOR_LEFT -> strings.editorQuickBarCursorLeft
+            CURSOR_RIGHT -> strings.editorQuickBarCursorRight
+            INDENT_LIST -> strings.editorToolbarIndent
+            OUTDENT_LIST -> strings.editorToolbarOutdent
+            SCROLL_TOP -> strings.editorQuickBarScrollTop
+            SCROLL_BOTTOM -> strings.editorQuickBarScrollBottom
+            COPY -> strings.copy
+            PASTE -> strings.editorQuickBarPaste
+            BOLD -> strings.editorToolbarBold
+            ITALIC -> strings.editorToolbarItalic
+            UNDERLINE -> strings.editorToolbarUnderline
+            STRIKE -> strings.editorToolbarStrike
+            INLINE_CODE -> strings.editorToolbarInlineCode
+            HIGHLIGHT -> strings.editorToolbarHighlight
+            BULLET_LIST -> strings.editorToolbarBulletList
+            ORDERED_LIST -> strings.editorToolbarOrderedList
+            TASK_LIST -> strings.editorToolbarTaskList
+            BLOCKQUOTE -> strings.editorToolbarQuote
+            CODE_BLOCK -> strings.editorToolbarCodeBlock
+            PARAGRAPH -> strings.editorToolbarParagraph
+            HEADING_1 -> strings.editorToolbarHeading("1")
+            HEADING_2 -> strings.editorToolbarHeading("2")
+            HEADING_3 -> strings.editorToolbarHeading("3")
+        }
 
     val requiresWritableEditor: Boolean
         get() =
@@ -99,6 +128,7 @@ enum class EditorQuickBarFunction(
                 this != CURSOR_RIGHT
 }
 
+@Immutable
 @Serializable
 data class EditorQuickBarItem(
     val id: String,
@@ -111,10 +141,10 @@ data class EditorQuickBarItem(
     val placeholderEnd: Int? = null,
     val iconOnly: Boolean = false,
 ) {
-    val displayTitle: String
-        get() =
-            title.ifBlank {
-                when (kind) {
+    fun displayTitle(strings: Strings): String =
+        title.ifBlank {
+            defaultQuickBarLabel(id, strings)
+                ?: when (kind) {
                     EditorQuickBarItemKind.TEXT -> {
                         content
                             .lineSequence()
@@ -124,29 +154,53 @@ data class EditorQuickBarItem(
                     }
 
                     EditorQuickBarItemKind.FUNCTION -> {
-                        function?.label.orEmpty()
+                        function?.label(strings).orEmpty()
                     }
                 }
-            }
+        }
 }
 
+private fun defaultQuickBarLabel(
+    id: String,
+    strings: Strings,
+): String? =
+    when (id) {
+        "default-dash" -> strings.editorQuickBarDefaultDash
+        "default-indent" -> strings.editorQuickBarDefaultIndent
+        "default-quotes" -> strings.editorQuickBarDefaultQuotes
+        "default-corner-quotes" -> strings.editorQuickBarDefaultCornerQuotes
+        "default-parens" -> strings.editorQuickBarDefaultParens
+        "default-copy" -> strings.copy
+        "default-scroll-top" -> strings.editorQuickBarDefaultTop
+        "default-scroll-bottom" -> strings.editorQuickBarDefaultBottom
+        "default-undo" -> strings.editorToolbarUndo
+        "default-redo" -> strings.editorToolbarRedo
+        else -> null
+    }
+
 @Serializable
-enum class EditorContentWidth(
-    val label: String,
-) {
+enum class EditorContentWidth {
     @SerialName("comfortable")
-    COMFORTABLE("舒适"),
+    COMFORTABLE,
 
     @SerialName("wide")
-    WIDE("宽屏"),
+    WIDE,
 
     @SerialName("full")
-    FULL("铺满"),
+    FULL,
     ;
+
+    fun label(strings: Strings): String =
+        when (this) {
+            COMFORTABLE -> strings.editorContentWidthComfortable
+            WIDE -> strings.editorContentWidthWide
+            FULL -> strings.editorContentWidthFull
+        }
 
     fun next(): EditorContentWidth = entries[(ordinal + 1) % entries.size]
 }
 
+@Immutable
 @Serializable
 data class EditorQuickBarConfig(
     val version: Int = 1,
@@ -164,16 +218,16 @@ internal const val MAX_EDITOR_QUICK_BAR_TITLE_LENGTH: Int = 60
 
 fun defaultEditorQuickBarItems(): List<EditorQuickBarItem> =
     listOf(
-        quickBarText("default-dash", "——", "破折号", cursorOffset = 2),
-        quickBarText("default-indent", "　　", "段首缩进", cursorOffset = 2),
-        quickBarText("default-quotes", "“”", "双引号", cursorOffset = 1),
-        quickBarText("default-corner-quotes", "「」", "直角引号", cursorOffset = 1),
-        quickBarText("default-parens", "（）", "圆括号", cursorOffset = 1),
-        quickBarFunction("default-copy", EditorQuickBarFunction.COPY, "复制"),
-        quickBarFunction("default-scroll-top", EditorQuickBarFunction.SCROLL_TOP, "顶部"),
-        quickBarFunction("default-scroll-bottom", EditorQuickBarFunction.SCROLL_BOTTOM, "底部"),
-        quickBarFunction("default-undo", EditorQuickBarFunction.UNDO, "撤销"),
-        quickBarFunction("default-redo", EditorQuickBarFunction.REDO, "重做"),
+        quickBarText("default-dash", "——", cursorOffset = 2),
+        quickBarText("default-indent", "　　", cursorOffset = 2),
+        quickBarText("default-quotes", "“”", cursorOffset = 1),
+        quickBarText("default-corner-quotes", "「」", cursorOffset = 1),
+        quickBarText("default-parens", "（）", cursorOffset = 1),
+        quickBarFunction("default-copy", EditorQuickBarFunction.COPY),
+        quickBarFunction("default-scroll-top", EditorQuickBarFunction.SCROLL_TOP),
+        quickBarFunction("default-scroll-bottom", EditorQuickBarFunction.SCROLL_BOTTOM),
+        quickBarFunction("default-undo", EditorQuickBarFunction.UNDO),
+        quickBarFunction("default-redo", EditorQuickBarFunction.REDO),
     )
 
 fun defaultEditorQuickBarConfig(): EditorQuickBarConfig = EditorQuickBarConfig()

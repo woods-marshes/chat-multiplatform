@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,6 +59,8 @@ import com.github.woodsmarshes.chat.core.ui.components.ChatAppCard
 import com.github.woodsmarshes.chat.core.ui.components.LocalAccountAffordance
 import com.github.woodsmarshes.chat.core.ui.components.avatar.UserAvatar
 import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarHost
+import com.github.woodsmarshes.chat.core.ui.components.feedback.SnackbarType
+import com.github.woodsmarshes.chat.core.ui.components.feedback.rememberAppSnackbarState
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
 import com.github.woodsmarshes.chat.core.ui.components.item.ContactItem
 import com.github.woodsmarshes.chat.core.ui.components.item.SettingsItem
@@ -88,7 +91,7 @@ fun ContactsScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val searchBarState = rememberFreshSearchBarState()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarState = rememberAppSnackbarState()
     val strings = LocalStrings.current
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val inMultiPane = isInListDetailScene()
@@ -96,14 +99,14 @@ fun ContactsScreen(
     LaunchedEffect(uiState.actionMessage) {
         val msg = uiState.actionMessage
         if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
+            snackbarState.show(msg, SnackbarType.ERROR)
             viewModel.clearFeedback()
         }
     }
 
     Scaffold(
         modifier = modifier,
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
+        snackbarHost = { AppSnackbarHost(snackbarState) },
         topBar = {
             AdaptiveSearchBar(
                 onQueryChange = { searchQuery = it },
@@ -297,7 +300,7 @@ fun ContactsScreen(
             onTabSelected = viewModel::onNewFriendsTabSelected,
         )
         Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().heightIn(max = 360.dp), contentAlignment = Alignment.Center) {
             val activeList =
                 if (uiState.newFriendsTabIndex == 0) {
                     uiState.receivedRequests
@@ -315,7 +318,7 @@ fun ContactsScreen(
                 Column(
                     modifier =
                         Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -331,8 +334,9 @@ fun ContactsScreen(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                                     .clip(MaterialTheme.shapes.small)
-                                    .clickable {
+                                    .clickable(role = Role.Button) {
                                         viewModel.dismissNewFriends()
                                         onContactClick(targetId.toString())
                                     }.padding(vertical = 4.dp),
@@ -420,7 +424,7 @@ fun ContactsScreen(
         )
         Spacer(Modifier.height(12.dp))
         // Keep sheet anchors stable across loading, error, empty and populated states.
-        Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().heightIn(max = 360.dp), contentAlignment = Alignment.Center) {
             if (uiState.isRefreshingGroupNotifications && uiState.incomingGroupRequests.isEmpty() && uiState.sentGroupRequests.isEmpty()) {
                 LoadingContent(modifier = Modifier.fillMaxWidth())
                 return@Box
@@ -451,7 +455,7 @@ fun ContactsScreen(
                 Column(
                     modifier =
                         Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -548,7 +552,7 @@ fun ContactsScreen(
         onDismissRequest = viewModel::dismissBlockedUsers,
         title = strings.contactsBlockedUsers,
     ) {
-        Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().heightIn(max = 360.dp), contentAlignment = Alignment.Center) {
             if (uiState.blockedContacts.isEmpty()) {
                 Text(
                     text = strings.contactsNoBlocked,
@@ -560,7 +564,7 @@ fun ContactsScreen(
                 Column(
                     modifier =
                         Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

@@ -1,7 +1,9 @@
 package com.github.woodsmarshes.chat.feature.chat.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +32,7 @@ internal val LocalPrivateMediaUrl =
         { _, _ -> MediaTicketResult.Unavailable }
     }
 
+@Stable
 internal class ChatMediaSource(
     val isPrivate: Boolean,
     val cacheKey: String?,
@@ -91,6 +94,7 @@ internal fun rememberChatMediaSource(
     return media
 }
 
+@Immutable
 internal class ChatMediaImage(
     val media: ChatMediaSource,
 )

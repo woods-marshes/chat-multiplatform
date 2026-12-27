@@ -20,7 +20,7 @@ fun formatMessageTime(
 
     val msgDate = msgLocal.date
     val nowDate = nowLocal.date
-    val daysDiff = msgDate.daysUntil(nowDate) // 消息日期距今天多少天（正数表示过去）
+    val daysDiff = msgDate.daysUntil(nowDate) // Days between the message date and today (positive = past).
 
     val hour =
         msgLocal.time.hour

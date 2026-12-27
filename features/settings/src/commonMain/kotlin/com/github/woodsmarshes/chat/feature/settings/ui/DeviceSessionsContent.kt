@@ -20,7 +20,9 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,8 +50,6 @@ import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.utils.formatMessageTime
 import com.github.woodsmarshes.chat.lyricist.Strings
 import org.koin.compose.viewmodel.koinViewModel
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun DeviceSessionsContent(viewModel: DeviceSessionsViewModel = koinViewModel()) {
@@ -164,7 +164,7 @@ private fun DeviceSessionsActionCard(
     canRevokeOthers: Boolean,
     onRevokeOthers: () -> Unit,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = MaterialTheme.colorScheme.primary
     ChatAppCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -189,8 +189,8 @@ private fun DeviceSessionsActionCard(
                 }
                 Text(
                     text = description,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -234,8 +234,8 @@ private fun DeviceSessionsLoadingState(message: String) {
             AppProgressIndicator(size = 28.dp)
             Text(
                 text = message,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -252,13 +252,13 @@ private fun DeviceSessionsErrorCard(message: String) {
             Icon(
                 imageVector = Icons.Outlined.ErrorOutline,
                 contentDescription = null,
-                tint = MiuixTheme.colorScheme.error,
+                tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(22.dp),
             )
             Text(
                 text = message,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -280,20 +280,20 @@ private fun DeviceSessionsEmptyState(message: String) {
                     Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Devices,
                     contentDescription = null,
-                    tint = MiuixTheme.colorScheme.primary.copy(alpha = 0.72f),
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
                     modifier = Modifier.size(24.dp),
                 )
             }
             Text(
                 text = message,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -304,7 +304,7 @@ private fun CurrentDeviceCard(
     device: AuthSessionInfo,
     strings: Strings,
 ) {
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = MaterialTheme.colorScheme.primary
     val name = device.deviceName?.takeIf(String::isNotBlank) ?: strings.deviceSessionsUnknown
     val time = formatMessageTime(device.lastUsedAt ?: device.createdAt, strings)
     ChatAppCard(modifier = Modifier.fillMaxWidth()) {
@@ -322,7 +322,7 @@ private fun CurrentDeviceCard(
                 ) {
                     Text(
                         text = name,
-                        style = MiuixTheme.textStyles.body1,
+                        style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -334,7 +334,7 @@ private fun CurrentDeviceCard(
                     ) {
                         Text(
                             text = strings.deviceSessionsCurrent,
-                            style = MiuixTheme.textStyles.footnote1,
+                            style = MaterialTheme.typography.bodySmall,
                             color = primary,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                         )
@@ -387,11 +387,11 @@ private fun OtherDeviceRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        DeviceIconTile(device = device, tint = MiuixTheme.colorScheme.primary)
+        DeviceIconTile(device = device, tint = MaterialTheme.colorScheme.primary)
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = name,
-                style = MiuixTheme.textStyles.body1,
+                style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -414,11 +414,11 @@ private fun DeviceMetadata(
     time: String,
     strings: Strings,
 ) {
-    val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     device.ipAddress?.takeIf(String::isNotBlank)?.let { ip ->
         Text(
             text = strings.deviceSessionsIp(ip),
-            style = MiuixTheme.textStyles.footnote1,
+            style = MaterialTheme.typography.bodySmall,
             color = muted,
         )
     }
@@ -429,7 +429,7 @@ private fun DeviceMetadata(
             } else {
                 strings.deviceSessionsSignedIn(time)
             },
-        style = MiuixTheme.textStyles.footnote1,
+        style = MaterialTheme.typography.bodySmall,
         color = muted,
     )
 }

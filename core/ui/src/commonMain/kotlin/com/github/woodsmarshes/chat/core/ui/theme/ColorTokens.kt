@@ -1,15 +1,19 @@
 package com.github.woodsmarshes.chat.core.ui.theme
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 完整设计颜色令牌（参考 Jetcaster 的 Color.kt + NiA 的 Color.kt 设计）。
-// - 覆盖 Material3 全部 30 个颜色角色
-// - 额外聊天气泡专用角色（own/other bubble colors）
-// - 所有令牌标记 @Immutable 避免无效重组
-// - 使用 staticCompositionLocalOf 确保令牌变化时只重组直接读取者
+// Complete design color tokens.
+// - Covers every Material 3 color role.
+// - Adds chat bubble roles (own/other bubble colors).
+// - Marked @Immutable to avoid redundant recomposition.
 
-// ============ Material 3 浅色令牌 ============
+// ============ Material 3 light tokens ============
 object LightTokens {
     val Primary = Color(0xFF6750A4)
     val OnPrimary = Color(0xFFFFFFFF)
@@ -47,7 +51,7 @@ object LightTokens {
     val SurfaceContainerHighest = Color(0xFFE6E0E9)
 }
 
-// ============ Material 3 深色令牌 ============
+// ============ Material 3 dark tokens ============
 object DarkTokens {
     val Primary = Color(0xFFD0BCFF)
     val OnPrimary = Color(0xFF381E72)
@@ -85,7 +89,7 @@ object DarkTokens {
     val SurfaceContainerHighest = Color(0xFF36343B)
 }
 
-// ============ 聊天气泡专用令牌 ============
+// ============ Chat bubble tokens ============
 @Immutable
 data class BubbleColorTokens(
     val ownBackground: Color,
@@ -109,7 +113,7 @@ data class BubbleColorTokens(
 
 @Immutable
 data class ColorTokens(
-    // M3 标准角色
+    // Standard Material 3 roles
     val primary: Color,
     val onPrimary: Color,
     val primaryContainer: Color,
@@ -144,7 +148,7 @@ data class ColorTokens(
     val surfaceContainer: Color,
     val surfaceContainerHigh: Color,
     val surfaceContainerHighest: Color,
-    // 聊天气泡
+    // Chat bubbles
     val bubble: BubbleColorTokens,
 ) {
     companion object {
@@ -265,3 +269,87 @@ data class ColorTokens(
             )
     }
 }
+
+@Composable
+@ReadOnlyComposable
+private fun isDarkSurface(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+/** Container color for positive status, success badges, and confirmation surfaces. */
+@Composable
+@ReadOnlyComposable
+fun appSuccessContainerColor(): Color = if (isDarkSurface()) Color(0xFF1D3A29) else Color(0xFFE7F5EC)
+
+/** Content color paired with [appSuccessContainerColor]. */
+@Composable
+@ReadOnlyComposable
+fun appSuccessContentColor(): Color = if (isDarkSurface()) Color(0xFFB9EBCD) else Color(0xFF175B34)
+
+/** Container color for warnings and attention-required status. */
+@Composable
+@ReadOnlyComposable
+fun appWarningContainerColor(): Color = if (isDarkSurface()) Color(0xFF3E2E12) else Color(0xFFFFF3D6)
+
+/** Content color paired with [appWarningContainerColor]. */
+@Composable
+@ReadOnlyComposable
+fun appWarningContentColor(): Color = if (isDarkSurface()) Color(0xFFFFD48A) else Color(0xFF765000)
+
+/** Error container color resolved from the active theme palette. */
+@Composable
+@ReadOnlyComposable
+fun appErrorContainerColor(): Color =
+    if (isMiuixTheme()) {
+        MiuixTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.errorContainer
+    }
+
+/** Content color paired with [appErrorContainerColor]. */
+@Composable
+@ReadOnlyComposable
+fun appErrorContentColor(): Color =
+    if (isMiuixTheme()) {
+        MiuixTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onErrorContainer
+    }
+
+/** Readable container color for added lines in diffs. */
+@Composable
+@ReadOnlyComposable
+fun appDiffAddContainerColor(): Color = if (isDarkSurface()) Color(0xFF1B3A28) else Color(0xFFE6F4EA)
+
+/** Readable content color paired with [appDiffAddContainerColor]. */
+@Composable
+@ReadOnlyComposable
+fun appDiffAddContentColor(): Color = if (isDarkSurface()) Color(0xFFA8E6BE) else Color(0xFF146534)
+
+/** Readable container color for removed lines in diffs. */
+@Composable
+@ReadOnlyComposable
+fun appDiffRemoveContainerColor(): Color = if (isDarkSurface()) Color(0xFF3E2220) else Color(0xFFFCE8E6)
+
+/** Readable content color paired with [appDiffRemoveContainerColor]. */
+@Composable
+@ReadOnlyComposable
+fun appDiffRemoveContentColor(): Color = if (isDarkSurface()) Color(0xFFF6B8B2) else Color(0xFF8C1D18)
+
+/** Scrim/overlay that dims content behind dialogs, drawers, and bottom sheets. */
+@Composable
+@ReadOnlyComposable
+fun appScrimColor(): Color =
+    if (isMiuixTheme()) {
+        MiuixTheme.colorScheme.windowDimming
+    } else {
+        MaterialTheme.colorScheme.scrim.copy(alpha = if (isDarkSurface()) 0.6f else 0.32f)
+    }
+
+/** Content/icon color for disabled controls. */
+@Composable
+@ReadOnlyComposable
+fun appDisabledContentColor(): Color =
+    if (isMiuixTheme()) {
+        MiuixTheme.colorScheme.disabledOnSurface
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }

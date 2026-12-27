@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,10 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -31,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,11 +49,12 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -61,6 +67,12 @@ import com.github.woodsmarshes.chat.core.ui.components.AppHorizontalDivider
 import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
 import com.github.woodsmarshes.chat.core.ui.components.ButtonStyle
 import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
+import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.core.ui.theme.appScrimColor
+import com.github.woodsmarshes.chat.core.ui.theme.appSuccessContainerColor
+import com.github.woodsmarshes.chat.core.ui.theme.appSuccessContentColor
+import com.github.woodsmarshes.chat.core.ui.theme.appWarningContainerColor
+import com.github.woodsmarshes.chat.core.ui.theme.appWarningContentColor
 import com.github.woodsmarshes.chat.core.ui.theme.isMiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
@@ -89,43 +101,29 @@ internal fun spaceMutedColor(): Color = MaterialTheme.colorScheme.onSurfaceVaria
 internal fun spaceAccentColor(): Color = MaterialTheme.colorScheme.primary
 
 @Composable
-internal fun spaceErrorColor(): Color = MaterialTheme.colorScheme.error
-
-@Composable
 internal fun spaceSelectedColor(): Color = MaterialTheme.colorScheme.secondaryContainer
 
 @Composable
 internal fun spaceOnSelectedColor(): Color = MaterialTheme.colorScheme.onSecondaryContainer
 
 @Composable
-internal fun spaceSuccessContainerColor(): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF1D3A29) else Color(0xFFE7F5EC)
+internal fun spaceSuccessContainerColor(): Color = appSuccessContainerColor()
 
 @Composable
-internal fun spaceSuccessContentColor(): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFFB9EBCD) else Color(0xFF175B34)
+internal fun spaceSuccessContentColor(): Color = appSuccessContentColor()
 
 @Composable
-internal fun spaceWarningContainerColor(): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF3E2E12) else Color(0xFFFFF3D6)
+internal fun spaceWarningContainerColor(): Color = appWarningContainerColor()
 
 @Composable
-internal fun spaceWarningContentColor(): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFFFFD48A) else Color(0xFF765000)
+internal fun spaceWarningContentColor(): Color = appWarningContentColor()
 
 @Composable
 internal fun spaceDialogSurfaceColor(): Color =
     if (isMiuixTheme()) MiuixTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHigh
 
 @Composable
-internal fun spaceScrimColor(): Color {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    return if (isMiuixTheme()) {
-        MiuixTheme.colorScheme.windowDimming
-    } else {
-        MaterialTheme.colorScheme.scrim.copy(alpha = if (dark) 0.6f else 0.32f)
-    }
-}
+internal fun spaceScrimColor(): Color = appScrimColor()
 
 @Composable
 internal fun spaceCardShape(): RoundedCornerShape = RoundedCornerShape(if (isMiuixTheme()) 18.dp else 16.dp)
@@ -221,7 +219,7 @@ internal fun SpaceBadge(
         Text(
             text = text,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            style = spaceLabelStyle().copy(fontWeight = FontWeight.Medium),
+            style = spaceSmallStyle().copy(fontWeight = FontWeight.Medium),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -238,7 +236,12 @@ internal fun SpaceCard(
 ) {
     val shape = spaceCardShape()
     val contentModifier = modifier.fillMaxWidth()
-    val surfaceModifier = if (onClick != null) contentModifier.clip(shape).clickable(onClick = onClick) else contentModifier
+    val surfaceModifier =
+        if (onClick != null) {
+            contentModifier.clip(shape).clickable(role = Role.Button, onClick = onClick)
+        } else {
+            contentModifier
+        }
     Surface(
         modifier = surfaceModifier,
         shape = shape,
@@ -260,7 +263,11 @@ internal fun SpaceIconButton(
     tint: Color = spaceMutedColor(),
 ) {
     if (isMiuixTheme()) {
-        MiuixIconButton(onClick = onClick, modifier = modifier, enabled = enabled) {
+        MiuixIconButton(
+            onClick = onClick,
+            modifier = modifier.minimumInteractiveComponentSize(),
+            enabled = enabled,
+        ) {
             MiuixIcon(
                 imageVector = icon,
                 contentDescription = contentDescription,
@@ -268,7 +275,11 @@ internal fun SpaceIconButton(
             )
         }
     } else {
-        IconButton(onClick = onClick, modifier = modifier, enabled = enabled) {
+        IconButton(
+            onClick = onClick,
+            modifier = modifier.minimumInteractiveComponentSize(),
+            enabled = enabled,
+        ) {
             Icon(imageVector = icon, contentDescription = contentDescription, tint = tint)
         }
     }
@@ -280,7 +291,8 @@ internal fun SpaceCover(
     modifier: Modifier = Modifier,
     charSize: TextUnit = 24.sp,
 ) {
-    val initial = title.trim().take(1).ifEmpty { "书" }
+    val strings = LocalStrings.current
+    val initial = title.trim().take(1).ifEmpty { strings.spaceSpaces.take(1) }
     Box(
         modifier =
             modifier
@@ -431,6 +443,7 @@ internal fun SpaceChip(
     Surface(
         modifier =
             modifier
+                .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(50))
                 .selectable(
                     selected = selected,
@@ -478,7 +491,15 @@ internal fun SpaceSwitchRow(
     enabled: Boolean = true,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = checked,
+                    enabled = enabled,
+                    role = Role.Switch,
+                    onValueChange = onCheckedChange,
+                ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -497,11 +518,11 @@ internal fun SpaceSwitchRow(
         if (isMiuixTheme()) {
             MiuixSwitch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
+                onCheckedChange = null,
                 enabled = enabled,
             )
         } else {
-            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
     }
 }
@@ -531,7 +552,11 @@ internal fun <T> SpaceDropdown(
             tonalElevation = 0.dp,
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -599,68 +624,78 @@ internal fun SpaceDialog(
                     },
             contentAlignment = Alignment.Center,
         ) {
-            Surface(
-                modifier =
-                    modifier
-                        .padding(24.dp)
-                        .widthIn(max = 540.dp)
-                        .fillMaxWidth()
-                        .pointerInput(Unit) { detectTapGestures(onTap = {}) },
-                shape = RoundedCornerShape(if (isMiuixTheme()) 24.dp else 20.dp),
-                color = spaceDialogSurfaceColor(),
-                contentColor = spaceOnSurfaceColor(),
-                tonalElevation = 0.dp,
-                shadowElevation = 12.dp,
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                Surface(
+                    modifier =
+                        modifier
+                            .widthIn(max = 540.dp)
+                            .fillMaxWidth()
+                            .heightIn(max = maxHeight)
+                            .semantics { paneTitle = title }
+                            .pointerInput(Unit) { detectTapGestures(onTap = {}) },
+                    shape = RoundedCornerShape(if (isMiuixTheme()) 24.dp else 20.dp),
+                    color = spaceDialogSurfaceColor(),
+                    contentColor = spaceOnSurfaceColor(),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 12.dp,
                 ) {
-                    Text(
-                        text = title,
-                        style = spaceTitleStyle(),
-                        color = spaceOnSurfaceColor(),
-                    )
-                    if (!summary.isNullOrBlank()) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                         Text(
-                            text = summary,
-                            style = spaceSmallStyle(),
-                            color = spaceMutedColor(),
+                            text = title,
+                            style = spaceTitleStyle(),
+                            color = spaceOnSurfaceColor(),
                         )
-                    }
-                    if (content != null) {
-                        Column(
-                            modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            content = content,
-                        )
-                    }
-                    if (dismissLabel != null || confirmLabel != null) {
-                        AppHorizontalDivider()
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (dismissLabel != null) {
-                                ChatAppButton(
-                                    onClick = onDismissClick ?: onDismiss,
-                                    label = dismissLabel,
-                                    style = ButtonStyle.TEXT,
-                                    size = ButtonSize.SM,
-                                    enabled = !busy,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            if (confirmLabel != null && onConfirm != null) {
-                                ChatAppButton(
-                                    onClick = onConfirm,
-                                    label = confirmLabel,
-                                    style = if (confirmDanger) ButtonStyle.DANGER else ButtonStyle.PRIMARY,
-                                    size = ButtonSize.SM,
-                                    enabled = confirmEnabled && !busy,
-                                    isLoading = busy,
-                                )
+                        if (!summary.isNullOrBlank()) {
+                            Text(
+                                text = summary,
+                                style = spaceSmallStyle(),
+                                color = spaceMutedColor(),
+                            )
+                        }
+                        if (content != null) {
+                            Column(
+                                modifier =
+                                    Modifier
+                                        .weight(1f, fill = false)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                content = content,
+                            )
+                        }
+                        if (dismissLabel != null || confirmLabel != null) {
+                            AppHorizontalDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (dismissLabel != null) {
+                                    ChatAppButton(
+                                        onClick = onDismissClick ?: onDismiss,
+                                        label = dismissLabel,
+                                        style = ButtonStyle.TEXT,
+                                        size = ButtonSize.SM,
+                                        enabled = !busy,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                if (confirmLabel != null && onConfirm != null) {
+                                    ChatAppButton(
+                                        onClick = onConfirm,
+                                        label = confirmLabel,
+                                        style = if (confirmDanger) ButtonStyle.DANGER else ButtonStyle.PRIMARY,
+                                        size = ButtonSize.SM,
+                                        enabled = confirmEnabled && !busy,
+                                        isLoading = busy,
+                                    )
+                                }
                             }
                         }
                     }

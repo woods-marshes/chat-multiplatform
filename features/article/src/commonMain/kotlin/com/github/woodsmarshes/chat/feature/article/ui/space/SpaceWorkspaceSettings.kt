@@ -7,17 +7,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,6 +35,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceWorkspace
 import com.github.woodsmarshes.chat.core.contract.dto.article.changes
 import com.github.woodsmarshes.chat.core.contract.dto.article.chapterNumbers
 import com.github.woodsmarshes.chat.core.contract.dto.article.outline
+import com.github.woodsmarshes.chat.core.data.repository.SpaceRequestError
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenState
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
 import com.github.woodsmarshes.chat.core.ui.components.AppHorizontalDivider
@@ -55,18 +60,23 @@ internal fun SpaceWorkspacePublishTab(
     val strings = LocalStrings.current
     val role = workspace.role
     val owner = role == SpaceRole.OWNER
+    val submitting = state.isPending(SpaceRequestError.SubmitDirectory)
+    val reviewing = state.isPending(SpaceRequestError.ReviewChanged)
+    val publishing = state.isPending(SpaceRequestError.PublishSpace)
+    val fieldsLocked = submitting || publishing
     val published = workspace.published
     val review = workspace.review
-    val shownReview = review?.takeIf { it.state != SpaceReviewState.PUBLISHED }
+    val shownReview = remember(review) { review?.takeIf { it.state != SpaceReviewState.PUBLISHED } }
     val reviewStale = workspace.reviewStale
     val activeReview = shownReview?.takeIf { !reviewStale }
     val hasUnpublished = workspace.hasUnpublishedChanges || dirty
+    val draftMatchesPublished = remember(draft, published?.manifest) { draft == published?.manifest }
     val status =
         when {
             activeReview?.state == SpaceReviewState.PENDING -> SpaceStatus.IN_REVIEW
             activeReview?.state == SpaceReviewState.CHANGES_REQUESTED -> SpaceStatus.CHANGES_REQUESTED
             activeReview?.state == SpaceReviewState.APPROVED -> SpaceStatus.APPROVED
-            published != null && (draft == null || draft == published.manifest) && !dirty -> SpaceStatus.PUBLISHED
+            published != null && (draft == null || draftMatchesPublished) && !dirty -> SpaceStatus.PUBLISHED
             published != null -> SpaceStatus.UPDATED
             else -> SpaceStatus.DRAFT
         }
@@ -76,7 +86,7 @@ internal fun SpaceWorkspacePublishTab(
             activeReview?.state == SpaceReviewState.PENDING -> strings.spaceStageReviewHint
             activeReview?.state == SpaceReviewState.CHANGES_REQUESTED -> strings.spaceStageChangesHint
             activeReview?.state == SpaceReviewState.APPROVED -> strings.spaceStageApprovedHint
-            published != null && (draft == null || draft == published.manifest) && !dirty -> strings.spaceStagePublishedHint
+            published != null && (draft == null || draftMatchesPublished) && !dirty -> strings.spaceStagePublishedHint
             published != null -> strings.spaceStageUpdatedHint
             else -> strings.spaceStageDraftHint
         }
@@ -97,7 +107,7 @@ internal fun SpaceWorkspacePublishTab(
                     activeReview == null ||
                     (activeReview.state == SpaceReviewState.APPROVED && dirty)
             ) &&
-            (dirty || reviewStale || draft != published?.manifest)
+            (dirty || reviewStale || !draftMatchesPublished)
     val canPublish =
         owner &&
             activeReview?.state == SpaceReviewState.APPROVED &&
@@ -125,7 +135,7 @@ internal fun SpaceWorkspacePublishTab(
                             onValueChange = { controller.change(draft.copy(title = it)) },
                             label = strings.spaceSpaceTitle,
                             singleLine = true,
-                            enabled = !state.busy,
+                            enabled = !fieldsLocked,
                             isError = draft.title.isBlank(),
                             errorText = if (draft.title.isBlank()) strings.spaceFieldsRequiredError else null,
                             modifier = Modifier.fillMaxWidth(),
@@ -136,7 +146,7 @@ internal fun SpaceWorkspacePublishTab(
                             label = strings.spaceBookDescriptionLabel,
                             placeholder = strings.spaceBookDescriptionPlaceholder,
                             maxLines = 3,
-                            enabled = !state.busy,
+                            enabled = !fieldsLocked,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
@@ -165,7 +175,7 @@ internal fun SpaceWorkspacePublishTab(
                                         strings.spacePublishVisibilityHint
                                     },
                                 checked = draft.isPublic,
-                                enabled = !state.busy,
+                                enabled = !fieldsLocked,
                                 onCheckedChange = {
                                     controller.change(
                                         draft.copy(
@@ -180,7 +190,7 @@ internal fun SpaceWorkspacePublishTab(
                                 label = strings.spaceInFeed,
                                 hint = strings.spaceDiscoverableHint,
                                 checked = draft.discoverable,
-                                enabled = !state.busy && draft.isPublic,
+                                enabled = !fieldsLocked && draft.isPublic,
                                 onCheckedChange = { controller.change(draft.copy(discoverable = it)) },
                             )
                         }
@@ -216,19 +226,16 @@ internal fun SpaceWorkspacePublishTab(
                     if (reviewStale) {
                         SpaceNotice(text = strings.spaceReviewStaleNotice, isWarning = true)
                     }
-                    if (!owner && canEdit) {
-                        val currentDraft = draft
-                        if (currentDraft != null) {
-                            Text(
-                                text =
-                                    strings.bookVisibilityLabel(
-                                        currentDraft.isPublic,
-                                        currentDraft.discoverable,
-                                    ),
-                                style = spaceLabelStyle(),
-                                color = spaceMutedColor(),
-                            )
-                        }
+                    if (!owner && draft != null) {
+                        Text(
+                            text =
+                                strings.bookVisibilityLabel(
+                                    draft.isPublic,
+                                    draft.discoverable,
+                                ),
+                            style = spaceLabelStyle(),
+                            color = spaceMutedColor(),
+                        )
                     }
                     if (activeReview?.state == SpaceReviewState.APPROVED && !canReview && !owner) {
                         Text(
@@ -261,14 +268,16 @@ internal fun SpaceWorkspacePublishTab(
                                     label = strings.spaceRequestChanges,
                                     style = ButtonStyle.SECONDARY,
                                     size = ButtonSize.SM,
-                                    enabled = !state.busy,
+                                    enabled = !reviewing,
+                                    isLoading = reviewing,
                                 )
                                 ChatAppButton(
                                     onClick = { runAction { controller.decide(spaceId, true) } },
                                     label = strings.spaceApprove,
                                     style = ButtonStyle.PRIMARY,
                                     size = ButtonSize.SM,
-                                    enabled = !state.busy,
+                                    enabled = !reviewing,
+                                    isLoading = reviewing,
                                 )
                             }
                             if (canSubmit) {
@@ -277,8 +286,8 @@ internal fun SpaceWorkspacePublishTab(
                                     label = submitLabel,
                                     style = ButtonStyle.PRIMARY,
                                     size = ButtonSize.SM,
-                                    enabled = !state.busy && titleValid,
-                                    isLoading = state.busy,
+                                    enabled = !submitting && titleValid,
+                                    isLoading = submitting,
                                 )
                             }
                             if (canPublish) {
@@ -287,8 +296,8 @@ internal fun SpaceWorkspacePublishTab(
                                     label = strings.spacePublishBook,
                                     style = ButtonStyle.PRIMARY,
                                     size = ButtonSize.SM,
-                                    enabled = !state.busy,
-                                    isLoading = state.busy,
+                                    enabled = !publishing,
+                                    isLoading = publishing,
                                 )
                             }
                         }
@@ -404,7 +413,12 @@ private fun ReviewChapterRow(
 ) {
     val strings = LocalStrings.current
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -435,9 +449,11 @@ internal fun SpaceWorkspaceMembersTab(
     runAction: (suspend () -> Unit) -> Unit,
 ) {
     val strings = LocalStrings.current
-    var username by remember { mutableStateOf("") }
-    var role by remember { mutableStateOf<SpaceRole>(SpaceRole.EDITOR) }
+    var username by rememberSaveable { mutableStateOf("") }
+    var roleName by rememberSaveable { mutableStateOf(SpaceRole.EDITOR.name) }
+    val role = SpaceRole.entries.firstOrNull { it.name == roleName } ?: SpaceRole.EDITOR
     val roles = listOf(SpaceRole.EDITOR, SpaceRole.REVIEWER, SpaceRole.READER)
+    val updatingMember = state.isPending(SpaceRequestError.UpdateMember)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -483,8 +499,8 @@ internal fun SpaceWorkspaceMembersTab(
                                     },
                                 selected = member.role,
                                 onSelect = { next -> runAction { controller.member(spaceId, member.username, next) } },
-                                enabled = !state.busy,
-                                modifier = Modifier.width(150.dp),
+                                enabled = !updatingMember,
+                                modifier = Modifier.widthIn(min = 120.dp, max = 200.dp),
                             )
                         }
                     }
@@ -510,15 +526,15 @@ internal fun SpaceWorkspaceMembersTab(
                         onValueChange = { username = it },
                         label = strings.spaceUsername,
                         singleLine = true,
-                        enabled = !state.busy,
+                        enabled = !updatingMember,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     SpaceDropdown(
-                        label = "${strings.spaceMembersRoleLabel} · ${strings.roleLabel(role)}",
+                        label = strings.spaceMembersRoleValue(strings.roleLabel(role)),
                         options = roles.map { it to strings.roleLabel(it) },
                         selected = role,
-                        onSelect = { role = it },
-                        enabled = !state.busy,
+                        onSelect = { roleName = it.name },
+                        enabled = !updatingMember,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(
@@ -534,8 +550,8 @@ internal fun SpaceWorkspaceMembersTab(
                             label = strings.spaceAddMember,
                             style = ButtonStyle.PRIMARY,
                             size = ButtonSize.SM,
-                            enabled = username.isNotBlank() && !state.busy,
-                            isLoading = state.busy,
+                            enabled = username.isNotBlank() && !updatingMember,
+                            isLoading = updatingMember,
                         )
                     }
                     Text(

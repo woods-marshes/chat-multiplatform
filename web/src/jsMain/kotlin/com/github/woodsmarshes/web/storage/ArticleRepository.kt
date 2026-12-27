@@ -4,10 +4,14 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleListRespons
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
 import com.github.woodsmarshes.web.koinInject
+import io.ktor.client.plugins.ResponseException
+import io.ktor.http.HttpStatusCode
 import kotlin.uuid.Uuid
 
 /**
  * Article data access layer. Delegates to the Ktor-based API client.
+ * Request failures are propagated so pages can distinguish an error from an empty result;
+ * only a missing (or forbidden) article is mapped to null.
  */
 object ArticleRepository {
     suspend fun listAll(
@@ -19,22 +23,17 @@ object ArticleRepository {
             limit = limit,
         )
 
-    /** 获取当前登录用户的文章（依赖已携带的 JWT）。失败时返回空列表。 */
+    /** Lists articles of the signed-in user (relies on the JWT carried by the client). */
     suspend fun listMy(
         beforeId: Uuid? = null,
         limit: Int = 20,
     ): List<ArticleListResponse> =
-        try {
-            koinInject<ArticleApi>().listMyArticles(
-                beforeId = beforeId,
-                limit = limit,
-            )
-        } catch (e: Exception) {
-            console.log("Failed to fetch my articles: ${e.message}")
-            emptyList()
-        }
+        koinInject<ArticleApi>().listMyArticles(
+            beforeId = beforeId,
+            limit = limit,
+        )
 
-    /** 获取指定作者的文章列表。 */
+    /** Lists articles by [authorId]. */
     suspend fun listByAuthor(
         authorId: Uuid,
         beforeId: Uuid? = null,
@@ -46,21 +45,20 @@ object ArticleRepository {
             limit = limit,
         )
 
+    /** Returns the article, or null when the server reports it missing. */
     suspend fun getById(id: Uuid): Article? =
         try {
             koinInject<ArticleApi>().getArticle(id)
-        } catch (e: Exception) {
-            console.log("Failed to fetch article $id: ${e.message}")
-            null
+        } catch (e: ResponseException) {
+            if (e.isMissing()) null else throw e
         }
 
-    /** 获取当前登录用户的指定文章。找不到或不属于该用户时返回 null。 */
+    /** Returns the signed-in user's own article, or null when it is missing or not theirs. */
     suspend fun getMy(id: Uuid): Article? =
         try {
             koinInject<ArticleApi>().getMyArticle(id)
-        } catch (e: Exception) {
-            console.log("Failed to fetch my article $id: ${e.message}")
-            null
+        } catch (e: ResponseException) {
+            if (e.isMissing()) null else throw e
         }
 
     suspend fun createBlank(): Article = koinInject<ArticleApi>().createBlank()
@@ -69,3 +67,6 @@ object ArticleRepository {
         koinInject<ArticleApi>().deleteArticle(id)
     }
 }
+
+private fun ResponseException.isMissing(): Boolean =
+    response.status == HttpStatusCode.NotFound || response.status == HttpStatusCode.Forbidden

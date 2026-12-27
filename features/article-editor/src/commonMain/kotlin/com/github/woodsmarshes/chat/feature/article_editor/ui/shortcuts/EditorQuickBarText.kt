@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts
 
+import androidx.compose.runtime.Immutable
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
@@ -54,6 +55,7 @@ fun resolveEditorQuickBarText(
     return EditorQuickBarInsertion(expanded.text, cursor)
 }
 
+@Immutable
 internal data class ExpandedEditorQuickBarTemplate(
     val text: String,
     val offsets: IntArray,

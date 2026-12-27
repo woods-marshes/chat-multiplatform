@@ -35,6 +35,7 @@ import com.github.woodsmarshes.chat.core.document.editor.EditorListKind
 import com.github.woodsmarshes.chat.core.document.editor.EditorMarkKind
 import com.github.woodsmarshes.chat.core.document.editor.EditorSelection
 import com.github.woodsmarshes.chat.core.document.editor.TiptapEditorState
+import com.github.woodsmarshes.chat.lyricist.ZhStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -96,8 +97,8 @@ class TiptapEditorToolbarTest {
             }
             waitForIdle()
             val container = onNodeWithTag("toolbar-container").getUnclippedBoundsInRoot()
-            val undo = onNodeWithContentDescription("撤销").assertIsDisplayed()
-            val overflow = onNodeWithContentDescription("更多格式").assertIsDisplayed()
+            val undo = onNodeWithContentDescription(ZhStrings.editorToolbarUndo).assertIsDisplayed()
+            val overflow = onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).assertIsDisplayed()
             listOf(undo, overflow).forEach { node ->
                 val bounds = node.getUnclippedBoundsInRoot()
                 assertTrue(
@@ -105,11 +106,11 @@ class TiptapEditorToolbarTest {
                     "Inline toolbar node should stay inside the container: $bounds vs $container",
                 )
             }
-            onNodeWithContentDescription("高亮").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorToolbarHighlight).assertDoesNotExist()
 
-            onNodeWithContentDescription("更多格式").performClick()
+            onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).performClick()
             waitForIdle()
-            onNodeWithText("高亮").performClick()
+            onNodeWithText(ZhStrings.editorToolbarHighlight).performClick()
             waitForIdle()
             assertTrue(engine.activeMarks.any { it.type == EditorMarkKind.HIGHLIGHT.type })
         }
@@ -130,10 +131,10 @@ class TiptapEditorToolbarTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("高亮").assertExists()
-            onNodeWithContentDescription("居中对齐").assertExists()
-            onNodeWithContentDescription("插入图片").assertExists()
-            onNodeWithContentDescription("更多格式").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorToolbarHighlight).assertExists()
+            onNodeWithContentDescription(ZhStrings.editorToolbarAlignCenter).assertExists()
+            onNodeWithContentDescription(ZhStrings.editorToolbarInsertImage).assertExists()
+            onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).assertDoesNotExist()
         }
 
     @Test
@@ -149,8 +150,8 @@ class TiptapEditorToolbarTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("加粗").assertIsNotEnabled()
-            onNodeWithContentDescription("更多格式").assertIsNotEnabled()
+            onNodeWithContentDescription(ZhStrings.editorToolbarBold).assertIsNotEnabled()
+            onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).assertIsNotEnabled()
             assertFalse(engine.activeMarks.any { it.type == EditorMarkKind.BOLD.type })
         }
 
@@ -168,7 +169,7 @@ class TiptapEditorToolbarTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("撤销").performMouseInput { moveTo(center) }
+            onNodeWithContentDescription(ZhStrings.editorToolbarUndo).performMouseInput { moveTo(center) }
             waitUntil(timeoutMillis = 3_000) {
                 onAllNodes(hasText(shortcut)).fetchSemanticsNodes().isNotEmpty()
             }
@@ -188,11 +189,11 @@ class TiptapEditorToolbarTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("更多格式").performClick()
+            onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).performClick()
             waitForIdle()
-            onNodeWithText("文本样式").assertExists()
-            onNodeWithText("段落与列表").assertExists()
-            onNodeWithText("无序列表").performClick()
+            onNodeWithText(ZhStrings.editorToolbarGroupTextStyle).assertExists()
+            onNodeWithText(ZhStrings.editorToolbarGroupParagraphList).assertExists()
+            onNodeWithText(ZhStrings.editorToolbarBulletList).performClick()
             waitForIdle()
             assertEquals(
                 EditorListKind.BULLET,
@@ -221,13 +222,13 @@ class TiptapEditorToolbarTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("撤销").assertExists()
-            onNodeWithContentDescription("加粗").assertExists()
-            onNodeWithContentDescription("更多格式").assertExists()
-            onNodeWithContentDescription("居中对齐").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorToolbarUndo).assertExists()
+            onNodeWithContentDescription(ZhStrings.editorToolbarBold).assertExists()
+            onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).assertExists()
+            onNodeWithContentDescription(ZhStrings.editorToolbarAlignCenter).assertDoesNotExist()
 
             val container = onNodeWithTag("toolbar-container").fetchSemanticsNode().boundsInRoot
-            val overflow = onNodeWithContentDescription("更多格式").fetchSemanticsNode().boundsInRoot
+            val overflow = onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).fetchSemanticsNode().boundsInRoot
             val minRightMargin = with(density) { 20.dp.toPx() }
             assertTrue(
                 overflow.right < container.right - minRightMargin,
@@ -249,9 +250,9 @@ class TiptapEditorToolbarTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("左对齐")
+            onNodeWithContentDescription(ZhStrings.editorToolbarAlignLeft)
                 .assertIsDisplayed()
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已开启"))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, ZhStrings.editorToolbarStateOn))
         }
 
     @Test
@@ -268,19 +269,19 @@ class TiptapEditorToolbarTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("更多格式").performClick()
+            onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).performClick()
             waitForIdle()
-            onNodeWithText("文本样式").assertExists()
+            onNodeWithText(ZhStrings.editorToolbarGroupTextStyle).assertExists()
 
             width = 1200.dp
             waitForIdle()
-            onNodeWithContentDescription("更多格式").assertDoesNotExist()
-            onNodeWithText("文本样式").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).assertDoesNotExist()
+            onNodeWithText(ZhStrings.editorToolbarGroupTextStyle).assertDoesNotExist()
 
             width = 360.dp
             waitForIdle()
-            onNodeWithContentDescription("更多格式").assertExists()
-            onNodeWithText("文本样式").assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).assertExists()
+            onNodeWithText(ZhStrings.editorToolbarGroupTextStyle).assertDoesNotExist()
         }
 
     @Test
@@ -296,10 +297,10 @@ class TiptapEditorToolbarTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("更多格式").performClick()
+            onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).performClick()
             waitForIdle()
-            onNodeWithText("左对齐")
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已开启"))
+            onNodeWithText(ZhStrings.editorToolbarAlignLeft)
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, ZhStrings.editorToolbarStateOn))
         }
 
     @Test
@@ -321,7 +322,7 @@ class TiptapEditorToolbarTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("编辑链接").performClick()
+            onNodeWithContentDescription(ZhStrings.editorToolbarLinkEdit).performClick()
             assertEquals("https://old.example", toggledHref)
             assertNotNull(anchor)
         }
@@ -345,10 +346,10 @@ class TiptapEditorToolbarTest {
                 }
             }
             waitForIdle()
-            onNodeWithContentDescription("编辑链接").assertDoesNotExist()
-            onNodeWithContentDescription("更多格式").performClick()
+            onNodeWithContentDescription(ZhStrings.editorToolbarLinkEdit).assertDoesNotExist()
+            onNodeWithContentDescription(ZhStrings.editorToolbarMoreFormats).performClick()
             waitForIdle()
-            onNodeWithText("编辑链接").performClick()
+            onNodeWithText(ZhStrings.editorToolbarLinkEdit).performClick()
             assertEquals("https://old.example", toggledHref)
             assertNotNull(anchor)
         }

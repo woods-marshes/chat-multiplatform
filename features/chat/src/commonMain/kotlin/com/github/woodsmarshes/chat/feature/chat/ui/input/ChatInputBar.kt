@@ -15,9 +15,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.findRootCoordinates
@@ -44,6 +49,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -65,16 +72,73 @@ import com.github.woodsmarshes.chat.core.model.VideoContent
 import com.github.woodsmarshes.chat.core.model.presentation.MessageUiModel
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.theme.LocalBubbleColors
+import com.github.woodsmarshes.chat.core.ui.theme.isMiuixTheme
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.AddCircle
-import top.yukonga.miuix.kmp.icon.symbol.Mic
-import top.yukonga.miuix.kmp.icon.symbol.Send
 import top.yukonga.miuix.kmp.symbol.Symbol
 import kotlin.time.Duration.Companion.milliseconds
+import top.yukonga.miuix.kmp.icon.symbol.AddCircle as MiuixAddCircle
+import top.yukonga.miuix.kmp.icon.symbol.Mic as MiuixMic
+import top.yukonga.miuix.kmp.icon.symbol.Send as MiuixSend
 
 /** Total window allowed for the platform IME to *start* after a handoff request. */
 private val KeyboardStartTimeout = 1200.milliseconds
+
+@Composable
+private fun ChatInputPlaceholder(
+    inputState: TextFieldState,
+    text: String,
+    color: Color,
+) {
+    if (inputState.text.isEmpty()) {
+        Text(
+            text = text,
+            style = LocalTextStyle.current.copy(color = color, fontSize = 15.sp),
+        )
+    }
+}
+
+@Composable
+private fun ChatInputSendButton(
+    inputState: TextFieldState,
+    isSending: Boolean,
+    enabled: Boolean,
+    sendDescription: String,
+    voiceDescription: String,
+    sendTint: Color,
+    iconTint: Color,
+    isMiuix: Boolean,
+    onSend: () -> Unit,
+    onVoiceClick: (() -> Unit)?,
+) {
+    val hasText = inputState.text.isNotBlank()
+    val description = if (hasText) sendDescription else voiceDescription
+    val tint = if (hasText) sendTint else iconTint
+    IconButton(
+        onClick = {
+            if (!isSending) {
+                if (inputState.text.isNotBlank()) onSend() else onVoiceClick?.invoke()
+            }
+        },
+        enabled = enabled && !isSending,
+    ) {
+        if (isMiuix) {
+            Symbol(
+                symbol = if (hasText) MiuixIcons.Symbol.MiuixSend else MiuixIcons.Symbol.MiuixMic,
+                contentDescription = description,
+                modifier = Modifier.size(24.dp),
+                tint = tint,
+            )
+        } else {
+            Icon(
+                imageVector = if (hasText) Icons.AutoMirrored.Filled.Send else Icons.Default.Mic,
+                contentDescription = description,
+                modifier = Modifier.size(24.dp),
+                tint = tint,
+            )
+        }
+    }
+}
 
 /** Probe interval while waiting for the IME animation to begin. */
 private val KeyboardProbeInterval = 60.milliseconds
@@ -99,6 +163,7 @@ fun ChatInputBar(
 ) {
     val bubbleColors = LocalBubbleColors.current
     val strings = LocalStrings.current
+    val isMiuix = isMiuixTheme()
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val textFieldFocusRequester = remember { FocusRequester() }
@@ -252,17 +317,27 @@ fun ChatInputBar(
                 },
                 enabled = enabled,
             ) {
-                Symbol(
-                    symbol = MiuixIcons.Symbol.AddCircle,
-                    contentDescription = strings.attachmentCd,
-                    modifier = Modifier.size(24.dp),
-                    tint =
-                        if (currentSelector == InputSelector.IMAGE) {
-                            bubbleColors.inputSendIconTint
-                        } else {
-                            bubbleColors.inputIconTint
-                        },
-                )
+                val attachmentTint =
+                    if (currentSelector == InputSelector.IMAGE) {
+                        bubbleColors.inputSendIconTint
+                    } else {
+                        bubbleColors.inputIconTint
+                    }
+                if (isMiuix) {
+                    Symbol(
+                        symbol = MiuixIcons.Symbol.MiuixAddCircle,
+                        contentDescription = strings.attachmentCd,
+                        modifier = Modifier.size(24.dp),
+                        tint = attachmentTint,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.AddCircle,
+                        contentDescription = strings.attachmentCd,
+                        modifier = Modifier.size(24.dp),
+                        tint = attachmentTint,
+                    )
+                }
             }
 
             IconButton(
@@ -295,6 +370,7 @@ fun ChatInputBar(
                     Modifier
                         .weight(1f)
                         .focusRequester(textFieldFocusRequester)
+                        .semantics { contentDescription = strings.inputPlaceholder }
                         .onFocusChanged {
                             inputFocused = it.isFocused
                             // Focus is already being gained here; calling switchToKeyboard would loop.
@@ -311,43 +387,29 @@ fun ChatInputBar(
                 enabled = enabled,
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
                 decorator = { innerTextField ->
-                    if (inputState.text.isEmpty()) {
-                        Text(
-                            text = strings.inputPlaceholder,
-                            style =
-                                LocalTextStyle.current.copy(
-                                    color = bubbleColors.inputFieldPlaceholder,
-                                    fontSize = 15.sp,
-                                ),
-                        )
-                    }
+                    ChatInputPlaceholder(
+                        inputState = inputState,
+                        text = strings.inputPlaceholder,
+                        color = bubbleColors.inputFieldPlaceholder,
+                    )
                     innerTextField()
                 },
             )
 
             Spacer(modifier = Modifier.width(4.dp))
 
-            val hasText = inputState.text.isNotBlank()
-            IconButton(
-                onClick = {
-                    if (!isSending) {
-                        if (inputState.text.isNotBlank()) onSend() else onVoiceClick?.invoke()
-                    }
-                },
-                enabled = enabled && !isSending,
-            ) {
-                Symbol(
-                    symbol = if (hasText) MiuixIcons.Symbol.Send else MiuixIcons.Symbol.Mic,
-                    contentDescription = if (hasText) strings.sendCd else strings.voiceCd,
-                    modifier = Modifier.size(24.dp),
-                    tint =
-                        if (hasText) {
-                            bubbleColors.inputSendIconTint
-                        } else {
-                            bubbleColors.inputIconTint
-                        },
-                )
-            }
+            ChatInputSendButton(
+                inputState = inputState,
+                isSending = isSending,
+                enabled = enabled,
+                sendDescription = strings.sendCd,
+                voiceDescription = strings.voiceCd,
+                sendTint = bubbleColors.inputSendIconTint,
+                iconTint = bubbleColors.inputIconTint,
+                isMiuix = isMiuix,
+                onSend = onSend,
+                onVoiceClick = onVoiceClick,
+            )
         }
 
         InputAreaHost(

@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.model.ThemeBrand
 import com.github.woodsmarshes.chat.core.ui.theme.LocalThemeConfig
 import com.github.woodsmarshes.chat.core.ui.theme.ThemeConfig
+import com.github.woodsmarshes.chat.lyricist.ZhStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -55,7 +56,7 @@ class ArticleHistoryOverlayUiTest {
             assertEquals(1, confirmed)
             assertEquals(0, dismissed)
 
-            onNodeWithText("取消").performClick()
+            onNodeWithText(ZhStrings.cancel).performClick()
             assertEquals(1, dismissed)
         }
 
@@ -85,7 +86,7 @@ class ArticleHistoryOverlayUiTest {
 
             runOnIdle { busy.value = true }
             waitForIdle()
-            onNodeWithText("取消").assertIsNotEnabled()
+            onNodeWithText(ZhStrings.cancel).assertIsNotEnabled()
             onAllNodes(isNotEnabled()).assertCountEquals(2)
         }
 }

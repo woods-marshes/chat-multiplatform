@@ -8,7 +8,8 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 /**
- * 格式化相对时间（如 "刚刚"、"5分钟前"、"2小时前"、"3天前"、"月/日"）
+ * Formats relative time values such as "just now", "5 minutes ago", "2 hours ago",
+ * "3 days ago", or "month/day".
  */
 fun formatRelativeTime(
     instant: Instant?,
@@ -45,7 +46,7 @@ fun formatRelativeTime(
         }
 
         else -> {
-            // 超过7天，显示月份和日期（注意：需要时区转换）
+            // Older than 7 days: show month and day in the local time zone.
             val timeZone = TimeZone.currentSystemDefault()
             val localDate = instant.toLocalDateTime(timeZone).date
             val month = localDate.month.number.toString()

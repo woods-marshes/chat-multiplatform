@@ -14,6 +14,7 @@ import com.github.woodsmarshes.chat.core.model.UserRole
 import com.github.woodsmarshes.chat.core.model.error.UserError
 import com.github.woodsmarshes.chat.core.network.api.rest.AdminApi
 import com.github.woodsmarshes.web.koinInject
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ResponseException
 import io.ktor.http.HttpStatusCode
@@ -77,15 +78,17 @@ object AdminRepository {
 
 /** Turns a failed admin call into a readable message; Ktor's raw text embeds URL/body. */
 suspend fun describeAdminError(e: Throwable): String {
-    val response = (e as? ResponseException)?.response ?: return "操作失败"
-    if (response.status == HttpStatusCode.Unauthorized) return "登录已失效，请重新登录"
-    val error = runCatching { response.body<UserError>() }.getOrNull() ?: return "操作失败"
+    val response = (e as? ResponseException)?.response ?: return articleText("Operation failed")
+    if (response.status == HttpStatusCode.Unauthorized) {
+        return articleText("Your session has expired. Please sign in again.")
+    }
+    val error = runCatching { response.body<UserError>() }.getOrNull() ?: return articleText("Operation failed")
     return when (error) {
-        UserError.PermissionDenied -> "没有权限"
-        UserError.NotFound -> "未找到"
-        UserError.InvalidRequest -> "请求无效"
-        UserError.UpdateFailed -> "操作失败"
-        is UserError.Unknown -> error.message ?: "操作失败"
+        UserError.PermissionDenied -> articleText("No permission")
+        UserError.NotFound -> articleText("Not found")
+        UserError.InvalidRequest -> articleText("Invalid request")
+        UserError.UpdateFailed -> articleText("Operation failed")
+        is UserError.Unknown -> error.message ?: articleText("Operation failed")
     }
 }
 

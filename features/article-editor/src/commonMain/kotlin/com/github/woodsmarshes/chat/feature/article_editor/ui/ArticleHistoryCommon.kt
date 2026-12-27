@@ -51,7 +51,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,11 +90,13 @@ import com.github.woodsmarshes.chat.core.ui.components.AppTooltipPosition
 import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
 import com.github.woodsmarshes.chat.core.ui.components.ButtonStyle
 import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
+import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 
 /**
  * Gives the outer dialog a single place to route back/escape requests so inner overlays and
  * compact detail panes can consume them before the dialog closes.
  */
+@Stable
 internal class ArticleWorkspaceBackDispatcher {
     var isBusy: Boolean = false
     var onBack: (() -> Unit)? = null
@@ -197,6 +203,7 @@ internal fun ArticleWorkspaceHeader(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     Row(
         modifier = modifier.fillMaxWidth().heightIn(min = 58.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -227,25 +234,30 @@ internal fun ArticleWorkspaceHeader(
                 strokeWidth = 2.dp,
                 modifier =
                     Modifier.semantics {
-                        contentDescription = if (busy) "处理中" else "正在加载"
+                        contentDescription =
+                            if (busy) {
+                                strings.articleHistoryWorkspaceProcessing
+                            } else {
+                                strings.articleHistoryWorkspaceLoading
+                            }
                     },
             )
         }
         actions?.invoke(this)
         if (onRefresh != null) {
-            AppTooltip(text = "刷新", position = AppTooltipPosition.Below) {
+            AppTooltip(text = strings.articleHistoryWorkspaceRefresh, position = AppTooltipPosition.Below) {
                 WorkspaceIconButton(
                     icon = Icons.Outlined.Refresh,
-                    contentDescription = "刷新",
+                    contentDescription = strings.articleHistoryWorkspaceRefresh,
                     onClick = onRefresh,
                     enabled = !busy && !loading,
                 )
             }
         }
-        AppTooltip(text = "关闭", position = AppTooltipPosition.Below) {
+        AppTooltip(text = strings.dismiss, position = AppTooltipPosition.Below) {
             WorkspaceIconButton(
                 icon = Icons.Filled.Close,
-                contentDescription = "关闭",
+                contentDescription = strings.dismiss,
                 onClick = onClose,
                 enabled = !busy,
             )
@@ -257,12 +269,13 @@ internal fun ArticleWorkspaceHeader(
 internal fun BackHeaderButton(
     enabled: Boolean,
     onClick: () -> Unit,
-    contentDescription: String = "返回",
+    contentDescription: String? = null,
 ) {
-    AppTooltip(text = contentDescription, position = AppTooltipPosition.Below) {
+    val label = contentDescription ?: LocalStrings.current.backCd
+    AppTooltip(text = label, position = AppTooltipPosition.Below) {
         WorkspaceIconButton(
             icon = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = contentDescription,
+            contentDescription = label,
             onClick = onClick,
             enabled = enabled,
             tint = MaterialTheme.colorScheme.onSurface,
@@ -374,6 +387,7 @@ internal fun ProposalStatusBadge(
     status: ProposalStatus,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     val icon: ImageVector =
         when (status) {
             ProposalStatus.DRAFT -> Icons.Outlined.EditNote
@@ -398,7 +412,7 @@ internal fun ProposalStatusBadge(
             ProposalStatus.WITHDRAWN,
             -> BadgeTone.Neutral
         }
-    MiniBadge(text = status.label, icon = icon, tone = tone, modifier = modifier)
+    MiniBadge(text = status.label(strings), icon = icon, tone = tone, modifier = modifier)
 }
 
 @Composable
@@ -409,6 +423,7 @@ internal fun RevisionStateBadges(
     includeMerge: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -416,21 +431,21 @@ internal fun RevisionStateBadges(
     ) {
         if (revision.id == currentHeadId) {
             MiniBadge(
-                text = "当前",
+                text = strings.articleHistoryBadgeCurrent,
                 icon = Icons.Outlined.RadioButtonChecked,
                 tone = BadgeTone.Positive,
             )
         }
         if (revision.id == publishedRevisionId) {
             MiniBadge(
-                text = "已发布",
+                text = strings.articleStatusPublished,
                 icon = Icons.Outlined.Public,
                 tone = BadgeTone.Positive,
             )
         }
         if (includeMerge && revision.mergeParentId != null) {
             MiniBadge(
-                text = "合并",
+                text = strings.articleHistoryBadgeMerged,
                 icon = Icons.AutoMirrored.Outlined.CallMerge,
                 tone = BadgeTone.Neutral,
             )
@@ -633,8 +648,10 @@ internal fun RevisionDiffContent(
     action: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val addedCount = lines.count { it.kind == RevisionDiffKind.ADDED }
-    val removedCount = lines.count { it.kind == RevisionDiffKind.REMOVED }
+    val strings = LocalStrings.current
+    val addedCount = remember(lines) { lines.count { it.kind == RevisionDiffKind.ADDED } }
+    val removedCount = remember(lines) { lines.count { it.kind == RevisionDiffKind.REMOVED } }
+    var visibleCount by remember(lines) { mutableIntStateOf(minOf(lines.size, DIFF_PAGE_SIZE)) }
     Column(
         modifier = modifier.fillMaxWidth().padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -654,9 +671,15 @@ internal fun RevisionDiffContent(
                     text =
                         buildString {
                             if (addedCount > 0 || removedCount > 0) {
-                                append("+$addedCount 新增 · −$removedCount 删除 · ")
+                                append(
+                                    strings.articleHistoryDiffChangeCounts(
+                                        addedCount.toString(),
+                                        removedCount.toString(),
+                                    ),
+                                )
+                                append(" · ")
                             }
-                            append("绿色 + 为新增，红色 − 为删除。")
+                            append(strings.articleHistoryDiffLegend)
                         },
                     style = workspaceSmallStyle(),
                     color = colors.onSurfaceVariant,
@@ -674,14 +697,25 @@ internal fun RevisionDiffContent(
         } else {
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    lines.forEach { line ->
+                    lines.take(visibleCount).forEach { line ->
                         RevisionDiffLineRow(line = line, modifier = Modifier.fillMaxWidth())
+                    }
+                    if (visibleCount < lines.size) {
+                        ChatAppButton(
+                            onClick = { visibleCount = (visibleCount + DIFF_PAGE_SIZE).coerceAtMost(lines.size) },
+                            label = strings.articleHistoryDiffShowMore,
+                            style = ButtonStyle.SECONDARY,
+                            size = ButtonSize.SM,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
         }
     }
 }
+
+private const val DIFF_PAGE_SIZE = 200
 
 @Composable
 internal fun ArticleConfirmOverlay(
@@ -693,10 +727,12 @@ internal fun ArticleConfirmOverlay(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    dismissLabel: String = "取消",
+    dismissLabel: String? = null,
     formContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
+    val resolvedDismissLabel = dismissLabel ?: strings.cancel
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
     Box(
@@ -758,7 +794,7 @@ internal fun ArticleConfirmOverlay(
                 ) {
                     ChatAppButton(
                         onClick = onDismiss,
-                        label = dismissLabel,
+                        label = resolvedDismissLabel,
                         style = ButtonStyle.TEXT,
                         size = ButtonSize.MD,
                         enabled = !busy,
@@ -766,7 +802,7 @@ internal fun ArticleConfirmOverlay(
                     Spacer(Modifier.width(8.dp))
                     ChatAppButton(
                         onClick = onConfirm,
-                        label = if (busy) "处理中…" else confirmLabel,
+                        label = if (busy) strings.articleHistoryConfirmBusy else confirmLabel,
                         style = ButtonStyle.PRIMARY,
                         size = ButtonSize.MD,
                         enabled = !busy,

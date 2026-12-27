@@ -6,6 +6,7 @@ import type { Editor } from "@tiptap/react"
 // --- Hooks ---
 import { useIsBreakpoint } from "@/hooks/use-is-breakpoint"
 import { useTiptapEditor } from "@/hooks/use-tiptap-editor"
+import { articleText } from "@/article-strings.js"
 
 // --- Icons ---
 import { CornerDownLeftIcon } from "@/components/tiptap-icons/corner-down-left-icon"
@@ -135,7 +136,7 @@ const LinkMain: React.FC<LinkMainProps> = ({
         <CardItemGroup orientation="horizontal">
           <Input
             type="url"
-            placeholder="Paste a link..."
+            placeholder={articleText("Paste a link...")}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -150,7 +151,8 @@ const LinkMain: React.FC<LinkMainProps> = ({
             <Button
               type="button"
               onClick={setLink}
-              title="Apply link"
+              title={articleText("Apply link")}
+              aria-label={articleText("Apply link")}
               disabled={!url && !isActive}
               variant="ghost"
             >
@@ -165,7 +167,8 @@ const LinkMain: React.FC<LinkMainProps> = ({
               <Button
                 type="button"
                 onClick={openLink}
-                title="Open in new window"
+                title={articleText("Open in new window")}
+                aria-label={articleText("Open in new window")}
                 disabled={!url && !isActive}
                 variant="ghost"
               >
@@ -177,7 +180,8 @@ const LinkMain: React.FC<LinkMainProps> = ({
               <Button
                 type="button"
                 onClick={removeLink}
-                title="Remove link"
+                title={articleText("Remove link")}
+                aria-label={articleText("Remove link")}
                 disabled={!url && !isActive}
                 variant="ghost"
               >

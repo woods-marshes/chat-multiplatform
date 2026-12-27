@@ -15,7 +15,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,8 +24,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -106,15 +105,11 @@ fun ArticleEditorScreen(
             activeQuickBarConfig != null &&
             uiState.roomId != null &&
             !loadFailed
-    val windowInfo = LocalWindowInfo.current
     val density = LocalDensity.current
-    val compactChrome by remember(windowInfo, density) {
-        derivedStateOf {
-            isCompactEditorChrome(windowInfo.containerSize.width, density)
-        }
-    }
+    var paneWidthPx by remember { mutableIntStateOf(0) }
+    val compactChrome = paneWidthPx > 0 && isCompactEditorChrome(paneWidthPx, density)
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize().onSizeChanged { paneWidthPx = it.width }) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {

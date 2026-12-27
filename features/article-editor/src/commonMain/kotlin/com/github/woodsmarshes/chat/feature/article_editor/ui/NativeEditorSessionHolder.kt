@@ -1,5 +1,7 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import com.github.woodsmarshes.chat.core.common.AppDispatchers
 import io.ktor.client.HttpClient
@@ -8,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
+@Immutable
 internal data class NativeEditorSessionRequest(
     val roomId: String,
     val collabUrl: String,
@@ -38,6 +41,7 @@ internal val LocalNativeEditorSessionProvider =
  * The owner decides when to close it: ViewModel.onCleared for normal editing, or
  * DisposableEffect when used by the standalone demo without a ViewModel.
  */
+@Stable
 internal class NativeEditorSessionHolder(
     private val tokenProvider: () -> String?,
     private val freshTokenProvider: (suspend (String?) -> String?)? = null,

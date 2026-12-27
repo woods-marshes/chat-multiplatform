@@ -1,6 +1,7 @@
 package com.github.woodsmarshes.chat.core.ui.components.search
 
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,6 +19,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarState
@@ -30,12 +32,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -143,6 +148,7 @@ fun AdaptiveSearchBar(
     val strings = LocalStrings.current
     val textFieldState = rememberTextFieldState()
     val scope = rememberCoroutineScope()
+    var isCollapsedFocused by remember { mutableStateOf(false) }
 
     val currentOnQueryChange by rememberUpdatedState(onQueryChange)
     val currentOnSearchQuery by rememberUpdatedState(onSearchQuery)
@@ -258,6 +264,7 @@ fun AdaptiveSearchBar(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp)
+                .onFocusChanged { isCollapsedFocused = it.isFocused }
                 .focusable()
                 .onPreviewKeyEvent { event ->
                     val wantsExpand =
@@ -272,10 +279,16 @@ fun AdaptiveSearchBar(
                     }
                 },
     ) {
+        val focusRingModifier =
+            if (isCollapsedFocused && state.targetValue == SearchBarValue.Collapsed) {
+                Modifier.border(2.dp, MaterialTheme.colorScheme.primary, SearchBarDefaults.inputFieldShape)
+            } else {
+                Modifier
+            }
         SearchBar(
             state = state,
             inputField = inputField,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(focusRingModifier),
         )
     }
 

@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldState
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -28,6 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
@@ -91,7 +95,7 @@ internal fun AppNavigationChrome(
                                         icon = {
                                             Icon(
                                                 imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                contentDescription = item.label(strings),
+                                                contentDescription = null,
                                             )
                                         },
                                         label = { Text(item.label(strings)) },
@@ -142,7 +146,7 @@ internal fun AppNavigationChrome(
                                             } else {
                                                 item.unselectedIcon
                                             },
-                                        contentDescription = item.label(strings),
+                                        contentDescription = null,
                                     )
                                 },
                                 label = { Text(item.label(strings)) },
@@ -167,27 +171,32 @@ internal fun AccountRailFooter(
     openProfile: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val strings = LocalStrings.current
+    val displayName = currentUser?.displayName?.ifEmpty { null } ?: currentUser?.username
+    val accessibilityLabel = displayName?.takeIf { it.isNotBlank() } ?: strings.profileTitle
     Column(
         modifier =
             modifier
                 .navigationBarsPadding()
                 .padding(start = 10.dp, bottom = 12.dp)
                 .width(60.dp)
+                .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(14.dp))
-                .clickable(onClick = openProfile)
-                .padding(vertical = 8.dp, horizontal = 4.dp),
+                .clickable(role = Role.Button, onClick = openProfile)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = accessibilityLabel
+                }.padding(vertical = 8.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         UserAvatar(
-            name = currentUser?.displayName?.ifEmpty { null } ?: currentUser?.username,
+            name = displayName,
             avatarUrl = currentUser?.avatarUrl,
             size = 36.dp,
+            decorative = true,
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text =
-                currentUser?.displayName?.ifEmpty { null }
-                    ?: currentUser?.username ?: "",
+            text = displayName.orEmpty(),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.article.ui
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextDecoration
@@ -293,6 +294,7 @@ internal class TiptapArticleProjection(
 }
 
 /** One visual highlight group and the annotations attached to the same range. */
+@Immutable
 internal data class ArticleAnnotationGroup(
     val selection: TextSelection,
     val annotations: List<ArticleAnnotation>,

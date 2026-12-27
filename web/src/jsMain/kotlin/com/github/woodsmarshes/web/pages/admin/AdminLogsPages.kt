@@ -6,6 +6,7 @@ import com.github.woodsmarshes.web.components.formatAdminTime
 import com.github.woodsmarshes.web.components.userRoleLabelOrRaw
 import com.github.woodsmarshes.web.storage.AdminRepository
 import com.github.woodsmarshes.web.storage.describeAdminError
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import react.FC
 import react.Key
 import react.Props
@@ -35,9 +36,9 @@ private fun logLevelClass(level: String): String =
 
 private fun logLevelLabel(level: String): String =
     when (level.uppercase()) {
-        "ERROR" -> "错误"
-        "WARN" -> "警告"
-        "INFO" -> "信息"
+        "ERROR" -> articleText("Error")
+        "WARN" -> articleText("Warning")
+        "INFO" -> articleText("Info")
         else -> level
     }
 
@@ -58,25 +59,38 @@ private fun parseAuditMessage(message: String): AuditFields {
 
 private fun auditActionLabel(action: String): String =
     when (action) {
-        "ban" -> "封禁用户"
-        "unban" -> "解除封禁"
-        "change-role" -> "修改用户角色"
-        "revoke-all-sessions" -> "撤销全部登录会话"
-        "reset-password" -> "重置用户密码"
-        "archive-conversation" -> "归档聊天会话"
-        "revoke-message" -> "撤回消息"
-        "bootstrap-admin" -> "创建初始管理员"
-        "operator-promote" -> "运维提升管理员"
-        else -> action.ifBlank { "未知操作" }
+        "ban" -> articleText("Ban user")
+        "unban" -> articleText("Unban user")
+        "change-role" -> articleText("Change user role")
+        "revoke-all-sessions" -> articleText("Revoke all sign-in sessions")
+        "reset-password" -> articleText("Reset user password")
+        "archive-conversation" -> articleText("Archive conversation")
+        "revoke-message" -> articleText("Revoke message")
+        "bootstrap-admin" -> articleText("Create initial administrator")
+        "operator-promote" -> articleText("Promote administrator by operator")
+        else -> action.ifBlank { articleText("Unknown action") }
     }
 
 private fun auditDetailLabel(detail: String?): String {
     val raw = detail?.takeIf { it.isNotBlank() } ?: return "—"
     return when {
-        raw.startsWith("role=") -> "新角色：${userRoleLabelOrRaw(raw.removePrefix("role="))}"
-        raw.startsWith("revoked=") -> "撤销 ${raw.removePrefix("revoked=")} 个登录会话"
-        raw == "actor=deployment" -> "执行方：部署引导"
-        else -> raw
+        raw.startsWith("role=") -> {
+            articleText("New role: {role}")
+                .replace("{role}", userRoleLabelOrRaw(raw.removePrefix("role=")))
+        }
+
+        raw.startsWith("revoked=") -> {
+            articleText("Revoked {count} sign-in sessions")
+                .replace("{count}", raw.removePrefix("revoked="))
+        }
+
+        raw == "actor=deployment" -> {
+            articleText("Actor: deployment bootstrap")
+        }
+
+        else -> {
+            raw
+        }
     }
 }
 
@@ -104,7 +118,7 @@ val AdminLogsPage =
 
             div {
                 className = ClassName("toolbar")
-                h2 { +"系统日志" }
+                h2 { +articleText("System logs") }
                 div { className = ClassName("toolbar-spacer") }
                 select {
                     className = ClassName("admin-filter-select")
@@ -112,26 +126,28 @@ val AdminLogsPage =
                     onChange = { event -> level = event.target.value.unsafeCast<String>() }
                     option {
                         value = ""
-                        +"全部级别"
+                        +articleText("All levels")
                     }
                     option {
                         value = "WARN"
-                        +"警告 (WARN)"
+                        +articleText("Warning (WARN)")
                     }
                     option {
                         value = "ERROR"
-                        +"错误 (ERROR)"
+                        +articleText("Error (ERROR)")
                     }
                 }
                 button {
                     className = ClassName("btn btn-sm")
                     onClick = { reload++ }
-                    +"刷新"
+                    +articleText("Refresh")
                 }
             }
             p {
                 className = ClassName("admin-hint")
-                +"仅显示当前服务进程最近的警告和错误日志，最多 100 条；服务重启后会清空。完整日志请查看服务端容器日志。"
+                +articleText(
+                    "Only the most recent warnings and errors from this server process are shown, up to 100 entries; they are cleared when the service restarts. Check the server container logs for full logs.",
+                )
             }
             AdminSystemLogContent.invoke {
                 logResult = result
@@ -164,17 +180,17 @@ val AdminAuditLogsPage =
 
             div {
                 className = ClassName("toolbar")
-                h2 { +"审计日志" }
+                h2 { +articleText("Audit logs") }
                 div { className = ClassName("toolbar-spacer") }
                 button {
                     className = ClassName("btn btn-sm")
                     onClick = { reload++ }
-                    +"刷新"
+                    +articleText("Refresh")
                 }
             }
             p {
                 className = ClassName("admin-hint")
-                +"记录管理员在后台执行的操作，按时间从新到旧显示。"
+                +articleText("Administrator actions in the admin console, newest first.")
             }
             AdminAuditLogContent.invoke {
                 logResult = result
@@ -212,7 +228,7 @@ private val AdminSystemLogContent =
                 if (items.isEmpty()) {
                     div {
                         className = ClassName("empty-state")
-                        p { +"暂无系统日志" }
+                        p { +articleText("No system logs yet") }
                     }
                 } else {
                     div {
@@ -221,11 +237,11 @@ private val AdminSystemLogContent =
                             className = ClassName("admin-table")
                             thead {
                                 tr {
-                                    th { +"时间" }
-                                    th { +"级别" }
-                                    th { +"来源" }
-                                    th { +"消息" }
-                                    th { +"错误详情" }
+                                    th { +articleText("Time") }
+                                    th { +articleText("Level") }
+                                    th { +articleText("Source") }
+                                    th { +articleText("Message") }
+                                    th { +articleText("Error details") }
                                 }
                             }
                             tbody {
@@ -283,7 +299,7 @@ private val AdminAuditLogContent =
                 if (items.isEmpty()) {
                     div {
                         className = ClassName("empty-state")
-                        p { +"暂无审计记录" }
+                        p { +articleText("No audit entries yet") }
                     }
                 } else {
                     div {
@@ -292,11 +308,11 @@ private val AdminAuditLogContent =
                             className = ClassName("admin-table")
                             thead {
                                 tr {
-                                    th { +"时间" }
-                                    th { +"操作" }
-                                    th { +"管理员 ID" }
-                                    th { +"目标 ID" }
-                                    th { +"详情" }
+                                    th { +articleText("Time") }
+                                    th { +articleText("Action") }
+                                    th { +articleText("Administrator ID") }
+                                    th { +articleText("Target ID") }
+                                    th { +articleText("Details") }
                                 }
                             }
                             tbody {

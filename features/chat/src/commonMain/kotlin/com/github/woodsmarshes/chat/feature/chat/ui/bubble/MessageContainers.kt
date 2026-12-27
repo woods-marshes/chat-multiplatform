@@ -31,7 +31,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -285,7 +285,7 @@ fun OwnMessageContainer(
     // Low-frequency boolean: only crosses the threshold twice per swipe, so the
     // container recomposes twice at most — the per-frame work stays in graphicsLayer.
     val reachedThreshold by remember(thresholdPx) {
-        derivedStateOf { offsetX.value <= -thresholdPx }
+        computedStateOf { offsetX.value <= -thresholdPx }
     }
 
     Box(
@@ -538,7 +538,7 @@ fun OtherMessageContainer(
     // Low-frequency boolean: only crosses the threshold twice per swipe, so the
     // container recomposes twice at most — the per-frame work stays in graphicsLayer.
     val reachedThreshold by remember(thresholdPx) {
-        derivedStateOf { offsetX.value <= -thresholdPx }
+        computedStateOf { offsetX.value <= -thresholdPx }
     }
 
     Box(

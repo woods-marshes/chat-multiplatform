@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.search.ui
 
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.michaelbull.result.onErr
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+@Stable
 class SearchViewModel(
     private val searchType: SearchType,
     private val userRepository: UserRepository,

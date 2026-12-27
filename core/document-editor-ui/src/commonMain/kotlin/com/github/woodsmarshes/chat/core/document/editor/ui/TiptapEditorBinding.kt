@@ -21,6 +21,8 @@ import com.github.woodsmarshes.chat.core.document.editor.TiptapEditorSubscriptio
 import com.github.woodsmarshes.chat.core.document.editor.TiptapEditorTransaction
 import com.github.woodsmarshes.chat.core.document.editor.deleteSelection
 import com.github.woodsmarshes.chat.core.document.editor.insertText
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -260,43 +262,43 @@ class TiptapEditorBinding(
      * mirrored into the engine and Compose's built-in undo history is cleared because the engine
      * history is authoritative.
      */
-    suspend fun observeStateChanges() {
-        snapshotFlow {
-            StateObservation(
-                text = state.text.toString(),
-                selection = state.selection,
-                composition = state.composition,
-            )
-        }.collect { observed ->
-            if (disposed) return@collect
-            if (observed.composition == null) {
-                if (engine.hasPreview) {
-                    val trigger = pendingTrigger
-                    pendingTrigger = EditorTrigger.TEXT_INPUT
-                    engine.commitPreview(trigger)
-                    notifyPreviewState()
-                    refreshSnapshot()
-                }
-                if (engine.text != observed.text) {
-                    // The engine is authoritative for document content.
-                    syncStateFromEngine()
-                } else {
-                    val target = editorSelectionOf(observed.selection, observed.text.length)
-                    if (engine.selection != target) {
-                        engine.setSelection(target)
-                        refreshSnapshot()
+    suspend fun observeStateChanges() =
+        coroutineScope {
+            launch {
+                snapshotFlow { state.text to state.composition }
+                    .collect { (textSnapshot, composition) ->
+                        if (disposed) return@collect
+                        if (composition == null) {
+                            if (engine.hasPreview) {
+                                val trigger = pendingTrigger
+                                pendingTrigger = EditorTrigger.TEXT_INPUT
+                                engine.commitPreview(trigger)
+                                notifyPreviewState()
+                                refreshSnapshot()
+                            }
+                            if (engine.text != textSnapshot.toString()) {
+                                // The engine is authoritative for document content.
+                                syncStateFromEngine()
+                            }
+                            state.undoState.clearHistory()
+                        }
                     }
-                }
-            } else if (engine.hasPreview) {
-                val target = editorSelectionOf(observed.selection, observed.text.length)
-                if (engine.selection != target) {
-                    engine.setSelection(target)
-                    refreshSnapshot()
-                }
             }
-            state.undoState.clearHistory()
+            launch {
+                snapshotFlow { state.selection to state.composition }
+                    .collect { (selection, composition) ->
+                        if (disposed) return@collect
+                        if (composition == null || engine.hasPreview) {
+                            val target = editorSelectionOf(selection, engine.length)
+                            if (engine.selection != target) {
+                                engine.setSelection(target)
+                                refreshSnapshot()
+                            }
+                        }
+                        state.undoState.clearHistory()
+                    }
+            }
         }
-    }
 
     /**
      * Commits any open preview immediately. Call before programmatic engine commands, undo/redo,
@@ -364,9 +366,9 @@ class TiptapEditorBinding(
         val engineText = engine.text
         val engineSelection = engine.selection
         val targetSelection = textRangeOf(engineSelection, engineText.length)
-        val currentText = state.text.toString()
+        val currentText = state.text
         val currentSelection = state.selection
-        if (currentText == engineText && currentSelection == targetSelection) {
+        if (currentText.contentEqualsText(engineText) && currentSelection == targetSelection) {
             state.undoState.clearHistory()
             return
         }
@@ -393,12 +395,14 @@ class TiptapEditorBinding(
         disposed = true
         subscription.dispose()
     }
+}
 
-    private data class StateObservation(
-        val text: String,
-        val selection: TextRange,
-        val composition: TextRange?,
-    )
+private fun CharSequence.contentEqualsText(text: String): Boolean {
+    if (length != text.length) return false
+    for (index in 0 until length) {
+        if (this[index] != text[index]) return false
+    }
+    return true
 }
 
 private fun editorSelectionOf(

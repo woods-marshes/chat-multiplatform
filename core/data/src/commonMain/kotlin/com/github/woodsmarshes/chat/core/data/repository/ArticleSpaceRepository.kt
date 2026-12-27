@@ -72,7 +72,7 @@ interface ArticleSpaceRepository {
     suspend fun feed(
         cursor: ArticleFeedCursor?,
         tag: String?,
-        standalone: Boolean = false,
+        standalone: Boolean = true,
     ): ArticleFeedPage
 
     suspend fun tags(id: Uuid): List<String>

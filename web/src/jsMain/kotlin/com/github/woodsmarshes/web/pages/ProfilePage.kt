@@ -1,9 +1,10 @@
 package com.github.woodsmarshes.web.pages
 
-import com.github.woodsmarshes.chat.core.model.UserRole
 import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.components.Avatar
+import com.github.woodsmarshes.web.components.userRoleLabel
 import com.github.woodsmarshes.web.state.useCurrentContext
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
@@ -16,7 +17,7 @@ import react.dom.html.ReactHTML.p
 import web.cssom.ClassName
 
 /**
- * 个人资料页（/me）。只读展示当前登录用户信息。
+ * Profile page (/me). Read-only view of the signed-in user's information.
  */
 val ProfilePage =
     FC<Props> {
@@ -28,12 +29,12 @@ val ProfilePage =
             if (user == null) {
                 div {
                     className = ClassName("empty-state")
-                    h1 { +"请先登录" }
-                    p { +"登录后可以查看你的个人资料。" }
+                    h1 { +articleText("Please sign in") }
+                    p { +articleText("Sign in to view your profile.") }
                     button {
                         className = ClassName("btn btn-primary")
                         onClick = { Router.navigate("/login") }
-                        +"去登录"
+                        +articleText("Go to sign in")
                     }
                 }
             } else {
@@ -59,7 +60,7 @@ val ProfilePage =
                         className = ClassName("profile-field")
                         div {
                             className = ClassName("profile-field-label")
-                            +"邮箱"
+                            +articleText("Email")
                         }
                         div {
                             className = ClassName("profile-field-value")
@@ -71,7 +72,7 @@ val ProfilePage =
                         className = ClassName("profile-field")
                         div {
                             className = ClassName("profile-field-label")
-                            +"简介"
+                            +articleText("Bio")
                         }
                         div {
                             className = ClassName("profile-field-value")
@@ -83,7 +84,7 @@ val ProfilePage =
                         className = ClassName("profile-field")
                         div {
                             className = ClassName("profile-field-label")
-                            +"加入时间"
+                            +articleText("Joined")
                         }
                         div {
                             className = ClassName("profile-field-value")
@@ -95,11 +96,11 @@ val ProfilePage =
                         className = ClassName("profile-field")
                         div {
                             className = ClassName("profile-field-label")
-                            +"角色"
+                            +articleText("Role")
                         }
                         div {
                             className = ClassName("profile-field-value")
-                            +profileRoleLabel(user.role)
+                            +userRoleLabel(user.role)
                         }
                     }
                 }
@@ -113,12 +114,4 @@ private fun formatProfileTimestamp(instant: kotlin.time.Instant): String =
         "${dt.year}-${dt.month.number.toString().padStart(2, '0')}-${dt.day.toString().padStart(2, '0')}"
     } catch (e: Exception) {
         "—"
-    }
-
-private fun profileRoleLabel(role: UserRole): String =
-    when (role) {
-        UserRole.ADMIN -> "管理员"
-        UserRole.MEMBER -> "成员"
-        UserRole.GUEST -> "访客"
-        UserRole.BOT -> "机器人"
     }

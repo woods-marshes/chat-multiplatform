@@ -23,12 +23,38 @@ data class EditorRemoteCursor(
     val head: Int,
 )
 
+internal class EditorRemoteCursorLabelCache {
+    private val layouts = mutableMapOf<String, TextLayoutResult>()
+
+    fun layoutFor(
+        label: String,
+        textMeasurer: TextMeasurer,
+    ): TextLayoutResult {
+        layouts[label]?.let { return it }
+        if (layouts.size >= MAX_CURSOR_LABEL_CACHE_SIZE) layouts.clear()
+        return textMeasurer.measure(label, EditorRemoteCursorLabelStyle).also { layouts[label] = it }
+    }
+}
+
+private val EditorRemoteCursorLabelStyle =
+    TextStyle(
+        color = Color.White,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+
+private const val MAX_CURSOR_LABEL_CACHE_SIZE = 64
+
 internal fun DrawScope.drawRemoteCursors(
     plan: EditorDisplayPlan,
     layout: TextLayoutResult,
     cursors: List<EditorRemoteCursor>,
     textMeasurer: TextMeasurer,
     density: Density,
+    labelCache: EditorRemoteCursorLabelCache? = null,
+    anonymousLabel: String = "Guest",
+    visibleTopPx: Float = 0f,
+    visibleBottomPx: Float = Float.MAX_VALUE,
 ) {
     val textLength = layout.layoutInput.text.length
     if (textLength == 0 || cursors.isEmpty()) return
@@ -42,32 +68,33 @@ internal fun DrawScope.drawRemoteCursors(
         val selectionStart = minOf(anchorDisplay, headDisplay).coerceIn(0, textLength)
         val selectionEnd = maxOf(anchorDisplay, headDisplay).coerceIn(0, textLength)
         if (selectionEnd > selectionStart) {
-            drawPath(
-                path = layout.getPathForRange(selectionStart, selectionEnd),
-                color = cursor.color.copy(alpha = 0.24f),
-            )
+            val selectionStartLine = layout.getLineForOffset(selectionStart)
+            val selectionEndLine = layout.getLineForOffset((selectionEnd - 1).coerceAtLeast(0))
+            val selectionTop = layout.getLineTop(selectionStartLine)
+            val selectionBottom = layout.getLineBottom(selectionEndLine)
+            if (selectionBottom >= visibleTopPx && selectionTop <= visibleBottomPx) {
+                drawPath(
+                    path = layout.getPathForRange(selectionStart, selectionEnd),
+                    color = cursor.color.copy(alpha = 0.24f),
+                )
+            }
         }
         val caretOffset = headDisplay.coerceIn(0, textLength)
         val caretLine = layout.getLineForOffset(caretOffset)
-        val caretX = layout.getHorizontalPosition(caretOffset, usePrimaryDirection = true)
         val lineTop = layout.getLineTop(caretLine)
         val lineBottom = layout.getLineBottom(caretLine)
+        if (lineBottom < visibleTopPx || lineTop > visibleBottomPx) continue
+        val caretX = layout.getHorizontalPosition(caretOffset, usePrimaryDirection = true)
         drawLine(
             color = cursor.color,
             start = Offset(caretX, lineTop),
             end = Offset(caretX, lineBottom),
             strokeWidth = caretWidth,
         )
+        val labelText = cursor.name.ifBlank { anonymousLabel }
         val label =
-            textMeasurer.measure(
-                text = cursor.name.ifBlank { "Guest" },
-                style =
-                    TextStyle(
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-            )
+            labelCache?.layoutFor(labelText, textMeasurer)
+                ?: textMeasurer.measure(labelText, EditorRemoteCursorLabelStyle)
         val labelWidth = label.size.width + labelPaddingH * 2f
         val labelHeight = label.size.height + labelPaddingV * 2f
         val labelX = caretX.coerceIn(0f, (size.width - labelWidth).coerceAtLeast(0f))

@@ -108,7 +108,6 @@ fun MainApp(
     windowAdaptiveInfo: WindowAdaptiveInfo = currentWindowAdaptiveInfoV2(),
 ) {
     val isLoggedIn by sessionManager.isLoggedIn.collectAsStateWithLifecycle()
-    val sessionState by sessionManager.sessionState.collectAsStateWithLifecycle()
 
     AnimatedContent(
         targetState = isLoggedIn,
@@ -138,24 +137,19 @@ fun MainApp(
     ) { currentState ->
         when (currentState) {
             null -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+                    contentAlignment = Alignment.Center,
+                ) {
                     AppProgressIndicator()
                 }
             }
 
             false -> {
-                if (sessionState is SessionState.StartFailed) {
-                    val strings = LocalStrings.current
-                    ErrorContent(
-                        message = strings.sessionStartFailed,
-                        modifier = Modifier.fillMaxSize(),
-                        onRetry = sessionManager::retrySessionStart,
-                        secondaryActionLabel = strings.logout,
-                        onSecondaryAction = sessionManager::logout,
-                    )
-                } else {
-                    AuthScreen(modifier = Modifier.fillMaxSize())
-                }
+                LoggedOutContent(
+                    sessionManager = sessionManager,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
 
             true -> {
@@ -167,6 +161,30 @@ fun MainApp(
                 )
             }
         }
+    }
+}
+
+/**
+ * Reads session state only while the logged-out screen is composed so session
+ * updates cannot recompose the authenticated content tree.
+ */
+@Composable
+private fun LoggedOutContent(
+    sessionManager: SessionManager,
+    modifier: Modifier = Modifier,
+) {
+    val sessionState by sessionManager.sessionState.collectAsStateWithLifecycle()
+    if (sessionState is SessionState.StartFailed) {
+        val strings = LocalStrings.current
+        ErrorContent(
+            message = strings.sessionStartFailed,
+            modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+            onRetry = sessionManager::retrySessionStart,
+            secondaryActionLabel = strings.logout,
+            onSecondaryAction = sessionManager::logout,
+        )
+    } else {
+        AuthScreen(modifier = modifier)
     }
 }
 
@@ -344,10 +362,6 @@ private fun MainContent(
             )
             articleSpaceEntry(
                 onBack = { navigator.goBack() },
-                onSpace = { id, mode, entry, release ->
-                    val key = if (id == null) ArticleSpaceNavKey() else ArticleSpaceNavKey(id, mode, entry, release)
-                    openDetailFromList(key)
-                },
                 onArticle = { id, author -> navigator.navigate(ArticleDetailNavKey(id, author)) },
                 metadata = detailPaneMeta,
             )
@@ -416,7 +430,7 @@ private fun MainContent(
         if (showNavigationSuite) {
             scaffoldState.show()
         } else {
-            scaffoldState.hide() // 也可以使用 scaffoldState.snapTo(NavigationSuiteScaffoldValue.Hidden) 立即收起
+            scaffoldState.hide()
         }
     }
 
@@ -433,21 +447,24 @@ private fun MainContent(
 
     // Compact layouts keep the account affordance in top bars; medium+ pins
     // it to the rail bottom (overlay below), matching the reference design.
+    val latestOpenProfile = rememberUpdatedState(openProfile)
     val accountAffordance: (@Composable () -> Unit)? =
-        if (navigationSuiteLayout == NavigationSuiteType.NavigationRail) {
-            null
-        } else {
-            {
-                Box(
-                    modifier = Modifier.minimumInteractiveComponentSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    UserAvatar(
-                        name = currentUser?.displayName?.ifEmpty { null } ?: currentUser?.username,
-                        avatarUrl = currentUser?.avatarUrl,
-                        size = 28.dp,
-                        onClick = openProfile,
-                    )
+        remember<(@Composable () -> Unit)?>(navigationSuiteLayout, currentUser) {
+            if (navigationSuiteLayout == NavigationSuiteType.NavigationRail) {
+                null
+            } else {
+                {
+                    Box(
+                        modifier = Modifier.minimumInteractiveComponentSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        UserAvatar(
+                            name = currentUser?.displayName?.ifEmpty { null } ?: currentUser?.username,
+                            avatarUrl = currentUser?.avatarUrl,
+                            size = 28.dp,
+                            onClick = { latestOpenProfile.value() },
+                        )
+                    }
                 }
             }
         }

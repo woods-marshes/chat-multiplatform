@@ -1,6 +1,7 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -83,6 +84,7 @@ internal object NativeRecoveryFlushCoordinator {
     }
 }
 
+@Stable
 internal class NativeRecoveryFlushHandle(
     val key: String,
     internal val token: Any,

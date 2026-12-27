@@ -10,6 +10,7 @@ import com.github.woodsmarshes.web.components.userRoleLabel
 import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.storage.AdminRepository
 import com.github.woodsmarshes.web.storage.describeAdminError
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import kotlinx.browser.window
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.promise
@@ -61,7 +62,7 @@ val AdminUserDetailPage =
             val load: suspend (clearActionState: Boolean) -> Unit = { clearActionState ->
                 if (userId == null) {
                     loading = false
-                    error = "无效的用户 ID"
+                    error = articleText("Invalid user ID")
                 } else {
                     loading = true
                     error = null
@@ -119,7 +120,7 @@ val AdminUserDetailPage =
 
             div {
                 className = ClassName("toolbar")
-                h2 { +"用户详情" }
+                h2 { +articleText("User details") }
                 div { className = ClassName("toolbar-spacer") }
                 a {
                     href = "#/admin/users"
@@ -128,7 +129,7 @@ val AdminUserDetailPage =
                         event.preventDefault()
                         Router.navigate("/admin/users")
                     }
-                    +"返回列表"
+                    +articleText("Back to list")
                 }
             }
 
@@ -144,7 +145,7 @@ val AdminUserDetailPage =
                     className = ClassName("admin-temp-password")
                     div {
                         className = ClassName("admin-temp-password-label")
-                        +"一次性临时密码（仅显示一次）"
+                        +articleText("One-time temporary password (shown only once)")
                     }
                     div {
                         className = ClassName("admin-temp-password-value")
@@ -152,7 +153,9 @@ val AdminUserDetailPage =
                     }
                     p {
                         className = ClassName("admin-hint")
-                        +"请立即复制并转交用户；刷新或离开页面后将无法再次查看。"
+                        +articleText(
+                            "Copy this password and give it to the user now; it cannot be viewed again after refreshing or leaving the page.",
+                        )
                     }
                 }
             }
@@ -161,7 +164,7 @@ val AdminUserDetailPage =
                 userId == null -> {
                     div {
                         className = ClassName("error-message")
-                        p { +"无效的用户 ID" }
+                        p { +articleText("Invalid user ID") }
                     }
                 }
 
@@ -188,12 +191,12 @@ val AdminUserDetailPage =
                         className = ClassName("admin-detail-grid")
                         div {
                             className = ClassName("admin-card")
-                            h3 { +"资料" }
+                            h3 { +articleText("Profile") }
                             div {
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"用户名"
+                                    +articleText("Username")
                                 }
                                 span { +u.username }
                             }
@@ -201,7 +204,7 @@ val AdminUserDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"昵称"
+                                    +articleText("Display name")
                                 }
                                 span {
                                     +(
@@ -214,7 +217,7 @@ val AdminUserDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"邮箱"
+                                    +articleText("Email")
                                 }
                                 span {
                                     +(
@@ -227,7 +230,7 @@ val AdminUserDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"角色"
+                                    +articleText("Role")
                                 }
                                 span { +userRoleLabel(u.role) }
                             }
@@ -235,16 +238,16 @@ val AdminUserDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"状态"
+                                    +articleText("Status")
                                 }
                                 span {
                                     +(
                                         if (u.bannedAt !=
                                             null
                                         ) {
-                                            "已封禁"
+                                            articleText("Banned")
                                         } else {
-                                            "正常"
+                                            articleText("Normal")
                                         }
                                     )
                                 }
@@ -253,7 +256,7 @@ val AdminUserDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"注册时间"
+                                    +articleText("Registered")
                                 }
                                 span { +formatAdminTime(u.createdAt) }
                             }
@@ -261,7 +264,7 @@ val AdminUserDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"最近活跃"
+                                    +articleText("Last active")
                                 }
                                 span {
                                     +(
@@ -274,12 +277,12 @@ val AdminUserDetailPage =
 
                         div {
                             className = ClassName("admin-card")
-                            h3 { +"统计" }
+                            h3 { +articleText("Statistics") }
                             div {
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"活跃登录会话"
+                                    +articleText("Active sign-in sessions")
                                 }
                                 span { +d.activeSessionCount.toString() }
                             }
@@ -287,7 +290,7 @@ val AdminUserDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"聊天会话"
+                                    +articleText("Conversations")
                                 }
                                 span { +d.conversationCount.toString() }
                             }
@@ -295,7 +298,7 @@ val AdminUserDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"消息数"
+                                    +articleText("Message count")
                                 }
                                 span { +d.messageCount.toString() }
                             }
@@ -305,7 +308,7 @@ val AdminUserDetailPage =
                     if (!immutable) {
                         div {
                             className = ClassName("admin-card")
-                            h3 { +"操作" }
+                            h3 { +articleText("Actions") }
                             div { className = ClassName("admin-actions") }
                             div {
                                 className = ClassName("admin-action-row")
@@ -316,38 +319,48 @@ val AdminUserDetailPage =
                                         val ban = u.bannedAt == null
                                         runAction(
                                             if (ban) {
-                                                "确认封禁该用户？将立即撤销其全部登录会话，并禁止其再次登录。"
+                                                articleText(
+                                                    "Ban this user? Their sign-in sessions will be revoked immediately and they will not be able to sign in again.",
+                                                )
                                             } else {
-                                                "确认解除封禁？"
+                                                articleText("Unban this user?")
                                             },
                                         ) {
                                             AdminRepository.setBanned(userId, ban)
-                                            if (ban) "已封禁用户" else "已解除封禁"
+                                            if (ban) articleText("User banned") else articleText("User unbanned")
                                         }
                                     }
-                                    +if (u.bannedAt != null) "解除封禁" else "封禁用户"
+                                    +if (u.bannedAt != null) articleText("Unban user") else articleText("Ban user")
                                 }
                                 button {
                                     className = ClassName("btn btn-sm btn-danger")
                                     disabled = busy
                                     onClick = {
-                                        runAction("确认重置该用户密码？将撤销其全部登录会话并生成一次性临时密码。") {
+                                        runAction(
+                                            articleText(
+                                                "Reset this user's password? All their sign-in sessions will be revoked and a one-time temporary password will be generated.",
+                                            ),
+                                        ) {
                                             tempPassword = AdminRepository.resetPassword(userId).temporaryPassword
-                                            "已重置密码"
+                                            articleText("Password reset")
                                         }
                                     }
-                                    +"重置密码"
+                                    +articleText("Reset password")
                                 }
                                 button {
                                     className = ClassName("btn btn-sm btn-danger")
                                     disabled = busy
                                     onClick = {
-                                        runAction("确认撤销该用户的全部登录会话？对方需要重新登录。") {
+                                        runAction(
+                                            articleText(
+                                                "Revoke all sign-in sessions for this user? They will need to sign in again.",
+                                            ),
+                                        ) {
                                             AdminRepository.revokeAllUserSessions(userId)
-                                            "已撤销全部登录会话"
+                                            articleText("All sign-in sessions revoked")
                                         }
                                     }
-                                    +"撤销全部登录"
+                                    +articleText("Revoke all sessions")
                                 }
                             }
                             div {
@@ -358,7 +371,7 @@ val AdminUserDetailPage =
                                     onChange = { event -> roleSel = event.target.value.unsafeCast<String>() }
                                     option {
                                         value = ""
-                                        +"选择新角色"
+                                        +articleText("Choose a new role")
                                     }
                                     UserRole.entries.filter { it != UserRole.ADMIN && it != u.role }.forEach { role ->
                                         option {
@@ -373,35 +386,44 @@ val AdminUserDetailPage =
                                     onClick = {
                                         val newRole = runCatching { UserRole.valueOf(roleSel) }.getOrNull()
                                         if (newRole != null) {
-                                            runAction("确认将用户角色改为${userRoleLabel(newRole)}？") {
+                                            runAction(
+                                                articleText("Change this user's role to {role}?")
+                                                    .replace("{role}", userRoleLabel(newRole)),
+                                            ) {
                                                 AdminRepository.changeRole(userId, newRole)
                                                 roleSel = ""
-                                                "已更新角色"
+                                                articleText("Role updated")
                                             }
                                         }
                                     }
-                                    +"修改角色"
+                                    +articleText("Change role")
                                 }
                             }
                             p {
                                 className = ClassName("admin-hint")
-                                +"管理员角色不能在这里授予；管理员账号也不能在这里修改。"
+                                +articleText(
+                                    "The administrator role cannot be granted here, and administrator accounts cannot be changed here.",
+                                )
                             }
                         }
                     } else {
                         div {
                             className = ClassName("admin-card")
-                            h3 { +"管理员账号" }
-                            p { +"管理员账号受保护，不能在这里被封禁、修改角色、重置密码或撤销登录会话。" }
+                            h3 { +articleText("Administrator account") }
+                            p {
+                                +articleText(
+                                    "Administrator accounts are protected and cannot be banned, changed, reset or signed out here.",
+                                )
+                            }
                         }
                     }
 
                     div {
                         className = ClassName("admin-card")
-                        h3 { +"登录会话" }
+                        h3 { +articleText("Sign-in sessions") }
                         p {
                             className = ClassName("admin-hint")
-                            +"仅显示仍然有效的登录会话。"
+                            +articleText("Only active sign-in sessions are shown.")
                         }
                         val items = sessions?.items.orEmpty()
                         if (sessionsError != null) {
@@ -412,7 +434,7 @@ val AdminUserDetailPage =
                         } else if (items.isEmpty()) {
                             p {
                                 className = ClassName("admin-cell-secondary")
-                                +"没有有效的登录会话"
+                                +articleText("No active sign-in sessions")
                             }
                         } else {
                             div {
@@ -421,18 +443,18 @@ val AdminUserDetailPage =
                                     className = ClassName("admin-table")
                                     thead {
                                         tr {
-                                            th { +"设备" }
+                                            th { +articleText("Device") }
                                             th { +"IP" }
-                                            th { +"创建时间" }
-                                            th { +"最近活跃" }
-                                            th { +"过期时间" }
+                                            th { +articleText("Created") }
+                                            th { +articleText("Last active") }
+                                            th { +articleText("Expires") }
                                         }
                                     }
                                     tbody {
                                         items.forEach { s ->
                                             tr {
                                                 key = Key(s.id.toString())
-                                                td { +(s.deviceName ?: s.userAgent ?: "未知设备") }
+                                                td { +(s.deviceName ?: s.userAgent ?: articleText("Unknown device")) }
                                                 td { +(s.ipAddress ?: "—") }
                                                 td { +formatAdminTime(s.createdAt) }
                                                 td { +(s.lastUsedAt?.let(::formatAdminTime) ?: "—") }

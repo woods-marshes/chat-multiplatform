@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.github.woodsmarshes.chat.lyricist.ZhStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -49,16 +50,16 @@ class EditorQuickBarLayoutTest {
             val barBounds = onNodeWithTag("quick-bar").getUnclippedBoundsInRoot()
             val labels =
                 listOf(
-                    "破折号",
-                    "段首缩进",
-                    "双引号",
-                    "直角引号",
-                    "圆括号",
-                    "复制",
-                    "顶部",
-                    "底部",
-                    "撤销",
-                    "重做",
+                    ZhStrings.editorQuickBarDefaultDash,
+                    ZhStrings.editorQuickBarDefaultIndent,
+                    ZhStrings.editorQuickBarDefaultQuotes,
+                    ZhStrings.editorQuickBarDefaultCornerQuotes,
+                    ZhStrings.editorQuickBarDefaultParens,
+                    ZhStrings.copy,
+                    ZhStrings.editorQuickBarDefaultTop,
+                    ZhStrings.editorQuickBarDefaultBottom,
+                    ZhStrings.editorToolbarUndo,
+                    ZhStrings.editorToolbarRedo,
                 )
             labels.forEach { label ->
                 val node = onNodeWithText(label, substring = true)
@@ -73,7 +74,7 @@ class EditorQuickBarLayoutTest {
                 )
             }
 
-            val addButton = onNodeWithContentDescription("新建快捷项")
+            val addButton = onNodeWithContentDescription(ZhStrings.editorQuickBarAdd)
             addButton.assertIsDisplayed()
             val addBounds = addButton.getUnclippedBoundsInRoot()
             assertTrue(
@@ -129,7 +130,7 @@ class EditorQuickBarLayoutTest {
             )
             last.performScrollTo().assertIsDisplayed()
 
-            onNodeWithContentDescription("快捷项已达上限")
+            onNodeWithContentDescription(ZhStrings.editorQuickBarLimitReached)
                 .assertIsNotEnabled()
                 .performScrollTo()
                 .assertIsDisplayed()
@@ -163,16 +164,16 @@ class EditorQuickBarLayoutTest {
             val barBounds = onNodeWithTag("quick-bar").getUnclippedBoundsInRoot()
             val labels =
                 listOf(
-                    "破折号",
-                    "段首缩进",
-                    "双引号",
-                    "直角引号",
-                    "圆括号",
-                    "复制",
-                    "顶部",
-                    "底部",
-                    "撤销",
-                    "重做",
+                    ZhStrings.editorQuickBarDefaultDash,
+                    ZhStrings.editorQuickBarDefaultIndent,
+                    ZhStrings.editorQuickBarDefaultQuotes,
+                    ZhStrings.editorQuickBarDefaultCornerQuotes,
+                    ZhStrings.editorQuickBarDefaultParens,
+                    ZhStrings.copy,
+                    ZhStrings.editorQuickBarDefaultTop,
+                    ZhStrings.editorQuickBarDefaultBottom,
+                    ZhStrings.editorToolbarUndo,
+                    ZhStrings.editorToolbarRedo,
                 )
             labels.forEach { label ->
                 val node = onNodeWithText(label, substring = true).performScrollTo().assertIsDisplayed()
@@ -183,7 +184,7 @@ class EditorQuickBarLayoutTest {
                     "$label is clipped at fontScale 1.3: $bounds vs $barBounds",
                 )
             }
-            onNodeWithContentDescription("新建快捷项").performScrollTo().assertIsDisplayed()
+            onNodeWithContentDescription(ZhStrings.editorQuickBarAdd).performScrollTo().assertIsDisplayed()
         }
 
     @Test
@@ -225,8 +226,8 @@ class EditorQuickBarLayoutTest {
                         EditorQuickBar(
                             items =
                                 listOf(
-                                    quickBarText("text", "——", "破折号"),
-                                    quickBarFunction("copy", EditorQuickBarFunction.COPY, "复制"),
+                                    quickBarText("text", "——", ZhStrings.editorQuickBarDefaultDash),
+                                    quickBarFunction("copy", EditorQuickBarFunction.COPY, ZhStrings.copy),
                                 ),
                             onExecute = { executed += it.id },
                             onAdd = {},
@@ -240,10 +241,10 @@ class EditorQuickBarLayoutTest {
             }
             waitForIdle()
 
-            onNodeWithText("破折号", substring = true).performClick()
+            onNodeWithText(ZhStrings.editorQuickBarDefaultDash, substring = true).performClick()
             waitForIdle()
             assertTrue(executed.isEmpty())
-            onNodeWithText("复制", substring = true).performClick()
+            onNodeWithText(ZhStrings.copy, substring = true).performClick()
             waitForIdle()
             assertEquals(listOf("copy"), executed)
         }
@@ -269,8 +270,8 @@ class EditorQuickBarLayoutTest {
             }
             waitForIdle()
 
-            onNodeWithText("快捷栏为空", substring = true).assertIsDisplayed()
-            onNodeWithContentDescription("新建快捷项").assertIsDisplayed().performClick()
+            onNodeWithText(ZhStrings.editorQuickBarEmpty, substring = true).assertIsDisplayed()
+            onNodeWithContentDescription(ZhStrings.editorQuickBarAdd).assertIsDisplayed().performClick()
             assertEquals(1, addCount)
         }
 }

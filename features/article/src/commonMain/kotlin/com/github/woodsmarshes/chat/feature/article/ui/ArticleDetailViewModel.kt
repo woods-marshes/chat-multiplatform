@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.article.ui
 
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.michaelbull.result.Ok
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlin.uuid.Uuid
 
+@Stable
 class ArticleDetailViewModel(
     private val articleRepository: ArticleRepository,
     private val userRepository: UserRepository,

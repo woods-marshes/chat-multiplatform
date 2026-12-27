@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts
 
+import com.github.woodsmarshes.chat.lyricist.ZhStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -12,7 +13,7 @@ class EditorQuickBarModelsTest {
         val items = defaultEditorQuickBarConfig().items
         assertEquals(10, items.size)
         assertEquals(10, items.map { it.id }.distinct().size)
-        assertTrue(items.all { it.displayTitle.isNotBlank() })
+        assertTrue(items.all { it.displayTitle(ZhStrings).isNotBlank() })
         assertEquals(
             listOf("Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9", "Alt+0"),
             items.indices.map { index -> quickBarShortcutLabel(index) },
@@ -32,6 +33,9 @@ class EditorQuickBarModelsTest {
         assertEquals(EditorContentWidth.WIDE, EditorContentWidth.COMFORTABLE.next())
         assertEquals(EditorContentWidth.FULL, EditorContentWidth.WIDE.next())
         assertEquals(EditorContentWidth.COMFORTABLE, EditorContentWidth.FULL.next())
+        assertEquals(ZhStrings.editorContentWidthComfortable, EditorContentWidth.COMFORTABLE.label(ZhStrings))
+        assertEquals(ZhStrings.editorContentWidthWide, EditorContentWidth.WIDE.label(ZhStrings))
+        assertEquals(ZhStrings.editorContentWidthFull, EditorContentWidth.FULL.label(ZhStrings))
     }
 
     @Test
@@ -116,10 +120,36 @@ class EditorQuickBarModelsTest {
 
     @Test
     fun displayTitleFallsBackToContentOrFunctionLabel() {
-        assertEquals("破折号", quickBarText("a", "——", "破折号").displayTitle)
-        assertEquals("第一行", quickBarText("b", "第一行\n第二行").displayTitle)
+        assertEquals(ZhStrings.editorQuickBarDefaultDash, quickBarText("default-dash", "——").displayTitle(ZhStrings))
+        assertEquals("第一行", quickBarText("b", "第一行\n第二行").displayTitle(ZhStrings))
         val function = EditorQuickBarItem(id = "c", kind = EditorQuickBarItemKind.FUNCTION, function = EditorQuickBarFunction.REDO)
-        assertEquals("重做", function.displayTitle)
+        assertEquals(ZhStrings.editorToolbarRedo, function.displayTitle(ZhStrings))
         assertNotNull(function.function)
+    }
+
+    @Test
+    fun defaultItemsUseLocalizedLabelsWithoutChangingInsertedContent() {
+        val items = defaultEditorQuickBarItems().associateBy { it.id }
+        val expectedLabels =
+            listOf(
+                "default-dash" to ZhStrings.editorQuickBarDefaultDash,
+                "default-indent" to ZhStrings.editorQuickBarDefaultIndent,
+                "default-quotes" to ZhStrings.editorQuickBarDefaultQuotes,
+                "default-corner-quotes" to ZhStrings.editorQuickBarDefaultCornerQuotes,
+                "default-parens" to ZhStrings.editorQuickBarDefaultParens,
+                "default-copy" to ZhStrings.copy,
+                "default-scroll-top" to ZhStrings.editorQuickBarDefaultTop,
+                "default-scroll-bottom" to ZhStrings.editorQuickBarDefaultBottom,
+                "default-undo" to ZhStrings.editorToolbarUndo,
+                "default-redo" to ZhStrings.editorToolbarRedo,
+            )
+        expectedLabels.forEach { (id, label) ->
+            assertEquals(label, items.getValue(id).displayTitle(ZhStrings))
+        }
+        assertEquals("——", items.getValue("default-dash").content)
+        assertEquals("　　", items.getValue("default-indent").content)
+        assertEquals("“”", items.getValue("default-quotes").content)
+        assertEquals("「」", items.getValue("default-corner-quotes").content)
+        assertEquals("（）", items.getValue("default-parens").content)
     }
 }

@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexDirection
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,8 +19,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -77,6 +83,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -84,10 +92,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.ui.components.AppTooltip
+import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.lyricist.Strings
 import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 
@@ -112,7 +122,15 @@ internal fun EditorQuickBar(
 ) {
     val scrollState = rememberScrollState()
     val surfaceColor = MaterialTheme.colorScheme.surface
-    FlowRow(
+    val strings = LocalStrings.current
+    val density = LocalDensity.current
+    var contentMaxWidth by remember { mutableStateOf(Dp.Unspecified) }
+    FlexBox(
+        config = {
+            direction(FlexDirection.Row)
+            wrap(FlexWrap.Wrap)
+            gap(row = 4.dp, column = 6.dp)
+        },
         modifier =
             modifier
                 .fillMaxWidth()
@@ -134,42 +152,52 @@ internal fun EditorQuickBar(
                             size = Size(size.width, fadeHeight),
                         )
                     }
-                }.padding(horizontal = 12.dp, vertical = QUICK_BAR_VERTICAL_PADDING),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+                }.padding(horizontal = 12.dp, vertical = QUICK_BAR_VERTICAL_PADDING)
+                .onSizeChanged { contentMaxWidth = with(density) { it.width.toDp() } },
     ) {
+        val widthConstraint =
+            if (contentMaxWidth == Dp.Unspecified) {
+                Modifier
+            } else {
+                Modifier.widthIn(max = contentMaxWidth)
+            }
+        val constrainedItemModifier = Modifier.flex { shrink(1f) }.then(widthConstraint)
         if (items.isEmpty()) {
             Text(
-                text = "快捷栏为空，点击 + 添加常用文本或功能",
+                text = strings.editorQuickBarEmpty,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                modifier = constrainedItemModifier.padding(horizontal = 4.dp, vertical = 6.dp),
             )
         }
         items.forEachIndexed { index, item ->
-            EditorQuickBarChip(
-                item = item,
-                shortcut = quickBarShortcutLabel(index),
-                canExecute =
-                    writable ||
-                        (
-                            item.kind == EditorQuickBarItemKind.FUNCTION &&
-                                item.function?.requiresWritableEditor == false
-                        ),
-                canMoveLeft = index > 0,
-                canMoveRight = index < items.lastIndex,
-                onExecute = { onExecute(item) },
-                onEdit = { onEdit(item) },
-                onMoveLeft = { onMove(item, -1) },
-                onMoveRight = { onMove(item, 1) },
-                onDelete = { onDelete(item) },
-                onRestoreEditorFocus = onRestoreEditorFocus,
+            Box(modifier = constrainedItemModifier) {
+                EditorQuickBarChip(
+                    item = item,
+                    shortcut = quickBarShortcutLabel(index),
+                    canExecute =
+                        writable ||
+                            (
+                                item.kind == EditorQuickBarItemKind.FUNCTION &&
+                                    item.function?.requiresWritableEditor == false
+                            ),
+                    canMoveLeft = index > 0,
+                    canMoveRight = index < items.lastIndex,
+                    onExecute = { onExecute(item) },
+                    onEdit = { onEdit(item) },
+                    onMoveLeft = { onMove(item, -1) },
+                    onMoveRight = { onMove(item, 1) },
+                    onDelete = { onDelete(item) },
+                    onRestoreEditorFocus = onRestoreEditorFocus,
+                )
+            }
+        }
+        Box(modifier = Modifier.flex { shrink(0f) }) {
+            EditorQuickBarAddButton(
+                enabled = items.size < MAX_EDITOR_QUICK_BAR_ITEMS,
+                onAdd = onAdd,
             )
         }
-        EditorQuickBarAddButton(
-            enabled = items.size < MAX_EDITOR_QUICK_BAR_ITEMS,
-            onAdd = onAdd,
-        )
     }
 }
 
@@ -179,7 +207,13 @@ private fun EditorQuickBarAddButton(
     onAdd: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val label = if (enabled) "新建快捷项" else "快捷项已达上限"
+    val strings = LocalStrings.current
+    val label =
+        if (enabled) {
+            strings.editorQuickBarAdd
+        } else {
+            strings.editorQuickBarLimitReached
+        }
     AppTooltip(text = label) {
         Box(
             modifier =
@@ -219,28 +253,26 @@ private fun EditorQuickBarChip(
     onRestoreEditorFocus: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     var menuExpanded by remember(item.id) { mutableStateOf(false) }
     val function = item.function
     val icon = if (item.kind == EditorQuickBarItemKind.FUNCTION) quickBarFunctionIcon(function) else null
     val showLabel = item.kind == EditorQuickBarItemKind.TEXT || !item.iconOnly
     val label =
-        when (item.kind) {
-            EditorQuickBarItemKind.TEXT -> {
-                item.displayTitle.ifBlank {
-                    item.content
-                        .lineSequence()
-                        .map { it.trim() }
-                        .firstOrNull { it.isNotEmpty() }
-                        .orEmpty()
-                }
-            }
-
-            EditorQuickBarItemKind.FUNCTION -> {
-                item.title.ifBlank { function?.label.orEmpty() }
-            }
+        item.displayTitle(strings).ifBlank {
+            item.content
+                .lineSequence()
+                .map { it.trim() }
+                .firstOrNull { it.isNotEmpty() }
+                .orEmpty()
         }
-    val itemLabel = label.ifBlank { "快捷项" }
-    val tooltipLabel = if (canExecute) itemLabel else "$itemLabel（只读不可用）"
+    val itemLabel = label.ifBlank { strings.editorQuickBarItemFallback }
+    val tooltipLabel =
+        if (canExecute) {
+            itemLabel
+        } else {
+            strings.editorQuickBarTooltipReadonly(itemLabel)
+        }
     AppTooltip(
         text = tooltipLabel,
         shortcut = shortcut,
@@ -270,12 +302,12 @@ private fun EditorQuickBarChip(
                                 contentDescription =
                                     buildString {
                                         append(itemLabel)
-                                        if (!canExecute) append("，只读不可用")
+                                        if (!canExecute) append(strings.editorQuickBarReadonlySuffix)
                                         if (shortcut != null) append(", $shortcut")
                                     }
                             }
                             if (!canExecute) {
-                                stateDescription = "只读不可用"
+                                stateDescription = strings.editorQuickBarStateReadonly
                             }
                             role = Role.Button
                         }.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -318,7 +350,7 @@ private fun EditorQuickBarChip(
                 },
             ) {
                 DropdownMenuItem(
-                    text = { Text("编辑…") },
+                    text = { Text(strings.editorQuickBarEdit) },
                     leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
@@ -326,7 +358,7 @@ private fun EditorQuickBarChip(
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("左移") },
+                    text = { Text(strings.editorQuickBarMoveLeft) },
                     leadingIcon = {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                     },
@@ -338,7 +370,7 @@ private fun EditorQuickBarChip(
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("右移") },
+                    text = { Text(strings.editorQuickBarMoveRight) },
                     leadingIcon = {
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
                     },
@@ -350,7 +382,7 @@ private fun EditorQuickBarChip(
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("删除", color = colors.error) },
+                    text = { Text(strings.editorQuickBarDelete, color = colors.error) },
                     leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null, tint = colors.error) },
                     onClick = {
                         menuExpanded = false
@@ -430,20 +462,20 @@ private val dateFormatExamples =
         "yyyy-M-d hh:mm",
     )
 
-private val dateTokenHelp =
+private fun dateTokenHelp(strings: Strings): List<Pair<String, String>> =
     listOf(
-        "yyyy" to "四位年份",
-        "yy" to "两位年份",
-        "MM" to "两位月份",
-        "M" to "不补零月份",
-        "dd" to "两位日期",
-        "d" to "不补零日期",
-        "HH" to "24 小时（补零）",
-        "H" to "24 小时",
-        "hh" to "12 小时（补零）",
-        "h" to "12 小时",
-        "mm" to "两位分钟",
-        "ss" to "两位秒",
+        "yyyy" to strings.editorQuickBarTokenYear4,
+        "yy" to strings.editorQuickBarTokenYear2,
+        "MM" to strings.editorQuickBarTokenMonth2,
+        "M" to strings.editorQuickBarTokenMonth1,
+        "dd" to strings.editorQuickBarTokenDay2,
+        "d" to strings.editorQuickBarTokenDay1,
+        "HH" to strings.editorQuickBarTokenHour24Pad,
+        "H" to strings.editorQuickBarTokenHour24,
+        "hh" to strings.editorQuickBarTokenHour12Pad,
+        "h" to strings.editorQuickBarTokenHour12,
+        "mm" to strings.editorQuickBarTokenMinute2,
+        "ss" to strings.editorQuickBarTokenSecond2,
     )
 
 @Composable
@@ -454,6 +486,8 @@ internal fun EditorQuickBarItemDialog(
 ) {
     val now = remember { Clock.System.now() }
     val timeZone = remember { TimeZone.currentSystemDefault() }
+    val strings = LocalStrings.current
+    val tokenHelp = remember(strings) { dateTokenHelp(strings) }
     val initialText = initial?.takeIf { it.kind == EditorQuickBarItemKind.TEXT }
     val initialPlaceholderStart = initialText?.placeholderStart
     val initialPlaceholderEnd = initialText?.placeholderEnd
@@ -470,15 +504,22 @@ internal fun EditorQuickBarItemDialog(
     var kind by remember(initial) {
         mutableStateOf(initial?.kind ?: EditorQuickBarItemKind.TEXT)
     }
-    var contentValue by remember(initial) {
-        mutableStateOf(
-            TextFieldValue(
-                text = initialText?.content.orEmpty(),
-                selection = initialSelection,
-            ),
-        )
-    }
-    var description by remember(initial) { mutableStateOf(initial?.title.orEmpty()) }
+    val contentState =
+        remember(initial) {
+            TextFieldState(
+                initialText = initialText?.content.orEmpty(),
+                initialSelection = initialSelection,
+            )
+        }
+    val descriptionState = remember(initial) { TextFieldState(initialText = initial?.title.orEmpty()) }
+    val descriptionLimit =
+        remember {
+            InputTransformation {
+                if (length > MAX_EDITOR_QUICK_BAR_TITLE_LENGTH) {
+                    replace(MAX_EDITOR_QUICK_BAR_TITLE_LENGTH, length, "")
+                }
+            }
+        }
     var selectedFunction by remember(initial) {
         mutableStateOf(initial?.function ?: EditorQuickBarFunction.UNDO)
     }
@@ -486,22 +527,21 @@ internal fun EditorQuickBarItemDialog(
     var dateHelpExpanded by remember { mutableStateOf(false) }
 
     fun insertTextToken(token: String) {
-        val selection = contentValue.selection
-        val start = selection.min
-        val end = selection.max
-        val text =
-            contentValue.text.replaceRange(
-                start,
-                end,
-                token,
-            )
+        val currentSelection = contentState.selection
+        val text = contentState.text.toString()
+        val start = currentSelection.min.coerceIn(0, text.length)
+        val end = currentSelection.max.coerceIn(start, text.length)
+        val updated = text.replaceRange(start, end, token)
         val caret = start + token.length
-        contentValue = TextFieldValue(text, selection = TextRange(caret, caret))
+        contentState.edit {
+            replace(0, length, updated)
+            selection = TextRange(caret, caret)
+        }
     }
 
     val canSave =
         when (kind) {
-            EditorQuickBarItemKind.TEXT -> contentValue.text.isNotEmpty()
+            EditorQuickBarItemKind.TEXT -> contentState.text.isNotEmpty()
             EditorQuickBarItemKind.FUNCTION -> true
         }
 
@@ -509,7 +549,12 @@ internal fun EditorQuickBarItemDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (initial == null) "新建快捷项" else "编辑快捷项",
+                text =
+                    if (initial == null) {
+                        strings.editorQuickBarDialogNew
+                    } else {
+                        strings.editorQuickBarDialogEdit
+                    },
                 fontWeight = FontWeight.SemiBold,
             )
         },
@@ -522,12 +567,12 @@ internal fun EditorQuickBarItemDialog(
                     Tab(
                         selected = kind == EditorQuickBarItemKind.TEXT,
                         onClick = { kind = EditorQuickBarItemKind.TEXT },
-                        text = { Text("文本") },
+                        text = { Text(strings.editorQuickBarTabText) },
                     )
                     Tab(
                         selected = kind == EditorQuickBarItemKind.FUNCTION,
                         onClick = { kind = EditorQuickBarItemKind.FUNCTION },
-                        text = { Text("功能") },
+                        text = { Text(strings.editorQuickBarTabFunction) },
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -542,30 +587,26 @@ internal fun EditorQuickBarItemDialog(
                     when (kind) {
                         EditorQuickBarItemKind.TEXT -> {
                             OutlinedTextField(
-                                value = contentValue,
-                                onValueChange = { contentValue = it },
-                                label = { Text("内容（必填）") },
+                                state = contentState,
+                                label = { Text(strings.editorQuickBarContentLabel) },
                                 modifier = Modifier.fillMaxWidth(),
-                                minLines = 3,
-                                maxLines = 6,
+                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
                             )
                             Text(
-                                text =
-                                    "内容里光标所在的位置，就是插入后光标的位置；也可以选中一段占位内容，" +
-                                        "插入时用文章里选中的文字替换它。",
+                                text = strings.editorQuickBarContentHint,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             OutlinedTextField(
-                                value = description,
-                                onValueChange = { description = it.take(MAX_EDITOR_QUICK_BAR_TITLE_LENGTH) },
-                                label = { Text("简短描述（非必填）") },
-                                placeholder = { Text("显示在快捷输入栏中") },
-                                singleLine = true,
+                                state = descriptionState,
+                                inputTransformation = descriptionLimit,
+                                label = { Text(strings.editorQuickBarTitleLabel) },
+                                placeholder = { Text(strings.editorQuickBarTitlePlaceholder) },
+                                lineLimits = TextFieldLineLimits.SingleLine,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Text(
-                                text = "可以在内容里加入日期和时间格式，使用快捷项时会替换成当时的时间。点击格式即可插入。",
+                                text = strings.editorQuickBarDateHint,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -591,7 +632,7 @@ internal fun EditorQuickBarItemDialog(
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Text(
-                                            text = "示例输出：$sample",
+                                            text = strings.editorQuickBarExampleOutput(sample),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -601,11 +642,17 @@ internal fun EditorQuickBarItemDialog(
                                 }
                             }
                             TextButton(onClick = { dateHelpExpanded = !dateHelpExpanded }) {
-                                Text(if (dateHelpExpanded) "收起日期和时间格式符" else "查看日期和时间格式符")
+                                Text(
+                                    if (dateHelpExpanded) {
+                                        strings.editorQuickBarDateHelpCollapse
+                                    } else {
+                                        strings.editorQuickBarDateHelpExpand
+                                    },
+                                )
                             }
                             if (dateHelpExpanded) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    dateTokenHelp.chunked(2).forEach { row ->
+                                    tokenHelp.chunked(2).forEach { row ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -682,7 +729,7 @@ internal fun EditorQuickBarItemDialog(
                                                         )
                                                     }
                                                     Text(
-                                                        text = function.label,
+                                                        text = function.label(strings),
                                                         style = MaterialTheme.typography.labelMedium,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
@@ -707,7 +754,7 @@ internal fun EditorQuickBarItemDialog(
                                     checked = iconOnly,
                                     onCheckedChange = null,
                                 )
-                                Text("只显示图标", style = MaterialTheme.typography.bodyMedium)
+                                Text(strings.editorQuickBarIconOnly, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
@@ -722,14 +769,15 @@ internal fun EditorQuickBarItemDialog(
                     val item =
                         when (kind) {
                             EditorQuickBarItemKind.TEXT -> {
-                                val selection = contentValue.selection
-                                val start = selection.min.coerceIn(0, contentValue.text.length)
-                                val end = selection.max.coerceIn(0, contentValue.text.length)
+                                val text = contentState.text.toString()
+                                val selection = contentState.selection
+                                val start = selection.min.coerceIn(0, text.length)
+                                val end = selection.max.coerceIn(0, text.length)
                                 EditorQuickBarItem(
                                     id = id,
                                     kind = EditorQuickBarItemKind.TEXT,
-                                    content = contentValue.text,
-                                    title = description.trim(),
+                                    content = text,
+                                    title = descriptionState.text.toString().trim(),
                                     cursorOffset = start,
                                     placeholderStart = start.takeIf { end > start },
                                     placeholderEnd = end.takeIf { end > start },
@@ -749,11 +797,11 @@ internal fun EditorQuickBarItemDialog(
                     onSave(item)
                 },
             ) {
-                Text("保存")
+                Text(strings.save)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
         },
         shape = RoundedCornerShape(20.dp),
     )

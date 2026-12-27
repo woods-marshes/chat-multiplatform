@@ -6,6 +6,7 @@ import com.github.woodsmarshes.chat.core.document.TiptapDocument
 import com.github.woodsmarshes.chat.core.document.TiptapListItem
 import com.github.woodsmarshes.chat.core.document.TiptapParagraph
 import com.github.woodsmarshes.chat.core.document.TiptapText
+import com.github.woodsmarshes.chat.lyricist.ZhStrings
 import kotlinx.datetime.TimeZone
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -76,16 +77,16 @@ class ArticleHistoryModelsTest {
         assertEquals("r3", data.mainHeadId)
         assertEquals("r2", data.publishedRevisionId)
         assertEquals(1, data.proposals.size)
-        assertEquals("重写开头", data.proposals.single().displayName)
+        assertEquals("重写开头", data.proposals.single().displayName(ZhStrings))
         assertEquals("lin", data.proposals.single().reviewerUsername)
-        assertEquals("第三版", data.revisionTitle("r3"))
+        assertEquals("第三版", data.revisionTitle("r3", ZhStrings))
         assertEquals(
             listOf("r3", "r2", "r1"),
             data.mainLineRevisions().map { it.id },
         )
         assertEquals("branch-1", data.findProposalForRoom("draft:branch-room")?.id)
         assertEquals("branch-1", data.findProposalForReviewRoom("review:p1")?.id)
-        assertEquals("未命名", data.revisions.first { it.id == "r1" }.displayTitle)
+        assertEquals(ZhStrings.unnamed, data.revisions.first { it.id == "r1" }.displayTitle(ZhStrings))
     }
 
     @Test
@@ -104,7 +105,7 @@ class ArticleHistoryModelsTest {
         assertEquals(ProposalStatus.OUTDATED, branch("approved", head = "new", review = "old").status())
         assertEquals(ProposalStatus.WITHDRAWN, branch("withdrawn").status())
         assertEquals(ProposalStatus.MERGED, branch("merged").status())
-        assertEquals("待重新送审", ProposalStatus.OUTDATED.label)
+        assertEquals(ZhStrings.articleProposalStatusOutdated, ProposalStatus.OUTDATED.label(ZhStrings))
     }
 
     @Test
@@ -151,101 +152,138 @@ class ArticleHistoryModelsTest {
             )
         assertEquals(1, proposalAttentionCount(data, "editor"))
         assertEquals(1, proposalAttentionCount(data, "reviewer"))
-        assertEquals("你是审阅者", roleLabel(pendingAssigned, owner = false, currentUserId = "reviewer"))
-        assertEquals("你是提案编辑者", roleLabel(pendingAssigned, owner = false, currentUserId = "editor"))
+        assertEquals(
+            ZhStrings.articleHistoryRoleReviewer,
+            roleLabel(pendingAssigned, owner = false, currentUserId = "reviewer", ZhStrings),
+        )
+        assertEquals(
+            ZhStrings.articleHistoryRoleEditor,
+            roleLabel(pendingAssigned, owner = false, currentUserId = "editor", ZhStrings),
+        )
     }
 
     @Test
     fun formatsRevisionTimesDeterministically() {
         val now = Instant.parse("2026-12-26T15:00:00Z")
         val utc = TimeZone.UTC
-        val recent = revisionTimeLabel("2026-12-26T13:43:00Z", now = now, timeZone = utc)
+        val recent = revisionTimeLabel("2026-12-26T13:43:00Z", ZhStrings, now = now, timeZone = utc)
         assertEquals("2026-12-26 13:43", recent.absolute)
         assertEquals("12-26 13:43", recent.compact)
-        assertEquals("1 小时前", recent.relative)
-        assertEquals("12-26 13:43 · 1 小时前 · 1234 字", recent.listMeta(1234))
+        assertEquals(ZhStrings.articleHistoryHoursAgo("1"), recent.relative)
+        assertEquals(
+            "12-26 13:43 · ${ZhStrings.articleHistoryHoursAgo("1")} · ${ZhStrings.articleHistoryWordCount("1234")}",
+            recent.listMeta(1234, ZhStrings),
+        )
 
-        val twoDaysAgo = revisionTimeLabel("2026-12-24T12:02:00Z", now = now, timeZone = utc)
-        assertEquals("2 天前", twoDaysAgo.relative)
+        val twoDaysAgo = revisionTimeLabel("2026-12-24T12:02:00Z", ZhStrings, now = now, timeZone = utc)
+        assertEquals(ZhStrings.articleHistoryDaysAgo("2"), twoDaysAgo.relative)
         assertEquals("12-24 12:02", twoDaysAgo.compact)
 
-        val previousYear = revisionTimeLabel("2025-12-24T12:02:00Z", now = now, timeZone = utc)
+        val previousYear = revisionTimeLabel("2025-12-24T12:02:00Z", ZhStrings, now = now, timeZone = utc)
         assertEquals("2025-12-24 12:02", previousYear.compact)
         assertEquals("", previousYear.relative)
 
-        val invalid = revisionTimeLabel("not-a-time", now = now, timeZone = utc)
-        assertEquals("时间未知", invalid.absolute)
-        assertEquals("时间未知", invalid.compact)
-        assertEquals("时间未知", revisionTimeLabel(null, now = now, timeZone = utc).absolute)
+        val invalid = revisionTimeLabel("not-a-time", ZhStrings, now = now, timeZone = utc)
+        assertEquals(ZhStrings.articleHistoryTimeUnknown, invalid.absolute)
+        assertEquals(ZhStrings.articleHistoryTimeUnknown, invalid.compact)
+        assertEquals(
+            ZhStrings.articleHistoryTimeUnknown,
+            revisionTimeLabel(null, ZhStrings, now = now, timeZone = utc).absolute,
+        )
 
-        assertEquals("刚刚", revisionTimeLabel("2026-12-26T14:59:30Z", now = now, timeZone = utc).relative)
-        assertEquals("", revisionTimeLabel("2026-12-26T15:02:00Z", now = now, timeZone = utc).relative)
-        assertEquals("23 小时前", revisionTimeLabel("2026-12-25T16:00:00Z", now = now, timeZone = utc).relative)
-        assertEquals("6 天前", revisionTimeLabel("2026-12-20T15:00:00Z", now = now, timeZone = utc).relative)
-        assertEquals("", revisionTimeLabel("2026-12-19T15:00:00Z", now = now, timeZone = utc).relative)
+        assertEquals(
+            ZhStrings.justNow,
+            revisionTimeLabel("2026-12-26T14:59:30Z", ZhStrings, now = now, timeZone = utc).relative,
+        )
+        assertEquals("", revisionTimeLabel("2026-12-26T15:02:00Z", ZhStrings, now = now, timeZone = utc).relative)
+        assertEquals(
+            ZhStrings.articleHistoryHoursAgo("23"),
+            revisionTimeLabel("2026-12-25T16:00:00Z", ZhStrings, now = now, timeZone = utc).relative,
+        )
+        assertEquals(
+            ZhStrings.articleHistoryDaysAgo("6"),
+            revisionTimeLabel("2026-12-20T15:00:00Z", ZhStrings, now = now, timeZone = utc).relative,
+        )
+        assertEquals("", revisionTimeLabel("2026-12-19T15:00:00Z", ZhStrings, now = now, timeZone = utc).relative)
     }
 
     @Test
-    fun mapsBackendErrorsToActionableChineseMessages() {
+    fun mapsBackendErrorsToActionableMessages() {
         assertEquals(
-            "提案名称已存在或不可用，请换一个名称。",
-            friendlyHistoryError("Choose a distinct proposal name."),
+            ZhStrings.articleHistoryErrorProposalNameTaken,
+            friendlyHistoryError("Choose a distinct proposal name.", ZhStrings),
         )
         assertEquals(
-            "未找到该审阅者用户名，请确认后重试。",
-            friendlyHistoryError("Reviewer not found."),
+            ZhStrings.articleHistoryErrorReviewerNotFound,
+            friendlyHistoryError("Reviewer not found.", ZhStrings),
         )
         assertTrue(
-            friendlyHistoryError("Commit unsubmitted edits in 提案A before retrying.").contains("提案A"),
+            friendlyHistoryError("Commit unsubmitted edits in 提案A before retrying.", ZhStrings)
+                .contains("提案A"),
         )
         assertEquals(
-            "主线已有新版本，请刷新列表后重新操作。",
-            friendlyHistoryError("Main changed. Reopen the preview."),
+            ZhStrings.articleHistoryErrorMainChanged,
+            friendlyHistoryError("Main changed. Reopen the preview.", ZhStrings),
         )
         assertEquals(
-            "主线上还没有已保存的版本，请先保存主线版本后再试。",
-            friendlyHistoryError("Commit a main version first."),
+            ZhStrings.articleHistoryErrorNoMainVersion,
+            friendlyHistoryError("Commit a main version first.", ZhStrings),
         )
         assertEquals(
-            "历史请求无效，请更新应用后重试。",
-            friendlyHistoryError("Invalid history request."),
+            ZhStrings.articleHistoryErrorInvalidRequest,
+            friendlyHistoryError("Invalid history request.", ZhStrings),
         )
         assertEquals(
-            "历史请求无效，请更新应用后重试。",
-            friendlyHistoryError("Unknown article history action."),
+            ZhStrings.articleHistoryErrorInvalidRequest,
+            friendlyHistoryError("Unknown article history action.", ZhStrings),
         )
         assertEquals(
-            "历史记录操作失败，请稍后重试。",
-            friendlyHistoryError("History request failed."),
+            ZhStrings.articleHistoryErrorRequestFailed,
+            friendlyHistoryError("History request failed.", ZhStrings),
         )
         assertEquals(
-            "历史请求数据过大，请稍后重试。",
-            friendlyHistoryError("History request is too large."),
+            ZhStrings.articleHistoryErrorRequestTooLarge,
+            friendlyHistoryError("History request is too large.", ZhStrings),
         )
         assertEquals(
-            "段落顺序必须是块 ID 字符串列表。",
-            friendlyHistoryError("Order must be a list of block IDs."),
+            ZhStrings.articleHistoryErrorOrderInvalid,
+            friendlyHistoryError("Order must be a list of block IDs.", ZhStrings),
         )
         assertEquals(
-            "找不到相关版本，请刷新列表后重试。",
-            friendlyHistoryError("Missing revision"),
+            ZhStrings.articleHistoryErrorMissingRevision,
+            friendlyHistoryError("Missing revision", ZhStrings),
         )
         assertEquals(
-            "版本正文包含不支持的字段或节点类型。",
-            friendlyHistoryError("Unsupported document field or type"),
+            ZhStrings.articleHistoryErrorUnsupportedDocument,
+            friendlyHistoryError("Unsupported document field or type", ZhStrings),
         )
         assertEquals(
-            "版本正文的 marks 和 content 必须是数组。",
-            friendlyHistoryError("Expected arrays for marks and content"),
+            ZhStrings.articleHistoryErrorMarksContentArrays,
+            friendlyHistoryError("Expected arrays for marks and content", ZhStrings),
         )
         assertEquals(
-            "版本元数据无效，请检查标题、摘要和封面图。",
-            friendlyHistoryError("Invalid article metadata"),
+            ZhStrings.articleHistoryErrorInvalidMetadata,
+            friendlyHistoryError("Invalid article metadata", ZhStrings),
         )
-        assertEquals("操作失败，请重试。", friendlyHistoryError(""))
-        assertEquals("操作失败，请重试。", friendlyHistoryError("Unexpected English failure"))
-        assertEquals("自定义兜底", friendlyHistoryError("boom", "自定义兜底"))
-        assertEquals("尚未同步到协作服务器", friendlyHistoryError("尚未同步到协作服务器"))
+        assertEquals(ZhStrings.articleHistoryErrorGeneric, friendlyHistoryError("", ZhStrings))
+        assertEquals(
+            ZhStrings.articleHistoryErrorGeneric,
+            friendlyHistoryError("Unexpected English failure", ZhStrings),
+        )
+        assertEquals("自定义兜底", friendlyHistoryError("boom", ZhStrings, "自定义兜底"))
+        assertEquals(
+            ZhStrings.articleHistoryErrorNotSynced,
+            friendlyHistoryError(ArticleHistoryException(HistoryClientError.NOT_SYNCED), ZhStrings),
+        )
+        assertEquals(
+            ZhStrings.articleHistoryErrorGeneric,
+            friendlyHistoryError("尚未同步到协作服务器", ZhStrings),
+        )
+        assertTrue(isProposalNameConflict(IllegalStateException("Choose a distinct proposal name.")))
+        assertFalse(
+            isProposalNameConflict(IllegalStateException(ZhStrings.articleHistoryErrorProposalNameTaken)),
+        )
+        assertFalse(isProposalNameConflict(null))
     }
 
     @Test
@@ -442,7 +480,7 @@ class ArticleHistoryModelsTest {
         assertFalse(data.owner)
         assertTrue(data.canEdit)
         assertEquals(listOf("rev-1"), data.mainLineRevisions().map { it.id })
-        assertEquals("初稿", data.revisionTitle("rev-1"))
+        assertEquals("初稿", data.revisionTitle("rev-1", ZhStrings))
         assertNull(data.mainHeadId?.let { data.proposals.firstOrNull() })
     }
 }

@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,8 +65,11 @@ import com.github.woodsmarshes.chat.core.ui.components.AppTooltipPosition
 import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
 import com.github.woodsmarshes.chat.core.ui.components.ButtonStyle
 import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
+import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.utils.setPlainText
+import com.github.woodsmarshes.chat.lyricist.Strings
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.put
@@ -78,8 +82,9 @@ internal fun ArticleHistoryDialog(
     onSwitchRoom: (roomUuid: String, mainRoom: Boolean) -> Unit,
 ) {
     val backDispatcher = remember { ArticleWorkspaceBackDispatcher() }
+    val strings = LocalStrings.current
     ArticleWorkspaceShell(
-        paneTitle = "历史详情",
+        paneTitle = strings.articleHistoryWorkspaceTitle,
         onDismissRequest = { backDispatcher.dispatch(onClose) },
     ) { modifier ->
         ArticleHistoryWorkspace(
@@ -93,11 +98,16 @@ internal fun ArticleHistoryDialog(
     }
 }
 
-private enum class HistoryViewMode(
-    val label: String,
-) {
-    DIFF("差异"),
-    CONTENT("正文"),
+private enum class HistoryViewMode {
+    DIFF,
+    CONTENT,
+    ;
+
+    fun label(strings: Strings): String =
+        when (this) {
+            DIFF -> strings.articleHistoryViewDiff
+            CONTENT -> strings.articleHistoryViewContent
+        }
 }
 
 private sealed interface HistoryConfirmAction {
@@ -124,6 +134,7 @@ private fun ArticleHistoryWorkspace(
     val currentOnSwitchRoom = rememberUpdatedState(onSwitchRoom)
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
+    val strings = LocalStrings.current
 
     var loading by remember(session) { mutableStateOf(true) }
     var listData by remember(session) { mutableStateOf<ArticleHistoryList?>(null) }
@@ -152,7 +163,7 @@ private fun ArticleHistoryWorkspace(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (failure: Throwable) {
-            listError = friendlyHistoryError(failure.message, "无法加载历史版本，请检查网络后重试。")
+            listError = friendlyHistoryError(failure, strings, strings.articleHistoryErrorLoad)
         } finally {
             loading = false
         }
@@ -161,7 +172,7 @@ private fun ArticleHistoryWorkspace(
     val mainLineRevisions = remember(listData) { listData?.mainLineRevisions().orEmpty() }
     val mainLineIds = remember(mainLineRevisions) { mainLineRevisions.map { it.id } }
     val currentSnapshot = session.binding.snapshot
-    val currentDocument = currentSnapshot.document.toTiptapDocument()
+    val currentDocument = remember(currentSnapshot.document) { currentSnapshot.document.toTiptapDocument() }
     val currentRevision = currentSnapshot.revision
     val currentTitle = session.title
 
@@ -183,26 +194,32 @@ private fun ArticleHistoryWorkspace(
         }
     }
 
-    LaunchedEffect(session, selectedRevisionId, mainLineIds, snapshotRetryToken) {
-        val ordered =
-            buildList {
-                selectedRevisionId?.let { add(it) }
-                mainLineIds.forEach { id ->
-                    if (id != selectedRevisionId) add(id)
+    suspend fun ensureSnapshotLoaded(revisionId: String?) {
+        if (revisionId == null || snapshotLoads[revisionId] != null) return
+        snapshotLoads[revisionId] = SnapshotLoad.Loading
+        snapshotLoads[revisionId] = fetchRevisionSnapshotLoad(session, revisionId, strings)
+    }
+
+    LaunchedEffect(session, selectedRevisionId, snapshotRetryToken) {
+        ensureSnapshotLoaded(selectedRevisionId)
+    }
+
+    LaunchedEffect(session, listState, mainLineIds, snapshotRetryToken) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
+            .collect { visibleIds ->
+                visibleIds.forEach { id ->
+                    if (id in mainLineIds) ensureSnapshotLoaded(id)
                 }
             }
-        for (id in ordered) {
-            val existing = snapshotLoads[id]
-            if (existing is SnapshotLoad.Loaded || existing is SnapshotLoad.Error) continue
-            snapshotLoads[id] = SnapshotLoad.Loading
-            snapshotLoads[id] = fetchRevisionSnapshotLoad(session, id)
-        }
     }
 
     val selectedRevision = mainLineRevisions.firstOrNull { it.id == selectedRevisionId }
     val selectedSnapshotLoad = selectedRevisionId?.let { snapshotLoads[it] }
     val selectedSnapshot = (selectedSnapshotLoad as? SnapshotLoad.Loaded)?.snapshot
-    val selectedTime = remember(selectedRevision?.createdAt) { revisionTimeLabel(selectedRevision?.createdAt) }
+    val selectedTime =
+        remember(selectedRevision?.createdAt, strings) {
+            revisionTimeLabel(selectedRevision?.createdAt, strings)
+        }
     val canCompareSelected = mainLineRevisions.size > 1 && selectedRevision?.id != listData?.mainHeadId
     LaunchedEffect(selectedRevisionId, mainLineRevisions, listData) {
         val revision = mainLineRevisions.firstOrNull { it.id == selectedRevisionId } ?: return@LaunchedEffect
@@ -218,6 +235,7 @@ private fun ArticleHistoryWorkspace(
             currentRevision,
             currentTitle,
             currentDocument,
+            strings,
         ) {
             val snapshot = selectedSnapshot
             val currentDoc = currentDocument
@@ -230,6 +248,7 @@ private fun ArticleHistoryWorkspace(
                             baseDocument = snapshot.document,
                             targetTitle = currentDocTitle,
                             targetDocument = currentDoc,
+                            strings = strings,
                         )
                     }
                 } else {
@@ -250,7 +269,7 @@ private fun ArticleHistoryWorkspace(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Throwable) {
-                actionError = "复制失败，请选择差异文本手动复制。"
+                actionError = strings.articleHistoryErrorCopyDiff
             }
         }
     }
@@ -281,7 +300,7 @@ private fun ArticleHistoryWorkspace(
                     }
                 val roomId = result.stringOrNull("roomId")
                 if (roomId.isNullOrBlank()) {
-                    throw IllegalStateException("服务器未返回新的草稿房间")
+                    throw ArticleHistoryException(HistoryClientError.MISSING_DRAFT_ROOM)
                 }
                 confirmAction = null
                 currentOnSwitchRoom.value(roomId, true)
@@ -289,7 +308,7 @@ private fun ArticleHistoryWorkspace(
                 throw cancel
             } catch (failure: Throwable) {
                 val raw = failure.message.orEmpty()
-                actionError = friendlyHistoryError(raw)
+                actionError = friendlyHistoryError(failure, strings)
                 if (raw.contains("Main changed", ignoreCase = true)) {
                     confirmAction = null
                     refreshToken++
@@ -301,7 +320,7 @@ private fun ArticleHistoryWorkspace(
         }
     }
 
-    val articleTitle = session.title.ifBlank { "未命名" }
+    val articleTitle = session.title.ifBlank { strings.unnamed }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val compact = maxWidth < 840.dp
         val singleRevision = mainLineRevisions.size == 1 && selectedRevision != null
@@ -341,11 +360,19 @@ private fun ArticleHistoryWorkspace(
                     ),
         ) {
             ArticleWorkspaceHeader(
-                title = "历史详情",
+                title = strings.articleHistoryWorkspaceTitle,
                 subtitle =
                     when {
-                        listData != null -> "《$articleTitle》 · ${mainLineRevisions.size} 个主线版本"
-                        else -> "《$articleTitle》"
+                        listData != null -> {
+                            strings.articleHistoryTitleWithCount(
+                                articleTitle,
+                                mainLineRevisions.size.toString(),
+                            )
+                        }
+
+                        else -> {
+                            strings.articleHistoryTitleOnly(articleTitle)
+                        }
                     },
                 leading =
                     if (compact && compactDetail && !singleRevision) {
@@ -353,7 +380,7 @@ private fun ArticleHistoryWorkspace(
                             BackHeaderButton(
                                 enabled = !busy,
                                 onClick = { compactDetail = false },
-                                contentDescription = "返回版本列表",
+                                contentDescription = strings.articleHistoryBackToListCd,
                             )
                         }
                     } else {
@@ -400,9 +427,9 @@ private fun ArticleHistoryWorkspace(
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CenteredStatePane(
                             icon = Icons.Outlined.History,
-                            title = "无法加载历史版本",
+                            title = strings.articleHistoryErrorLoadTitle,
                             message = listError.orEmpty(),
-                            actionLabel = "重试",
+                            actionLabel = strings.retry,
                             onAction = { refreshToken++ },
                         )
                     }
@@ -412,8 +439,8 @@ private fun ArticleHistoryWorkspace(
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CenteredStatePane(
                             icon = Icons.Outlined.History,
-                            title = "还没有历史版本",
-                            message = "保存第一个版本后，可以在这里查看各版本之间的差异，并基于任意版本创建提案。",
+                            title = strings.articleHistoryEmptyTitle,
+                            message = strings.articleHistoryEmptyMessage,
                         )
                     }
                 }
@@ -422,8 +449,8 @@ private fun ArticleHistoryWorkspace(
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CenteredStatePane(
                             icon = Icons.Outlined.History,
-                            title = "还没有历史版本",
-                            message = "保存第一个版本后，可以在这里查看各版本之间的差异，并基于任意版本创建提案。",
+                            title = strings.articleHistoryEmptyTitle,
+                            message = strings.articleHistoryEmptyMessage,
                         )
                     }
                 }
@@ -446,7 +473,7 @@ private fun ArticleHistoryWorkspace(
                                 onRestore = { confirmAction = HistoryConfirmAction.Restore(selectedRevision) },
                                 onRevertMerge = { confirmAction = HistoryConfirmAction.RevertMerge(selectedRevision) },
                                 onCreateProposal = {
-                                    onCreateProposal(selectedRevision.id, selectedRevision.displayTitle)
+                                    onCreateProposal(selectedRevision.id, selectedRevision.displayTitle(strings))
                                 },
                                 onRetrySnapshot = { retrySnapshot(selectedRevision.id) },
                                 onCopyDiff = ::copyDiff,
@@ -479,7 +506,7 @@ private fun ArticleHistoryWorkspace(
                             onRestore = { confirmAction = HistoryConfirmAction.Restore(selectedRevision) },
                             onRevertMerge = { confirmAction = HistoryConfirmAction.RevertMerge(selectedRevision) },
                             onCreateProposal = {
-                                onCreateProposal(selectedRevision.id, selectedRevision.displayTitle)
+                                onCreateProposal(selectedRevision.id, selectedRevision.displayTitle(strings))
                             },
                             onRetrySnapshot = { retrySnapshot(selectedRevision.id) },
                             onCopyDiff = ::copyDiff,
@@ -519,7 +546,7 @@ private fun ArticleHistoryWorkspace(
                                     onRestore = { confirmAction = HistoryConfirmAction.Restore(selectedRevision) },
                                     onRevertMerge = { confirmAction = HistoryConfirmAction.RevertMerge(selectedRevision) },
                                     onCreateProposal = {
-                                        onCreateProposal(selectedRevision.id, selectedRevision.displayTitle)
+                                        onCreateProposal(selectedRevision.id, selectedRevision.displayTitle(strings))
                                     },
                                     onRetrySnapshot = { retrySnapshot(selectedRevision.id) },
                                     onCopyDiff = ::copyDiff,
@@ -533,19 +560,31 @@ private fun ArticleHistoryWorkspace(
         }
         val action = confirmAction
         if (action != null) {
-            val time = remember(action.revision.createdAt) { revisionTimeLabel(action.revision.createdAt) }
+            val time =
+                remember(action.revision.createdAt, strings) {
+                    revisionTimeLabel(action.revision.createdAt, strings)
+                }
             val snapshot = snapshotLoads[action.revision.id]?.let { (it as? SnapshotLoad.Loaded)?.snapshot }
             val isRevert = action is HistoryConfirmAction.RevertMerge
             ArticleConfirmOverlay(
-                title = if (isRevert) "撤销此次合并？" else "恢复到此版本？",
+                title = if (isRevert) strings.articleHistoryRevertMergeTitle else strings.articleHistoryRestoreTitle,
                 message =
                     if (isRevert) {
-                        "将撤销 ${time.absolute} 的合并，恢复到合并前的主线内容。合并后的版本仍保留在历史记录中；不会改变已发布文章。"
+                        strings.articleHistoryRevertMergeMessage(time.absolute)
                     } else {
-                        val wordText = snapshot?.let { "（${formatWordCount(it.wordCount)}）" }.orEmpty()
-                        "将把当前主线草稿恢复到 ${time.absolute} 保存的版本$wordText。当前版本会保留在历史记录中，之后仍可恢复；不会改变已发布文章。"
+                        val wordText =
+                            snapshot
+                                ?.let {
+                                    strings.articleHistoryWordCountParen(formatWordCount(it.wordCount, strings))
+                                }.orEmpty()
+                        strings.articleHistoryRestoreMessage(time.absolute, wordText)
                     },
-                confirmLabel = if (isRevert) "撤销合并" else "恢复到此版本",
+                confirmLabel =
+                    if (isRevert) {
+                        strings.articleHistoryRevertMergeConfirm
+                    } else {
+                        strings.articleHistoryRestoreConfirm
+                    },
                 busy = busy,
                 error = actionError,
                 onConfirm = { executeConfirmedAction(action) },
@@ -571,6 +610,7 @@ private fun RevisionListPane(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     LazyColumn(
         state = listState,
         modifier = modifier,
@@ -581,7 +621,7 @@ private fun RevisionListPane(
             val selected = revision.id == selectedRevisionId
             val load = snapshotLoads[revision.id]
             val snapshot = (load as? SnapshotLoad.Loaded)?.snapshot
-            val time = remember(revision.createdAt) { revisionTimeLabel(revision.createdAt) }
+            val time = remember(revision.createdAt, strings) { revisionTimeLabel(revision.createdAt, strings) }
             Row(
                 modifier =
                     Modifier
@@ -629,7 +669,7 @@ private fun RevisionListPane(
                     when (load) {
                         is SnapshotLoad.Loaded -> {
                             Text(
-                                text = load.snapshot.summary.ifBlank { "（无正文）" },
+                                text = load.snapshot.summary.ifBlank { strings.articleHistoryNoBody },
                                 style = workspaceSmallStyle(),
                                 color = colors.onSurface,
                                 maxLines = 2,
@@ -638,7 +678,7 @@ private fun RevisionListPane(
                             val meta =
                                 buildList {
                                     revision.authorName?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                    snapshot?.let { add(formatWordCount(it.wordCount)) }
+                                    snapshot?.let { add(formatWordCount(it.wordCount, strings)) }
                                     time.relative.takeIf { it.isNotBlank() }?.let { add(it) }
                                 }.joinToString(" · ")
                             if (meta.isNotBlank()) {
@@ -654,7 +694,7 @@ private fun RevisionListPane(
 
                         is SnapshotLoad.Error -> {
                             Text(
-                                text = "无法读取此版本内容",
+                                text = strings.articleHistoryReadRevisionFailedTitle,
                                 style = workspaceSmallStyle(),
                                 color = workspaceMutedColor(),
                                 maxLines = 2,
@@ -697,19 +737,14 @@ private fun RevisionDetailPane(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val snapshot = (snapshotLoad as? SnapshotLoad.Loaded)?.snapshot
     val isCurrentHead = revision.id == data.mainHeadId
     val isMergeHead = isCurrentHead && revision.mergeParentId != null
     val initial = revision.parentId == null
     val effectiveMode = if (canDiff) viewMode else HistoryViewMode.CONTENT
     val diff = diffResult
-    val clipboardText =
-        remember(diff, selectedTime) {
-            diff?.asClipboardText(
-                baseLabel = "历史版本 ${selectedTime.compact}",
-                targetLabel = "当前草稿",
-            )
-        }
+    val historyVersionLabel = strings.articleHistoryVersionLabel(selectedTime.compact)
     LaunchedEffect(revision.id, effectiveMode) {
         listState.scrollToItem(0)
     }
@@ -728,7 +763,12 @@ private fun RevisionDetailPane(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = if (isCurrentHead) "当前主线版本" else "历史版本",
+                        text =
+                            if (isCurrentHead) {
+                                strings.articleHistoryCurrentHeadTitle
+                            } else {
+                                strings.articleHistoryVersionTitle
+                            },
                         style = workspaceSectionTitleStyle(),
                         color = colors.onSurface,
                     )
@@ -737,9 +777,9 @@ private fun RevisionDetailPane(
                             buildList {
                                 add(selectedTime.absolute)
                                 revision.authorName?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                snapshot?.let { add(formatWordCount(it.wordCount)) }
-                                if (initial) add("初始版本")
-                                add("只读")
+                                snapshot?.let { add(formatWordCount(it.wordCount, strings)) }
+                                if (initial) add(strings.articleHistoryInitialVersion)
+                                add(strings.articleHistoryReadonly)
                             }.joinToString(" · "),
                         style = workspaceSmallStyle(),
                         color = workspaceMutedColor(),
@@ -759,18 +799,26 @@ private fun RevisionDetailPane(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     WorkspaceUnderlineTabs(
-                        tabs = HistoryViewMode.entries.map { it.label },
+                        tabs = HistoryViewMode.entries.map { it.label(strings) },
                         selectedIndex = effectiveMode.ordinal,
                         onTabSelected = { index -> onViewModeChange(HistoryViewMode.entries[index]) },
                         fillWidth = false,
                     )
                     Spacer(Modifier.weight(1f))
-                    if (effectiveMode == HistoryViewMode.DIFF && clipboardText != null) {
-                        AppTooltip(text = "复制差异", position = AppTooltipPosition.Below) {
+                    if (effectiveMode == HistoryViewMode.DIFF && diff != null) {
+                        AppTooltip(text = strings.articleHistoryCopyDiff, position = AppTooltipPosition.Below) {
                             WorkspaceIconButton(
                                 icon = Icons.Outlined.ContentCopy,
-                                contentDescription = "复制差异",
-                                onClick = { onCopyDiff(clipboardText) },
+                                contentDescription = strings.articleHistoryCopyDiff,
+                                onClick = {
+                                    onCopyDiff(
+                                        diff.asClipboardText(
+                                            baseLabel = historyVersionLabel,
+                                            targetLabel = strings.articleHistoryDraftLabel,
+                                            strings = strings,
+                                        ),
+                                    )
+                                },
                             )
                         }
                     }
@@ -803,7 +851,7 @@ private fun RevisionDetailPane(
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
-                                        text = "无法读取此版本内容",
+                                        text = strings.articleHistoryReadRevisionFailedTitle,
                                         style = workspaceSectionTitleStyle(),
                                     )
                                     Text(
@@ -813,7 +861,7 @@ private fun RevisionDetailPane(
                                     )
                                     ChatAppButton(
                                         onClick = onRetrySnapshot,
-                                        label = "重试",
+                                        label = strings.retry,
                                         style = ButtonStyle.TEXT,
                                         size = ButtonSize.SM,
                                     )
@@ -829,10 +877,10 @@ private fun RevisionDetailPane(
                                     SnapshotLoadingSkeleton()
                                 } else {
                                     RevisionDiffContent(
-                                        baseLabel = "历史版本 ${selectedTime.compact}",
-                                        targetLabel = "当前草稿",
+                                        baseLabel = historyVersionLabel,
+                                        targetLabel = strings.articleHistoryDraftLabel,
                                         lines = diff.lines,
-                                        emptyText = "与当前草稿没有差异。",
+                                        emptyText = strings.articleHistoryDiffEmpty,
                                     )
                                 }
                             }
@@ -879,6 +927,7 @@ private fun RevisionDetailFooter(
     onCreateProposal: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     val owner = data.owner
     val canRestore = owner && !isCurrentHead && snapshotLoaded && !busy && data.mainHeadId != null
     val canPropose = owner && !busy
@@ -902,7 +951,7 @@ private fun RevisionDetailFooter(
                     tint = workspaceMutedColor(),
                 )
                 Text(
-                    text = "只读 · 仅文章所有者可以恢复版本或创建提案",
+                    text = strings.articleHistoryReadonlyFooter,
                     style = workspaceSmallStyle(),
                     color = workspaceMutedColor(),
                 )
@@ -917,7 +966,7 @@ private fun RevisionDetailFooter(
                 if (isMergeHead) {
                     ChatAppButton(
                         onClick = onRevertMerge,
-                        label = "撤销合并",
+                        label = strings.articleHistoryRevertMergeConfirm,
                         style = ButtonStyle.SECONDARY,
                         size = buttonSize,
                         enabled = canRevert,
@@ -928,7 +977,7 @@ private fun RevisionDetailFooter(
                 if (!isCurrentHead) {
                     ChatAppButton(
                         onClick = onRestore,
-                        label = "恢复到此版本",
+                        label = strings.articleHistoryRestoreConfirm,
                         style = ButtonStyle.SECONDARY,
                         size = buttonSize,
                         enabled = canRestore,
@@ -938,7 +987,7 @@ private fun RevisionDetailFooter(
                 }
                 ChatAppButton(
                     onClick = onCreateProposal,
-                    label = "以此版本创建提案",
+                    label = strings.articleHistoryActionCreateProposal,
                     style = ButtonStyle.PRIMARY,
                     size = buttonSize,
                     enabled = canPropose,
@@ -948,7 +997,7 @@ private fun RevisionDetailFooter(
             }
             if (!snapshotLoaded && !isCurrentHead) {
                 Text(
-                    text = "版本内容尚未读取，暂时无法恢复。",
+                    text = strings.articleHistorySnapshotNotReady,
                     style = workspaceLabelStyle(),
                     color = workspaceMutedColor(),
                 )

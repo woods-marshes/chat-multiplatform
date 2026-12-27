@@ -4,6 +4,7 @@ import "@/components/tiptap-ui-primitive/toolbar/toolbar.scss"
 import { cn } from "@/lib/tiptap-utils"
 import { useMenuNavigation } from "@/hooks/use-menu-navigation"
 import { useComposedRef } from "@/hooks/use-composed-ref"
+import { articleText } from "@/article-strings.js"
 
 type BaseProps = React.HTMLAttributes<HTMLDivElement>
 
@@ -87,7 +88,7 @@ export const Toolbar = forwardRef<HTMLDivElement, ToolbarProps>(
       <div
         ref={composedRef}
         role="toolbar"
-        aria-label="toolbar"
+        aria-label={articleText("toolbar")}
         data-variant={variant}
         className={cn("tiptap-toolbar", className)}
         {...props}

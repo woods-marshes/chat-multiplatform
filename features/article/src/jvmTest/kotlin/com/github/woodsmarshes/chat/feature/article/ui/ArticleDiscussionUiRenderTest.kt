@@ -1,16 +1,16 @@
 package com.github.woodsmarshes.chat.feature.article.ui
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationMessage
 import com.github.woodsmarshes.chat.core.contract.dto.article.AnnotationView
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleAnnotation
@@ -33,11 +33,7 @@ import kotlin.uuid.Uuid
 @OptIn(ExperimentalTestApi::class)
 class ArticleDiscussionUiRenderTest {
     private val revision = Uuid.parse("00000000-0000-0000-0000-0000000000b1")
-    private val narrowWindow =
-        object : WindowInfo {
-            override val isWindowFocused: Boolean = true
-            override val containerSize: IntSize = IntSize(360, 800)
-        }
+    private val narrowModifier = Modifier.width(360.dp).fillMaxHeight()
 
     private fun thread(
         author: String,
@@ -62,14 +58,12 @@ class ArticleDiscussionUiRenderTest {
     fun openingThePanelRendersOneCardPerThread() =
         runComposeUiTest {
             setContent {
-                CompositionLocalProvider(LocalWindowInfo provides narrowWindow) {
-                    NativeArticleDiscussion(
-                        modifier = Modifier,
-                        view = view(thread("alice", "First thread body"), thread("bob", "Second thread body")),
-                        execute = { true },
-                        reader = { _, _, _, _ -> },
-                    )
-                }
+                NativeArticleDiscussion(
+                    modifier = narrowModifier,
+                    view = view(thread("alice", "First thread body"), thread("bob", "Second thread body")),
+                    execute = { true },
+                    reader = { _, _, _, _ -> },
+                )
             }
 
             onNodeWithContentDescription(ZhStrings.readerComments).performClick()
@@ -84,14 +78,12 @@ class ArticleDiscussionUiRenderTest {
     fun aResolvedThreadShowsItsResolvedBadge() =
         runComposeUiTest {
             setContent {
-                CompositionLocalProvider(LocalWindowInfo provides narrowWindow) {
-                    NativeArticleDiscussion(
-                        modifier = Modifier,
-                        view = view(thread("alice", "Closed thread body", resolved = true)),
-                        execute = { true },
-                        reader = { _, _, _, _ -> },
-                    )
-                }
+                NativeArticleDiscussion(
+                    modifier = narrowModifier,
+                    view = view(thread("alice", "Closed thread body", resolved = true)),
+                    execute = { true },
+                    reader = { _, _, _, _ -> },
+                )
             }
 
             onNodeWithContentDescription(ZhStrings.readerComments).performClick()

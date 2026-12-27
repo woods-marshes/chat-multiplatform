@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.core.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -8,12 +9,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -51,40 +56,69 @@ fun ChatAppButton(
     fullWidth: Boolean = false,
 ) {
     val effectiveModifier =
-        if (fullWidth) {
-            modifier.fillMaxWidth().heightIn(min = size.height)
-        } else {
-            modifier.heightIn(min = size.height)
-        }
+        (if (fullWidth) modifier.fillMaxWidth() else modifier)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = size.height)
 
     if (isMiuixTheme()) {
+        val colorScheme = MiuixTheme.colorScheme
+        val textColor =
+            when (style) {
+                ButtonStyle.PRIMARY -> colorScheme.onPrimary
+                ButtonStyle.SECONDARY -> colorScheme.onSecondaryVariant
+                ButtonStyle.TEXT -> colorScheme.primary
+                ButtonStyle.TEXT_DANGER -> colorScheme.error
+                ButtonStyle.DANGER -> colorScheme.onError
+            }
         val miuixColors =
             when (style) {
                 ButtonStyle.PRIMARY -> {
-                    MiuixButtonDefaults.buttonColorsPrimary()
+                    val base = MiuixButtonDefaults.buttonColorsPrimary()
+                    if (isLoading) {
+                        base.copy(
+                            disabledColor = colorScheme.primary,
+                            disabledContentColor = colorScheme.onPrimary,
+                        )
+                    } else {
+                        base
+                    }
                 }
 
                 ButtonStyle.SECONDARY -> {
-                    MiuixButtonDefaults.buttonColors()
+                    val base = MiuixButtonDefaults.buttonColors()
+                    if (isLoading) {
+                        base.copy(
+                            disabledColor = colorScheme.secondaryVariant,
+                            disabledContentColor = colorScheme.onSecondaryVariant,
+                        )
+                    } else {
+                        base
+                    }
                 }
 
                 ButtonStyle.TEXT, ButtonStyle.TEXT_DANGER -> {
-                    MiuixButtonDefaults.buttonColors(color = Color.Transparent)
+                    val base = MiuixButtonDefaults.buttonColors(color = Color.Transparent)
+                    if (isLoading) {
+                        base.copy(
+                            disabledColor = Color.Transparent,
+                            disabledContentColor = textColor,
+                        )
+                    } else {
+                        base
+                    }
                 }
 
                 ButtonStyle.DANGER -> {
-                    MiuixButtonDefaults.buttonColors(
-                        color = MiuixTheme.colorScheme.error,
-                    )
+                    val base = MiuixButtonDefaults.buttonColors(color = colorScheme.error)
+                    if (isLoading) {
+                        base.copy(
+                            disabledColor = colorScheme.error,
+                            disabledContentColor = colorScheme.onError,
+                        )
+                    } else {
+                        base
+                    }
                 }
-            }
-        val textColor =
-            when (style) {
-                ButtonStyle.PRIMARY -> MiuixTheme.colorScheme.onPrimary
-                ButtonStyle.SECONDARY -> MiuixTheme.colorScheme.onSecondaryVariant
-                ButtonStyle.TEXT -> MiuixTheme.colorScheme.primary
-                ButtonStyle.TEXT_DANGER -> MiuixTheme.colorScheme.error
-                ButtonStyle.DANGER -> MiuixTheme.colorScheme.onError
             }
         MiuixButton(
             onClick = onClick,
@@ -94,26 +128,87 @@ fun ChatAppButton(
             insideMargin = size.padding,
             colors = miuixColors,
         ) {
-            if (isLoading) {
-                MiuixInfiniteProgressIndicator(
-                    size = 18.dp,
-                    strokeWidth = 2.dp,
-                    color = textColor,
-                )
-            } else {
+            Box(contentAlignment = Alignment.Center) {
                 MiuixText(
                     text = label,
                     color = textColor,
                     fontSize = size.fontSize.sp,
                     fontWeight = FontWeight.Medium,
+                    modifier = Modifier.alpha(if (isLoading) 0f else 1f),
                 )
+                if (isLoading) {
+                    MiuixInfiniteProgressIndicator(
+                        size = 18.dp,
+                        strokeWidth = 2.dp,
+                        color = textColor,
+                    )
+                }
             }
         }
         return
     }
 
     val bubbleColors = LocalBubbleColors.current
+    val colorScheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
+    val baseColors =
+        when (style) {
+            ButtonStyle.PRIMARY -> {
+                ButtonDefaults.buttonColors(
+                    containerColor = bubbleColors.ownBackground,
+                    contentColor = bubbleColors.ownContent,
+                    disabledContainerColor = bubbleColors.ownBackground.copy(alpha = 0.4f),
+                )
+            }
+
+            ButtonStyle.SECONDARY -> {
+                ButtonDefaults.outlinedButtonColors(contentColor = bubbleColors.ownBackground)
+            }
+
+            ButtonStyle.TEXT -> {
+                ButtonDefaults.textButtonColors()
+            }
+
+            ButtonStyle.TEXT_DANGER -> {
+                ButtonDefaults.textButtonColors(contentColor = colorScheme.error)
+            }
+
+            ButtonStyle.DANGER -> {
+                ButtonDefaults.buttonColors(
+                    containerColor = colorScheme.error,
+                    contentColor = colorScheme.onError,
+                )
+            }
+        }
+    // While loading the button is disabled to block clicks but keeps its enabled palette
+    // so the spinner stays high-contrast and the layout does not flicker.
+    val colors =
+        if (isLoading) {
+            baseColors.copy(
+                disabledContainerColor = baseColors.containerColor,
+                disabledContentColor = baseColors.contentColor,
+            )
+        } else {
+            baseColors
+        }
+
+    val buttonContent: @Composable () -> Unit = {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                fontSize = size.fontSize.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.alpha(if (isLoading) 0f else 1f),
+            )
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = LocalContentColor.current,
+                    strokeWidth = 2.dp,
+                )
+            }
+        }
+    }
 
     when (style) {
         ButtonStyle.PRIMARY -> {
@@ -122,23 +217,10 @@ fun ChatAppButton(
                 modifier = effectiveModifier,
                 enabled = enabled && !isLoading,
                 shape = shape,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = bubbleColors.ownBackground,
-                        contentColor = bubbleColors.ownContent,
-                        disabledContainerColor = bubbleColors.ownBackground.copy(alpha = 0.4f),
-                    ),
+                colors = colors,
                 contentPadding = size.padding,
             ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        color = bubbleColors.ownContent,
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Text(label, fontSize = size.fontSize.sp, fontWeight = FontWeight.Medium)
-                }
+                buttonContent()
             }
         }
 
@@ -148,10 +230,10 @@ fun ChatAppButton(
                 modifier = effectiveModifier,
                 enabled = enabled && !isLoading,
                 shape = shape,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = bubbleColors.ownBackground),
+                colors = colors,
                 contentPadding = size.padding,
             ) {
-                Text(label, fontSize = size.fontSize.sp, fontWeight = FontWeight.Medium)
+                buttonContent()
             }
         }
 
@@ -160,9 +242,10 @@ fun ChatAppButton(
                 onClick = onClick,
                 modifier = effectiveModifier,
                 enabled = enabled && !isLoading,
+                colors = colors,
                 contentPadding = size.padding,
             ) {
-                Text(label, fontSize = size.fontSize.sp, fontWeight = FontWeight.Medium)
+                buttonContent()
             }
         }
 
@@ -171,10 +254,10 @@ fun ChatAppButton(
                 onClick = onClick,
                 modifier = effectiveModifier,
                 enabled = enabled && !isLoading,
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                colors = colors,
                 contentPadding = size.padding,
             ) {
-                Text(label, fontSize = size.fontSize.sp, fontWeight = FontWeight.Medium)
+                buttonContent()
             }
         }
 
@@ -184,14 +267,10 @@ fun ChatAppButton(
                 modifier = effectiveModifier,
                 enabled = enabled && !isLoading,
                 shape = shape,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
+                colors = colors,
                 contentPadding = size.padding,
             ) {
-                Text(label, fontSize = size.fontSize.sp, fontWeight = FontWeight.Medium)
+                buttonContent()
             }
         }
     }

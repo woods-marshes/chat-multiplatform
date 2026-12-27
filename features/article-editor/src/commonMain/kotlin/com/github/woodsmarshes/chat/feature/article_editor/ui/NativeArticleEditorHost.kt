@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -55,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -88,12 +91,15 @@ import com.github.woodsmarshes.chat.core.common.AppDispatchers
 import com.github.woodsmarshes.chat.core.document.editor.insertImage
 import com.github.woodsmarshes.chat.core.document.editor.ui.EditorScrollbar
 import com.github.woodsmarshes.chat.core.document.editor.ui.LinkEditorRequest
+import com.github.woodsmarshes.chat.core.document.editor.ui.TiptapEditorBinding
 import com.github.woodsmarshes.chat.core.document.editor.ui.TiptapEditorToolbar
 import com.github.woodsmarshes.chat.core.document.editor.ui.TiptapLinkEditorOverlay
 import com.github.woodsmarshes.chat.core.document.editor.ui.TiptapNativeEditor
 import com.github.woodsmarshes.chat.core.document.editor.ui.rememberEditorClipboard
+import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentStyle
 import com.github.woodsmarshes.chat.core.document.ui.rememberTiptapDocumentStyle
 import com.github.woodsmarshes.chat.core.ui.components.AppTooltip
+import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBar
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarConfig
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarItem
@@ -103,6 +109,7 @@ import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.defaultEd
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.executeEditorQuickBarItem
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.handleEditorQuickBarKeyEvent
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.normalizeEditorQuickBarConfig
+import com.github.woodsmarshes.chat.lyricist.Strings
 import io.github.vinceglb.filekit.dialogs.FileKitMode
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
@@ -167,12 +174,13 @@ fun NativeArticleEditorHost(
     errorMessage: String? = null,
     initialMainRoomId: String? = roomId,
 ) {
+    val strings = LocalStrings.current
     require((quickBarConfig == null) == (onQuickBarConfigChange == null)) {
         "quickBarConfig and onQuickBarConfigChange must be provided together."
     }
     if (collabUrl == null || roomId == null) {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("正在准备协作编辑…", style = MaterialTheme.typography.bodyMedium)
+            Text(strings.articleEditorHostPreparing, style = MaterialTheme.typography.bodyMedium)
         }
         return
     }
@@ -340,19 +348,22 @@ fun NativeArticleEditorHost(
                 }
             }
     }
-    LaunchedEffect(session, session.title) {
-        if (titleState.composition == null && titleState.text.toString() != session.title) {
-            lastLocalTitle = session.title
-            titleState.edit {
-                val previous = selection
-                replace(0, length, session.title)
-                selection =
-                    TextRange(
-                        previous.start.coerceIn(0, length),
-                        previous.end.coerceIn(0, length),
-                    )
+    LaunchedEffect(session) {
+        snapshotFlow { session.title }
+            .collectLatest { title ->
+                if (titleState.composition == null && titleState.text.toString() != title) {
+                    lastLocalTitle = title
+                    titleState.edit {
+                        val previous = selection
+                        replace(0, length, title)
+                        selection =
+                            TextRange(
+                                previous.start.coerceIn(0, length),
+                                previous.end.coerceIn(0, length),
+                            )
+                    }
+                }
             }
-        }
     }
 
     val lastSaveRequest = remember { mutableStateOf<Pair<ArticleNativeEditorSession, String>?>(null) }
@@ -396,13 +407,13 @@ fun NativeArticleEditorHost(
                 if (file == null) return@rememberFilePickerLauncher
                 val targetSession = currentSession.value
                 if (!targetSession.isWritable) {
-                    editorNotice = "当前无法编辑文章。"
+                    editorNotice = strings.articleEditorHostNoticeCannotEdit
                     return@rememberFilePickerLauncher
                 }
                 val uploadUrl = imageUploadUrl
                 val bearer = currentToken.value
                 if (uploadUrl == null || bearer == null) {
-                    editorNotice = "登录后才能上传图片。"
+                    editorNotice = strings.articleEditorHostNoticeLoginToUpload
                     return@rememberFilePickerLauncher
                 }
                 activeUploads++
@@ -416,7 +427,7 @@ fun NativeArticleEditorHost(
                                 throw cancel
                             } catch (_: Throwable) {
                                 if (currentSession.value === targetSession) {
-                                    editorNotice = "图片读取失败"
+                                    editorNotice = strings.articleEditorHostNoticeImageReadFailed
                                 }
                                 return@launch
                             }
@@ -425,14 +436,14 @@ fun NativeArticleEditorHost(
                                 uploadArticleImage(resolvedHttpClient, uploadUrl, bearer, bytes, file.name)
                             } catch (cancel: CancellationException) {
                                 throw cancel
-                            } catch (error: IllegalStateException) {
+                            } catch (error: ArticleImageUploadException) {
                                 if (currentSession.value === targetSession) {
-                                    editorNotice = error.message?.takeIf { it.isNotBlank() } ?: "图片上传失败，请重试。"
+                                    editorNotice = imageUploadErrorMessage(error, strings)
                                 }
                                 return@launch
                             } catch (_: Throwable) {
                                 if (currentSession.value === targetSession) {
-                                    editorNotice = "上传失败，请重试"
+                                    editorNotice = strings.articleEditorHostNoticeUploadFailed
                                 }
                                 return@launch
                             }
@@ -442,7 +453,7 @@ fun NativeArticleEditorHost(
                                     insertImage(src = src, alt = file.name)
                                 }
                             } else {
-                                editorNotice = "当前无法编辑文章"
+                                editorNotice = strings.articleEditorHostNoticeCannotEdit
                             }
                         }
                     } finally {
@@ -527,7 +538,6 @@ fun NativeArticleEditorHost(
         session,
         recoveryActor,
         activeRoomId,
-        overlay,
         session.isConnected,
         session.isAuthenticated,
         session.isRevoked,
@@ -569,27 +579,33 @@ fun NativeArticleEditorHost(
             }
         }
     }
-    val wordCountForDocument = session.binding.snapshot.document
-    val wordCount = remember(wordCountForDocument) { countEditorWords(wordCountForDocument.text) }
-
     val connectionUi = rememberNativeEditorConnectionUi(session, appForegrounded)
     val modeLabel =
         when {
-            session.isReadOnlyRoom -> "只读审阅"
-            session.authorizedScope == "readonly" -> "只读模式"
+            session.isReadOnlyRoom -> strings.articleEditorModeReadonlyReview
+            session.authorizedScope == "readonly" -> strings.articleEditorModeReadonly
             else -> null
         }
+    val sessionNotice =
+        session.statusNotice?.let { notice ->
+            when (notice) {
+                NativeEditorStatusNotice.INITIAL_DOCUMENT_INVALID -> {
+                    strings.articleEditorHostNoticeInitialDocumentInvalid
+                }
+            }
+        }
     val statusText =
-        listOfNotNull(modeLabel, connectionUi.statusText ?: session.statusNotice)
+        listOfNotNull(modeLabel, connectionUi.statusText ?: sessionNotice)
             .filter { it.isNotBlank() }
             .joinToString(" · ")
             .ifBlank { null }
     val statusColor =
         if (connectionUi.isRevoked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-    val uploadNotice = editorNotice ?: if (uploadingImage) "正在上传图片…" else null
-    val checkpointText = uploadNotice ?: checkpointLabel(session)
+    val uploadNotice = editorNotice ?: if (uploadingImage) strings.articleEditorHostUploadingImage else null
+    val checkpointText = uploadNotice ?: checkpointLabel(session, strings)
     val checkpointColor =
         if (editorNotice != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    val linkEditorPointerTracking = rememberUpdatedState(linkEditorVisible || linkEditorRequest != null)
 
     Box(
         modifier =
@@ -605,7 +621,7 @@ fun NativeArticleEditorHost(
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.type == PointerEventType.Press) {
+                            if (event.type == PointerEventType.Press && linkEditorPointerTracking.value) {
                                 val pressed = event.changes.firstOrNull { it.pressed } ?: continue
                                 linkEditorPointerDownId += 1L
                                 linkEditorPointerDownPosition = pressed.position
@@ -667,10 +683,9 @@ fun NativeArticleEditorHost(
                         )
                         Text(
                             text =
-                                buildString {
-                                    append("只读审阅")
-                                    activeProposalBranch?.let { append("：${it.displayName}") }
-                                },
+                                activeProposalBranch?.let {
+                                    strings.articleEditorHostReadonlyReviewBranch(it.displayName(strings))
+                                } ?: strings.articleEditorModeReadonlyReview,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -685,7 +700,7 @@ fun NativeArticleEditorHost(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             modifier = Modifier.height(28.dp),
                         ) {
-                            Text("审阅提案", style = MaterialTheme.typography.labelSmall)
+                            Text(strings.articleEditorHostReviewProposal, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -704,7 +719,10 @@ fun NativeArticleEditorHost(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = branch?.let { "正在编辑提案：${it.displayName}" } ?: "正在编辑提案分支",
+                            text =
+                                branch?.let {
+                                    strings.articleEditorHostEditingProposal(it.displayName(strings))
+                                } ?: strings.articleEditorHostEditingProposalBranch,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -720,7 +738,7 @@ fun NativeArticleEditorHost(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                 modifier = Modifier.height(28.dp),
                             ) {
-                                Text("查看提案", style = MaterialTheme.typography.labelSmall)
+                                Text(strings.articleEditorHostViewProposal, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         if (mainRoomId != null) {
@@ -735,7 +753,7 @@ fun NativeArticleEditorHost(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                 modifier = Modifier.height(28.dp),
                             ) {
-                                Text("返回主线", style = MaterialTheme.typography.labelSmall)
+                                Text(strings.articleEditorHostBackToMain, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -777,15 +795,11 @@ fun NativeArticleEditorHost(
                                     .fillMaxWidth()
                                     .padding(top = 18.dp, bottom = 4.dp),
                         ) {
-                            if (titleState.text.isEmpty()) {
-                                Text(
-                                    text = "文章标题…",
-                                    style = style.heading(1).copy(fontWeight = FontWeight.Bold),
-                                    color = style.colors.muted.copy(alpha = 0.7f),
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
+                            EditorTitlePlaceholder(
+                                titleState = titleState,
+                                text = strings.articleEditorHostTitlePlaceholder,
+                                style = style,
+                            )
                             BasicTextField(
                                 state = titleState,
                                 readOnly = !session.isWritable,
@@ -804,8 +818,8 @@ fun NativeArticleEditorHost(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                             style = style,
                             readOnly = !session.isWritable,
-                            placeholder = "开始写作…",
-                            remoteCursors = session.remoteCursors,
+                            placeholder = strings.articleEditorHostContentPlaceholder,
+                            remoteCursorsProvider = { session.remoteCursors },
                             clipboard = editorClipboard,
                             focusRequester = editorFocusRequester,
                             onShortcutKeyEvent = { event ->
@@ -883,14 +897,12 @@ fun NativeArticleEditorHost(
                     }
                 }
                 val viewportHeightPx = with(LocalDensity.current) { maxHeight.roundToPx() }
-                if (viewportHeightPx > 0 && editorScrollState.maxValue in 1 until Int.MAX_VALUE) {
-                    EditorScrollbar(
-                        scrollState = editorScrollState,
-                        viewportHeightPx = viewportHeightPx,
-                        thumbColor = style.colors.muted.copy(alpha = 0.5f),
-                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp),
-                    )
-                }
+                HostEditorScrollbar(
+                    scrollState = editorScrollState,
+                    viewportHeightPx = viewportHeightPx,
+                    thumbColor = style.colors.muted.copy(alpha = 0.5f),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp),
+                )
             }
             Column(
                 modifier =
@@ -946,12 +958,9 @@ fun NativeArticleEditorHost(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = "字数 $wordCount",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        EditorWordCountText(
+                            binding = session.binding,
+                            modifier = Modifier.padding(horizontal = 0.dp),
                         )
                         if (checkpointText.isNotEmpty()) {
                             Text(
@@ -996,7 +1005,7 @@ fun NativeArticleEditorHost(
                         }
                         if (session.collaborators > 0) {
                             Text(
-                                text = "协作 ${session.collaborators}",
+                                text = strings.articleEditorHostCollaborators(session.collaborators.toString()),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1020,7 +1029,7 @@ fun NativeArticleEditorHost(
                         if (!session.isReadOnlyRoom && activeRoomId == mainRoomId) {
                             ArticleStatusBarIconButton(
                                 icon = Icons.Outlined.History,
-                                label = "历史详情",
+                                label = strings.articleHistoryWorkspaceTitle,
                                 onClick = {
                                     commitPendingTitle()
                                     session.binding.commitPendingPreview()
@@ -1030,7 +1039,7 @@ fun NativeArticleEditorHost(
                         }
                         ArticleStatusBarIconButton(
                             icon = Icons.AutoMirrored.Outlined.AltRoute,
-                            label = "协作提案",
+                            label = strings.articleProposalWorkspaceTitle,
                             badgeCount = proposalAttentionCount,
                             onClick = {
                                 commitPendingTitle()
@@ -1140,8 +1149,14 @@ private fun ArticleStatusBarIconButton(
     badgeCount: Int = 0,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
     AppTooltip(
-        text = if (badgeCount > 0) "$label（$badgeCount 项待处理）" else label,
+        text =
+            if (badgeCount > 0) {
+                strings.articleEditorHostBadgeTooltip(label, badgeCount.toString())
+            } else {
+                label
+            },
     ) {
         Box(contentAlignment = Alignment.Center) {
             IconButton(
@@ -1150,7 +1165,12 @@ private fun ArticleStatusBarIconButton(
             ) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = if (badgeCount > 0) "$label，$badgeCount 项待处理" else label,
+                    contentDescription =
+                        if (badgeCount > 0) {
+                            strings.articleEditorHostBadgeCd(label, badgeCount.toString())
+                        } else {
+                            label
+                        },
                     modifier = Modifier.size(18.dp),
                     tint = colors.onSurfaceVariant,
                 )
@@ -1182,9 +1202,10 @@ private fun rememberNativeEditorConnectionUi(
     session: ArticleNativeEditorSession,
     appForegrounded: State<Boolean>,
 ): NativeEditorConnectionUi {
+    val strings = LocalStrings.current
     val state =
-        produceState(initialValue = NativeEditorConnectionUi(), session) {
-            val presenter = NativeEditorConnectionPresenter()
+        produceState(initialValue = NativeEditorConnectionUi(), session, strings) {
+            val presenter = NativeEditorConnectionPresenter(strings)
             val startedAt = TimeSource.Monotonic.markNow()
 
             fun nowMs(): Long = startedAt.elapsedNow().inWholeMilliseconds
@@ -1224,12 +1245,45 @@ private fun rememberNativeEditorConnectionUi(
     return state.value
 }
 
-private fun checkpointLabel(session: ArticleNativeEditorSession): String =
+private fun checkpointLabel(
+    session: ArticleNativeEditorSession,
+    strings: Strings,
+): String =
     when (session.checkpointStatus) {
-        "saving" -> "同步草稿中…"
-        "saved" -> "草稿已保存"
-        "failed" -> "草稿保存失败"
+        "saving" -> strings.articleEditorCheckpointSaving
+        "saved" -> strings.articleEditorCheckpointSaved
+        "failed" -> strings.articleEditorCheckpointFailed
         else -> ""
+    }
+
+internal enum class ArticleImageUploadError {
+    HTTP_STATUS,
+    MISSING_URL,
+}
+
+@Stable
+internal class ArticleImageUploadException(
+    val kind: ArticleImageUploadError,
+    val statusCode: Int? = null,
+) : IllegalStateException(
+        when (kind) {
+            ArticleImageUploadError.HTTP_STATUS -> "Image upload failed with status $statusCode"
+            ArticleImageUploadError.MISSING_URL -> "Image upload response did not contain a URL"
+        },
+    )
+
+private fun imageUploadErrorMessage(
+    error: ArticleImageUploadException,
+    strings: Strings,
+): String =
+    when (error.kind) {
+        ArticleImageUploadError.HTTP_STATUS -> {
+            strings.articleEditorHostNoticeImageUploadStatusFailed(error.statusCode?.toString().orEmpty())
+        }
+
+        ArticleImageUploadError.MISSING_URL -> {
+            strings.articleEditorHostNoticeImageUploadFailed
+        }
     }
 
 internal suspend fun uploadArticleImage(
@@ -1270,7 +1324,7 @@ internal suspend fun uploadArticleImage(
         }
     val body = response.bodyAsText()
     if (response.status.value !in 200..299) {
-        throw IllegalStateException("图片上传失败（${response.status.value}）")
+        throw ArticleImageUploadException(ArticleImageUploadError.HTTP_STATUS, response.status.value)
     }
     val url =
         runCatching {
@@ -1280,7 +1334,7 @@ internal suspend fun uploadArticleImage(
                 ?.jsonPrimitive
                 ?.contentOrNull
         }.getOrNull()
-    if (url.isNullOrBlank()) throw IllegalStateException("图片上传失败，请重试。")
+    if (url.isNullOrBlank()) throw ArticleImageUploadException(ArticleImageUploadError.MISSING_URL)
     return resolveUploadedImageUrl(url, uploadUrl)
 }
 
@@ -1296,4 +1350,55 @@ internal fun resolveUploadedImageUrl(
     val pathStart = uploadUrl.indexOf('/', schemeEnd + 3)
     val origin = if (pathStart >= 0) uploadUrl.substring(0, pathStart) else uploadUrl
     return if (url.startsWith("/")) origin + url else "$origin/$url"
+}
+
+@Composable
+private fun EditorTitlePlaceholder(
+    titleState: TextFieldState,
+    text: String,
+    style: TiptapDocumentStyle,
+) {
+    if (titleState.text.isEmpty()) {
+        Text(
+            text = text,
+            style = style.heading(1).copy(fontWeight = FontWeight.Bold),
+            color = style.colors.muted.copy(alpha = 0.7f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun EditorWordCountText(
+    binding: TiptapEditorBinding,
+    modifier: Modifier = Modifier,
+) {
+    val document = binding.snapshot.document
+    val wordCount = remember(document) { countEditorWords(document.text) }
+    Text(
+        text = LocalStrings.current.articleEditorHostWordCount(wordCount.toString()),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun HostEditorScrollbar(
+    scrollState: ScrollState,
+    viewportHeightPx: Int,
+    thumbColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (viewportHeightPx > 0 && scrollState.maxValue in 1 until Int.MAX_VALUE) {
+        EditorScrollbar(
+            scrollState = scrollState,
+            viewportHeightPx = viewportHeightPx,
+            thumbColor = thumbColor,
+            modifier = modifier,
+        )
+    }
 }

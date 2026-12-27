@@ -18,6 +18,7 @@ import com.github.woodsmarshes.web.components.formatAdminTime
 import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.storage.AdminRepository
 import com.github.woodsmarshes.web.storage.describeAdminError
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import kotlinx.browser.window
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.promise
@@ -47,13 +48,13 @@ private fun parseAdminConversationId(): Uuid? =
 
 private fun messagePreview(message: Message): String =
     when (val c = message.content) {
-        is TextContent -> c.text.ifBlank { "[空文本]" }
+        is TextContent -> c.text.ifBlank { articleText("[Empty text]") }
         is MediaContent -> "[${c.fileName}]"
-        is JoinGroupContent -> "${c.userName} 加入群组"
-        is System -> "[系统消息]"
+        is JoinGroupContent -> articleText("{userName} joined the group").replace("{userName}", c.userName)
+        is System -> articleText("[System message]")
     }
 
-private fun senderLabel(message: Message): String = message.sender?.let { it.displayName ?: it.username } ?: "系统"
+private fun senderLabel(message: Message): String = message.sender?.let { it.displayName ?: it.username } ?: articleText("System")
 
 val AdminConversationDetailPage =
     FC<Props> {
@@ -74,7 +75,7 @@ val AdminConversationDetailPage =
             val loadDetail: suspend (clearActionState: Boolean) -> Unit = { clearActionState ->
                 if (conversationId == null) {
                     loading = false
-                    error = "无效的聊天会话 ID"
+                    error = articleText("Invalid conversation ID")
                 } else {
                     loading = true
                     error = null
@@ -142,7 +143,7 @@ val AdminConversationDetailPage =
 
             div {
                 className = ClassName("toolbar")
-                h2 { +"聊天会话详情" }
+                h2 { +articleText("Conversation details") }
                 div { className = ClassName("toolbar-spacer") }
                 a {
                     href = "#/admin/conversations"
@@ -151,7 +152,7 @@ val AdminConversationDetailPage =
                         event.preventDefault()
                         Router.navigate("/admin/conversations")
                     }
-                    +"返回列表"
+                    +articleText("Back to list")
                 }
             }
 
@@ -159,7 +160,7 @@ val AdminConversationDetailPage =
                 conversationId == null -> {
                     div {
                         className = ClassName("error-message")
-                        p { +"无效的聊天会话 ID" }
+                        p { +articleText("Invalid conversation ID") }
                     }
                 }
 
@@ -191,16 +192,16 @@ val AdminConversationDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"类型"
+                                    +articleText("Type")
                                 }
                                 span {
                                     +(
                                         if (c.type ==
                                             ConversationType.GROUP
                                         ) {
-                                            "群聊"
+                                            articleText("Group chat")
                                         } else {
-                                            "私聊"
+                                            articleText("Private chat")
                                         }
                                     )
                                 }
@@ -209,7 +210,7 @@ val AdminConversationDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"聊天会话 ID"
+                                    +articleText("Conversation ID")
                                 }
                                 span { +c.id.toString() }
                             }
@@ -217,7 +218,7 @@ val AdminConversationDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"创建时间"
+                                    +articleText("Created")
                                 }
                                 span { +formatAdminTime(c.createdAt) }
                             }
@@ -225,7 +226,7 @@ val AdminConversationDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"更新时间"
+                                    +articleText("Last updated")
                                 }
                                 span { +formatAdminTime(c.updatedAt) }
                             }
@@ -233,18 +234,18 @@ val AdminConversationDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"状态"
+                                    +articleText("Status")
                                 }
                                 span {
                                     +(
                                         if (c.deletedAt !=
                                             null
                                         ) {
-                                            "已删除"
+                                            articleText("Deleted")
                                         } else if (c.archivedAt != null) {
-                                            "已归档"
+                                            articleText("Archived")
                                         } else {
-                                            "正常"
+                                            articleText("Normal")
                                         }
                                     )
                                 }
@@ -252,12 +253,12 @@ val AdminConversationDetailPage =
                         }
                         div {
                             className = ClassName("admin-card")
-                            h3 { +"统计" }
+                            h3 { +articleText("Statistics") }
                             div {
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"参与者"
+                                    +articleText("Participants")
                                 }
                                 span { +d.participantCount.toString() }
                             }
@@ -265,7 +266,7 @@ val AdminConversationDetailPage =
                                 className = ClassName("admin-field")
                                 span {
                                     className = ClassName("admin-field-label")
-                                    +"消息数"
+                                    +articleText("Message count")
                                 }
                                 span { +d.messageCount.toString() }
                             }
@@ -283,28 +284,32 @@ val AdminConversationDetailPage =
                     if (c.deletedAt == null && c.archivedAt == null) {
                         div {
                             className = ClassName("admin-card")
-                            h3 { +"危险操作" }
+                            h3 { +articleText("Danger zone") }
                             button {
                                 className = ClassName("btn btn-sm btn-danger")
                                 disabled = busy
                                 onClick = {
-                                    runAction("确认归档该聊天会话？成员仍可查看历史，但不能继续发消息。") {
+                                    runAction(
+                                        articleText(
+                                            "Archive this conversation? Members can still view history but cannot send new messages.",
+                                        ),
+                                    ) {
                                         AdminRepository.deleteConversation(conversationId)
-                                        "已归档聊天会话"
+                                        articleText("Conversation archived")
                                     }
                                 }
-                                +"归档聊天会话"
+                                +articleText("Archive conversation")
                             }
                         }
                     }
 
                     div {
                         className = ClassName("admin-card")
-                        h3 { +"参与者" }
+                        h3 { +articleText("Participants") }
                         if (d.participants.isEmpty()) {
                             p {
                                 className = ClassName("admin-cell-secondary")
-                                +"没有参与者"
+                                +articleText("No participants")
                             }
                         } else {
                             div {
@@ -313,9 +318,9 @@ val AdminConversationDetailPage =
                                     className = ClassName("admin-table")
                                     thead {
                                         tr {
-                                            th { +"用户" }
-                                            th { +"会话角色" }
-                                            th { +"加入时间" }
+                                            th { +articleText("User") }
+                                            th { +articleText("Conversation role") }
+                                            th { +articleText("Joined") }
                                         }
                                     }
                                     tbody {
@@ -344,19 +349,19 @@ val AdminConversationDetailPage =
 
                     div {
                         className = ClassName("admin-card")
-                        h3 { +"消息记录（最新在前）" }
+                        h3 { +articleText("Messages (newest first)") }
                         if (hasMore) {
                             button {
                                 className = ClassName("btn btn-sm")
                                 disabled = loadingMore
                                 onClick = { loadOlder() }
-                                +if (loadingMore) "加载中..." else "加载更早"
+                                +if (loadingMore) articleText("Loading…") else articleText("Load older")
                             }
                         }
                         if (messages.isEmpty()) {
                             p {
                                 className = ClassName("admin-cell-secondary")
-                                +"没有消息"
+                                +articleText("No messages")
                             }
                         } else {
                             messages.forEach { m ->
@@ -376,7 +381,7 @@ val AdminConversationDetailPage =
                                         if (m.revokedAt != null) {
                                             span {
                                                 className = ClassName("admin-badge admin-badge-banned")
-                                                +"已撤回"
+                                                +articleText("Revoked")
                                             }
                                         }
                                         if (m.category == MessageCategory.NORMAL && m.revokedAt == null) {
@@ -384,18 +389,22 @@ val AdminConversationDetailPage =
                                                 className = ClassName("btn btn-sm btn-danger")
                                                 disabled = busy
                                                 onClick = {
-                                                    runAction("确认撤回该消息？内容将被永久清空并同步客户端。") {
+                                                    runAction(
+                                                        articleText(
+                                                            "Revoke this message? Its content will be permanently cleared and synced to clients.",
+                                                        ),
+                                                    ) {
                                                         AdminRepository.revokeMessage(m.id)
-                                                        "已撤回消息"
+                                                        articleText("Message revoked")
                                                     }
                                                 }
-                                                +"撤回消息"
+                                                +articleText("Revoke message")
                                             }
                                         }
                                     }
                                     div {
                                         className = ClassName("admin-message-body")
-                                        +(if (m.revokedAt != null) "[已撤回]" else messagePreview(m))
+                                        +(if (m.revokedAt != null) articleText("[Revoked]") else messagePreview(m))
                                     }
                                 }
                             }

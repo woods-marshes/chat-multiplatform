@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndSelectAll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardReturn
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -32,6 +36,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -53,10 +58,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -69,6 +72,9 @@ import com.github.woodsmarshes.chat.core.document.editor.setLink
 import com.github.woodsmarshes.chat.core.document.editor.updateActiveLink
 import com.github.woodsmarshes.chat.core.ui.components.AppTooltip
 import com.github.woodsmarshes.chat.core.ui.components.AppTooltipPosition
+import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.lyricist.Strings
+import kotlinx.coroutines.flow.drop
 import kotlin.math.roundToInt
 
 private val LINK_EDITOR_WIDTH = 320.dp
@@ -78,6 +84,24 @@ private val LINK_EDITOR_ANCHOR_GAP = 4.dp
 private val LINK_EDITOR_SCREEN_MARGIN = 8.dp
 
 private val ALLOWED_LINK_SCHEMES = setOf("http", "https", "mailto", "tel")
+
+private enum class LinkEditorError {
+    SCHEME,
+    APPLY,
+    OPEN_SCHEME,
+    OPEN_FAILED,
+}
+
+private fun linkEditorErrorMessage(
+    error: LinkEditorError,
+    strings: Strings,
+): String =
+    when (error) {
+        LinkEditorError.SCHEME -> strings.editorLinkErrorScheme
+        LinkEditorError.APPLY -> strings.editorLinkErrorApply
+        LinkEditorError.OPEN_SCHEME -> strings.editorLinkErrorOpenScheme
+        LinkEditorError.OPEN_FAILED -> strings.editorLinkErrorOpenFailed
+    }
 
 /** One-shot request from the editor surface or toolbar to open/toggle the link editor. */
 data class LinkEditorRequest(
@@ -120,8 +144,8 @@ fun TiptapLinkEditorOverlay(
                 .firstOrNull()
         }
     var open by remember(binding) { mutableStateOf(false) }
-    var input by remember(binding) { mutableStateOf(TextFieldValue("")) }
-    var errorMessage by remember(binding) { mutableStateOf<String?>(null) }
+    val inputState = remember(binding) { TextFieldState() }
+    var error by remember(binding) { mutableStateOf<LinkEditorError?>(null) }
     var autoFocusInput by remember(binding) { mutableStateOf(false) }
     var focusRequestKey by remember(binding) { mutableLongStateOf(0L) }
     var popupBoundsInRoot by remember(binding) { mutableStateOf<Rect?>(null) }
@@ -132,7 +156,7 @@ fun TiptapLinkEditorOverlay(
     fun close(restoreFocus: Boolean) {
         if (!open) return
         open = false
-        errorMessage = null
+        error = null
         if (restoreFocus) editorFocusRequester?.requestFocus()
     }
 
@@ -140,8 +164,8 @@ fun TiptapLinkEditorOverlay(
         href: String,
         focusInput: Boolean,
     ) {
-        input = TextFieldValue(text = href, selection = TextRange(0, href.length))
-        errorMessage = null
+        inputState.setTextAndSelectAll(href)
+        error = null
         autoFocusInput = focusInput
         focusRequestKey += 1L
         open = true
@@ -149,10 +173,10 @@ fun TiptapLinkEditorOverlay(
 
     fun applyLink() {
         if (!enabled || !open) return
-        val href = input.text.trim()
+        val href = inputState.text.toString().trim()
         if (href.isEmpty()) return
         if (!isSafeEditorLinkHref(href)) {
-            errorMessage = "仅支持 http、https、mailto、tel 或相对链接"
+            error = LinkEditorError.SCHEME
             return
         }
         val currentLink =
@@ -184,7 +208,7 @@ fun TiptapLinkEditorOverlay(
                 }
             }
         } catch (_: TiptapDocumentException) {
-            errorMessage = "无法应用此链接地址"
+            error = LinkEditorError.APPLY
             return
         }
         close(restoreFocus = true)
@@ -200,15 +224,15 @@ fun TiptapLinkEditorOverlay(
     }
 
     fun openLinkInBrowser() {
-        val href = input.text.trim()
+        val href = inputState.text.toString().trim()
         if (!isOpenableEditorLinkHref(href)) {
-            errorMessage = "仅支持打开 http、https、mailto、tel 链接"
+            error = LinkEditorError.OPEN_SCHEME
             return
         }
         try {
             uriHandler.openUri(href)
         } catch (_: Exception) {
-            errorMessage = "无法打开链接"
+            error = LinkEditorError.OPEN_FAILED
         }
     }
 
@@ -233,7 +257,7 @@ fun TiptapLinkEditorOverlay(
                     )
                 if (!bounds.contains(point)) {
                     open = false
-                    errorMessage = null
+                    error = null
                 }
             }
         }
@@ -249,6 +273,10 @@ fun TiptapLinkEditorOverlay(
             }
             onRequestHandled()
         }
+    }
+
+    LaunchedEffect(inputState) {
+        snapshotFlow { inputState.text.toString() }.drop(1).collect { error = null }
     }
 
     LaunchedEffect(dismissRequestId) {
@@ -298,14 +326,10 @@ fun TiptapLinkEditorOverlay(
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f)),
     ) {
         LinkEditorContent(
-            value = input,
-            onValueChange = {
-                input = it
-                errorMessage = null
-            },
-            errorMessage = errorMessage,
-            canApply = enabled && input.text.trim().isNotEmpty(),
-            canOpen = enabled && isOpenableEditorLinkHref(input.text),
+            inputState = inputState,
+            error = error,
+            canApply = enabled && inputState.text.isNotBlank(),
+            canOpen = enabled && isOpenableEditorLinkHref(inputState.text.toString()),
             canRemove = enabled && activeLink != null,
             autoFocusInput = autoFocusInput,
             focusRequestKey = focusRequestKey,
@@ -319,9 +343,8 @@ fun TiptapLinkEditorOverlay(
 
 @Composable
 private fun LinkEditorContent(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
-    errorMessage: String?,
+    inputState: TextFieldState,
+    error: LinkEditorError?,
     canApply: Boolean,
     canOpen: Boolean,
     canRemove: Boolean,
@@ -333,6 +356,8 @@ private fun LinkEditorContent(
     onRemove: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
+    val errorMessage = error?.let { linkEditorErrorMessage(it, strings) }
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequestKey, autoFocusInput) {
         if (autoFocusInput) {
@@ -351,8 +376,7 @@ private fun LinkEditorContent(
             horizontalArrangement = Arrangement.spacedBy(LINK_EDITOR_ACTION_SPACING),
         ) {
             OutlinedTextField(
-                value = value,
-                onValueChange = onValueChange,
+                state = inputState,
                 modifier =
                     Modifier
                         .weight(1f)
@@ -378,9 +402,9 @@ private fun LinkEditorContent(
                                     false
                                 }
                             }
-                        }.semantics { contentDescription = "链接地址" },
-                placeholder = { Text("粘贴链接…", maxLines = 1) },
-                singleLine = true,
+                        }.semantics { contentDescription = strings.editorLinkAddressCd },
+                placeholder = { Text(strings.editorLinkPlaceholder, maxLines = 1) },
+                lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = MaterialTheme.typography.bodyMedium,
                 shape = RoundedCornerShape(10.dp),
                 isError = errorMessage != null,
@@ -390,11 +414,11 @@ private fun LinkEditorContent(
                         imeAction = ImeAction.Done,
                         autoCorrectEnabled = false,
                     ),
-                keyboardActions = KeyboardActions(onDone = { if (canApply) onApply() }),
+                onKeyboardAction = KeyboardActionHandler { if (canApply) onApply() },
             )
             LinkEditorActionButton(
                 icon = Icons.AutoMirrored.Outlined.KeyboardReturn,
-                label = "应用链接",
+                label = strings.editorLinkApply,
                 enabled = canApply,
                 onClick = onApply,
             )
@@ -408,13 +432,13 @@ private fun LinkEditorContent(
             )
             LinkEditorActionButton(
                 icon = Icons.AutoMirrored.Outlined.OpenInNew,
-                label = "打开链接",
+                label = strings.editorLinkOpen,
                 enabled = canOpen,
                 onClick = onOpen,
             )
             LinkEditorActionButton(
                 icon = Icons.Outlined.Delete,
-                label = "移除链接",
+                label = strings.editorLinkRemove,
                 enabled = canRemove,
                 onClick = onRemove,
             )

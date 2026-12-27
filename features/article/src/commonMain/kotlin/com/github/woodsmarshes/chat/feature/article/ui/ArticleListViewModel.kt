@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.article.ui
 
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
+@Stable
 class ArticleListViewModel(
     private val articleRepository: ArticleRepository,
     private val userRepository: UserRepository,
@@ -34,19 +36,19 @@ class ArticleListViewModel(
     private val _uiState = MutableStateFlow(ArticleListUiState())
     val uiState: StateFlow<ArticleListUiState> = _uiState.asStateFlow()
 
-    /** 全部已发布文章 */
+    /** All published articles */
     val allArticles: Flow<PagingData<ArticleListUiModel>> =
         articleRepository
             .getArticles(getMyArticle = false)
             .cachedIn(viewModelScope)
 
-    /** 当前登录用户的文章 */
+    /** Articles by the currently signed-in user */
     @OptIn(ExperimentalCoroutinesApi::class)
     val myArticles: Flow<PagingData<ArticleListUiModel>> =
         userRepository
             .getMeFlow()
-            .distinctUntilChanged() // 只在用户信息发生变化时触发
-            .map { user -> user?.id } // 提取 id（可能为 null）
+            .distinctUntilChanged() // Trigger only when the user identity changes
+            .map { user -> user?.id } // Extract the id (nullable)
             .flatMapLatest { authorId ->
                 if (authorId != null) {
                     articleRepository.getArticles(
@@ -54,7 +56,7 @@ class ArticleListViewModel(
                         authorId = authorId,
                     )
                 } else {
-                    // 用户未登录，返回空数据流
+                    // User is signed out; return an empty stream
                     emptyFlow()
                 }
             }.cachedIn(viewModelScope)

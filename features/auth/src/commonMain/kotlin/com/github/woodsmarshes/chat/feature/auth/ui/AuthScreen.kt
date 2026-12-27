@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -32,13 +33,10 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
@@ -54,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
@@ -75,6 +72,9 @@ import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
 import com.github.woodsmarshes.chat.core.ui.components.ChatAppCard
 import com.github.woodsmarshes.chat.core.ui.components.ScreenEdgeGlow
 import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarHost
+import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarState
+import com.github.woodsmarshes.chat.core.ui.components.feedback.SnackbarType
+import com.github.woodsmarshes.chat.core.ui.components.feedback.rememberAppSnackbarState
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.core.ui.utils.rememberScreenCornerRadius
 import com.github.woodsmarshes.chat.feature.auth.model.AuthMode
@@ -120,7 +120,7 @@ fun AuthScreen(
             viewModel::cancelOidc,
         )
     }
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarState = rememberAppSnackbarState()
 
     LaunchedEffect(uiState.screenState) {
         when (val state = uiState.screenState) {
@@ -128,7 +128,7 @@ fun AuthScreen(
             // token flips the app-level session flow, which swaps this screen
             // out for the authenticated content.
             is AuthScreenState.Error -> {
-                snackbarHostState.showSnackbar(state.message)
+                snackbarState.show(state.message, SnackbarType.ERROR)
                 viewModel.dismissError(state)
             }
 
@@ -149,7 +149,7 @@ fun AuthScreen(
         onServerProtocolChange = viewModel::updateServerProtocol,
         onSubmit = viewModel::submit,
         oidcContent = oidcContent,
-        snackbarHostState = snackbarHostState,
+        snackbarState = snackbarState,
     )
 }
 
@@ -168,10 +168,9 @@ private fun AuthScreenContent(
     onServerProtocolChange: (Boolean) -> Unit,
     onSubmit: () -> Unit,
     oidcContent: @Composable () -> Unit,
-    snackbarHostState: SnackbarHostState,
+    snackbarState: AppSnackbarState,
 ) {
-    // 使用 androidx.window.core.layout.WindowSizeClass 提供的断点判断方法
-    // WIDTH_DP_MEDIUM_LOWER_BOUND = 600
+    // Use the WindowSizeClass breakpoint helper: WIDTH_DP_MEDIUM_LOWER_BOUND = 600.
     val isDesktopOrTablet =
         windowSizeClass
             .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
@@ -208,7 +207,8 @@ private fun AuthScreenContent(
     Box(
         modifier =
             modifier
-                .fillMaxSize(),
+                .fillMaxSize()
+                .safeDrawingPadding(),
         contentAlignment = Alignment.Center,
     ) {
         if (isDesktopOrTablet) {
@@ -251,10 +251,7 @@ private fun AuthScreenContent(
             ) {
                 AuthBrandingSection()
                 Spacer(modifier = Modifier.height(32.dp))
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                ) {
+                ChatAppCard(cornerRadius = 16.dp) {
                     formContent()
                 }
             }
@@ -265,7 +262,7 @@ private fun AuthScreenContent(
             cornerRadius = rememberScreenCornerRadius(),
         )
         AppSnackbarHost(
-            hostState = snackbarHostState,
+            snackbarState = snackbarState,
             modifier = Modifier.align(Alignment.BottomCenter).imePadding(),
         )
     }
@@ -291,7 +288,7 @@ private fun AuthBrandingSection(modifier: Modifier = Modifier) {
         Text(
             text = LocalStrings.current.appTagline,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.outline,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

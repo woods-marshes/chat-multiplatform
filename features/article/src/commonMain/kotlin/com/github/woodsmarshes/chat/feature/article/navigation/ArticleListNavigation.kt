@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.article.navigation
 
+import androidx.compose.runtime.Immutable
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
@@ -15,6 +16,7 @@ import kotlin.uuid.Uuid
 data object ArticleListNavKey : NavKey
 
 @Serializable
+@Immutable
 data class ArticleDetailNavKey(
     val id: Uuid,
     val authorId: Uuid,
@@ -60,6 +62,7 @@ fun EntryProviderScope<NavKey>.articleDetailEntry(
 }
 
 @Serializable
+@Immutable
 data class ArticleSpaceNavKey(
     val id: Uuid? = null,
     val mode: SpaceMode = SpaceMode.LIST,
@@ -69,7 +72,6 @@ data class ArticleSpaceNavKey(
 
 fun EntryProviderScope<NavKey>.articleSpaceEntry(
     onBack: () -> Unit,
-    onSpace: (Uuid?, SpaceMode, Uuid?, Uuid?) -> Unit,
     onArticle: (Uuid, Uuid) -> Unit,
     metadata: Map<String, Any>,
 ) {
@@ -80,7 +82,6 @@ fun EntryProviderScope<NavKey>.articleSpaceEntry(
             key.release,
             key.mode,
             onBack,
-            { id, mode, entry, release -> onSpace(id, mode, entry, release) },
             onArticle,
             koinViewModel(key = "space_$key"),
         )

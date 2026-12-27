@@ -102,48 +102,48 @@ kotlin.sourceSets.commonMain {
 
 ksp {
     arg("lyricist.packageName", "com.github.woodsmarshes.chat.lyricist")
-    arg("lyricist.moduleName", "ui")
     arg("lyricist.xml.resourcesPath", project.projectDir.resolve("src/commonMain/composeResources").absolutePath)
     arg("lyricist.xml.defaultLanguageTag", "zh")
 }
 
-afterEvaluate {
-    tasks.matching { it.name == "kspCommonMainKotlinMetadata" }.configureEach {
-        inputs.dir(project.projectDir.resolve("src/commonMain/composeResources"))
-        val stringsFile = layout.buildDirectory
-            .file("generated/ksp/metadata/commonMain/kotlin/com/github/woodsmarshes/chat/lyricist/Strings.kt")
-            .get().asFile
-        val zhStringsFile = layout.buildDirectory
-            .file("generated/ksp/metadata/commonMain/kotlin/com/github/woodsmarshes/chat/lyricist/ZhStrings.kt")
-            .get().asFile
-        doLast {
-            if (stringsFile.exists()) {
-                var content = stringsFile.readText()
-                content = content.replace("public val Strings: Map<LanguageTag, Strings>", "public val stringResources: Map<LanguageTag, Strings>")
-                content = content.replace("rememberStrings(Strings,", "rememberStrings(stringResources,")
-                content = content.replace("return Strings[", "return stringResources[")
-                // Lyricist 1.9 still emits the deprecated Locale.current default in this file.
-                if (!content.startsWith("@file:Suppress")) {
-                    content = "@file:Suppress(\"DEPRECATION\")\n" + content
-                }
-                stringsFile.writeText(content)
+tasks.matching { it.name == "kspCommonMainKotlinMetadata" }.configureEach {
+    inputs.dir(layout.projectDirectory.dir("src/commonMain/composeResources"))
+    val stringsFile = layout.buildDirectory
+        .file("generated/ksp/metadata/commonMain/kotlin/com/github/woodsmarshes/chat/lyricist/Strings.kt")
+        .get().asFile
+    val zhStringsFile = layout.buildDirectory
+        .file("generated/ksp/metadata/commonMain/kotlin/com/github/woodsmarshes/chat/lyricist/ZhStrings.kt")
+        .get().asFile
+    doLast {
+        // Lyricist 1.9 emits a property named like the generated Strings interface when no
+        // module name is set, JVM-only String.format calls for %s placeholders, and a
+        // deprecated Locale.current default. Patch the generated sources so the same
+        // declarations compile on JVM, JS, and Wasm targets.
+        if (stringsFile.exists()) {
+            var content = stringsFile.readText()
+            content = content.replace("public val Strings: Map<LanguageTag, Strings>", "public val stringResources: Map<LanguageTag, Strings>")
+            content = content.replace("rememberStrings(Strings,", "rememberStrings(stringResources,")
+            content = content.replace("return Strings[", "return stringResources[")
+            if (!content.startsWith("@file:Suppress")) {
+                content = "@file:Suppress(\"DEPRECATION\")\n" + content
             }
-            if (zhStringsFile.exists()) {
-                var content = zhStringsFile.readText()
-                // Replace JVM-only String.format() with KMP-compatible replace() for %s placeholders
-                // Handles both single-line and multi-line format() calls via RegexOption.DOT_MATCHES_ALL
-                content = content.replace(Regex("\"([^\"]*)\"\\s*\\.format\\(([^)]+)\\)", RegexOption.DOT_MATCHES_ALL)) { match ->
-                    val template = match.groupValues[1]
-                    val args = match.groupValues[2].replace("\\s+".toRegex(), "").split(",").map { it.trim() }
-                    if (args.size == 1) {
-                        "\"$template\".replace(\"%s\", ${args[0]})"
-                    } else {
-                        val chain = args.joinToString("") { ".replace(\"%s\", $it)" }
-                        "\"$template\"$chain"
-                    }
+            stringsFile.writeText(content)
+        }
+        if (zhStringsFile.exists()) {
+            val formatPattern = Regex("\"([^\"]*)\"\\s*\\.format\\(([^)]+)\\)", RegexOption.DOT_MATCHES_ALL)
+            val whitespacePattern = Regex("\\s+")
+            var content = zhStringsFile.readText()
+            content = content.replace(formatPattern) { match ->
+                val template = match.groupValues[1]
+                val args = match.groupValues[2].replace(whitespacePattern, "").split(",").map { it.trim() }
+                if (args.size == 1) {
+                    "\"$template\".replace(\"%s\", ${args[0]})"
+                } else {
+                    val chain = args.joinToString("") { ".replace(\"%s\", $it)" }
+                    "\"$template\"$chain"
                 }
-                zhStringsFile.writeText(content)
             }
+            zhStringsFile.writeText(content)
         }
     }
 }

@@ -5,6 +5,7 @@ import com.github.woodsmarshes.web.components.AdminShell
 import com.github.woodsmarshes.web.components.AdminStatCard
 import com.github.woodsmarshes.web.storage.AdminRepository
 import com.github.woodsmarshes.web.storage.describeAdminError
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import react.FC
 import react.Props
 import react.dom.html.ReactHTML.div
@@ -33,7 +34,7 @@ val AdminOverviewPage =
 
             div {
                 className = ClassName("toolbar")
-                h2 { +"管理概览" }
+                h2 { +articleText("Admin overview") }
             }
 
             when {
@@ -56,31 +57,31 @@ val AdminOverviewPage =
                     div {
                         className = ClassName("admin-stat-grid")
                         AdminStatCard.invoke {
-                            label = "用户总数"
+                            label = articleText("Total users")
                             value = s.userCount.toString()
                         }
                         AdminStatCard.invoke {
-                            label = "管理员账号"
+                            label = articleText("Administrator accounts")
                             value = s.adminCount.toString()
                         }
                         AdminStatCard.invoke {
-                            label = "封禁用户"
+                            label = articleText("Banned users")
                             value = s.bannedUserCount.toString()
                         }
                         AdminStatCard.invoke {
-                            label = "聊天会话"
+                            label = articleText("Conversations")
                             value = s.conversationCount.toString()
                         }
                         AdminStatCard.invoke {
-                            label = "群聊 / 私聊"
+                            label = articleText("Group / private chats")
                             value = "${s.groupConversationCount} / ${s.privateConversationCount}"
                         }
                         AdminStatCard.invoke {
-                            label = "消息总数"
+                            label = articleText("Total messages")
                             value = s.messageCount.toString()
                         }
                         AdminStatCard.invoke {
-                            label = "活跃登录会话"
+                            label = articleText("Active sign-in sessions")
                             value = s.activeSessionCount.toString()
                         }
                     }

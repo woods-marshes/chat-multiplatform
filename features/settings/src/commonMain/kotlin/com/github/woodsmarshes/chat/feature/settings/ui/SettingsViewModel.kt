@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.settings.ui
 
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.michaelbull.result.onErr
@@ -28,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+@Stable
 class SettingsViewModel(
     private val userRepository: UserRepository,
     private val userSettingDataSource: UserSettingDataSource,

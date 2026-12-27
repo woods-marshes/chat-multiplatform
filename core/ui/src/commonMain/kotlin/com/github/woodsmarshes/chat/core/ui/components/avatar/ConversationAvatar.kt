@@ -35,6 +35,7 @@ fun ConversationAvatar(
     avatarUrl: String? = null,
     size: Dp = 48.dp,
     onClick: (() -> Unit)? = null,
+    decorative: Boolean = false,
 ) {
     if (avatarUrl != null || participants.isEmpty()) {
         UserAvatar(
@@ -43,6 +44,7 @@ fun ConversationAvatar(
             modifier = modifier,
             size = size,
             onClick = onClick,
+            decorative = decorative,
         )
         return
     }
@@ -63,6 +65,7 @@ fun ConversationAvatar(
                 modifier = modifier,
                 size = size,
                 onClick = onClick,
+                decorative = decorative,
             )
         }
 
@@ -79,6 +82,7 @@ fun ConversationAvatar(
                         size = smallSize,
                         showBorder = true,
                         modifier = Modifier.offset(x = xOffset, y = yOffset),
+                        decorative = decorative,
                     )
                 }
             }

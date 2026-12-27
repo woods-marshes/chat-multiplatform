@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.contacts.ui
 
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.michaelbull.result.onErr
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
+@Stable
 class ContactsViewModel(
     private val contactRepository: ContactRepository,
     private val userRepository: UserRepository,

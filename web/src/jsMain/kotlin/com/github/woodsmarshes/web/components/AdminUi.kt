@@ -3,6 +3,7 @@ package com.github.woodsmarshes.web.components
 import com.github.woodsmarshes.chat.core.model.ConversationRole
 import com.github.woodsmarshes.chat.core.model.ConversationType
 import com.github.woodsmarshes.chat.core.model.UserRole
+import com.github.woodsmarshes.web.wrapper.tiptap.articleText
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
@@ -25,10 +26,10 @@ internal fun formatAdminTime(instant: Instant): String =
 
 internal fun userRoleLabel(role: UserRole): String =
     when (role) {
-        UserRole.ADMIN -> "管理员"
-        UserRole.MEMBER -> "成员"
-        UserRole.GUEST -> "访客"
-        UserRole.BOT -> "机器人"
+        UserRole.ADMIN -> articleText("Administrator")
+        UserRole.MEMBER -> articleText("Member")
+        UserRole.GUEST -> articleText("Guest")
+        UserRole.BOT -> articleText("Bot")
     }
 
 internal fun userRoleLabelOrRaw(value: String?): String =
@@ -38,11 +39,11 @@ internal fun userRoleLabelOrRaw(value: String?): String =
 
 internal fun conversationRoleLabel(role: ConversationRole): String =
     when (role) {
-        ConversationRole.OWNER -> "所有者"
-        ConversationRole.ADMIN -> "会话管理员"
-        ConversationRole.MEMBER -> "成员"
-        ConversationRole.PARTICIPANT -> "参与者"
-        ConversationRole.UNKNOWN -> "未知"
+        ConversationRole.OWNER -> articleText("Owner")
+        ConversationRole.ADMIN -> articleText("Conversation admin")
+        ConversationRole.MEMBER -> articleText("Member")
+        ConversationRole.PARTICIPANT -> articleText("Participant")
+        ConversationRole.UNKNOWN -> articleText("Unknown")
     }
 
 internal fun adminConversationTitle(
@@ -50,7 +51,11 @@ internal fun adminConversationTitle(
     type: ConversationType,
 ): String =
     groupName?.takeIf { it.isNotBlank() }
-        ?: if (type == ConversationType.GROUP) "未命名群聊" else "未命名私聊"
+        ?: if (type == ConversationType.GROUP) {
+            articleText("Untitled group chat")
+        } else {
+            articleText("Untitled private chat")
+        }
 
 internal external interface AdminPaginationProps : Props {
     var page: Int
@@ -62,6 +67,11 @@ internal external interface AdminPaginationProps : Props {
 internal val AdminPagination =
     FC<AdminPaginationProps> { props ->
         val totalPages = maxOf(1, ((props.total + props.limit - 1) / props.limit).toInt())
+        val summary =
+            articleText("Page {page} / {pages} · {total} items")
+                .replace("{page}", props.page.toString())
+                .replace("{pages}", totalPages.toString())
+                .replace("{total}", props.total.toString())
 
         div {
             className = ClassName("admin-pagination")
@@ -69,17 +79,17 @@ internal val AdminPagination =
                 className = ClassName("btn btn-sm")
                 disabled = props.page <= 1
                 onClick = { props.onPage(props.page - 1) }
-                +"上一页"
+                +articleText("Previous page")
             }
             span {
                 className = ClassName("admin-pagination-info")
-                +"第 ${props.page} / $totalPages 页 · 共 ${props.total} 条"
+                +summary
             }
             button {
                 className = ClassName("btn btn-sm")
                 disabled = props.page >= totalPages
                 onClick = { props.onPage(props.page + 1) }
-                +"下一页"
+                +articleText("Next page")
             }
         }
     }

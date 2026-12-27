@@ -1,5 +1,8 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
+import androidx.compose.runtime.Stable
+import com.github.woodsmarshes.chat.lyricist.Strings
+
 /** Raw collaboration/session signals consumed by [NativeEditorConnectionPresenter]. */
 internal data class NativeEditorConnectionInput(
     val isConnected: Boolean,
@@ -33,7 +36,9 @@ internal data class NativeEditorConnectionUi(
  * - Only a degradation that became visible (or newly synced offline edits) produces a short
  *   recovered notice; background recovery never replays a notice on return.
  */
+@Stable
 internal class NativeEditorConnectionPresenter(
+    private val strings: Strings,
     private val initialGraceMs: Long = 1_000L,
     private val reconnectGraceMs: Long = 2_500L,
     private val recoveredNoticeMs: Long = 3_500L,
@@ -97,9 +102,9 @@ internal class NativeEditorConnectionPresenter(
             if (wasDegradedVisible || offlineSyncAdvanced) {
                 recoveredText =
                     when {
-                        offlineSyncAdvanced -> "更改已同步"
-                        wasEverHealthy -> "已恢复同步"
-                        else -> "文档已同步"
+                        offlineSyncAdvanced -> strings.articleEditorConnectionChangesSynced
+                        wasEverHealthy -> strings.articleEditorConnectionSyncRestored
+                        else -> strings.articleEditorConnectionDocumentSynced
                     }
                 recoveredUntilMs = nowMs + recoveredNoticeMs
             }
@@ -139,9 +144,9 @@ internal class NativeEditorConnectionPresenter(
 
     private fun degradedLabel(input: NativeEditorConnectionInput): String =
         when {
-            !input.isConnected && input.hasRecovery -> "离线编辑 · 本地已保存"
-            !input.isConnected && everHealthy -> "正在重新连接…"
-            else -> "正在同步文档…"
+            !input.isConnected && input.hasRecovery -> strings.articleEditorConnectionOfflineSaved
+            !input.isConnected && everHealthy -> strings.articleEditorConnectionReconnecting
+            else -> strings.articleEditorConnectionSyncing
         }
 
     private fun evaluate(nowMs: Long): NativeEditorConnectionUi {
@@ -160,7 +165,7 @@ internal class NativeEditorConnectionPresenter(
         }
         val statusText =
             when {
-                input.isRevoked -> "访问权限已撤销"
+                input.isRevoked -> strings.articleEditorConnectionRevoked
                 !input.isForeground -> null
                 input.isHealthy -> null
                 hasShownDegraded -> degradedText ?: degradedLabel(input).also { degradedText = it }

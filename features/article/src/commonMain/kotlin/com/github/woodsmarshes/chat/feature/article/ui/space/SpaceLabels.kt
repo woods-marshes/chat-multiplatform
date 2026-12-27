@@ -87,25 +87,74 @@ internal fun Strings.errorLabel(value: SpaceRequestError): String =
 /** Renders one structured difference; the contract no longer ships English sentences. */
 internal fun Strings.changeLabel(change: SpaceChange): String =
     when (change.kind) {
-        SpaceChangeKind.TITLE -> "$spaceChangeTitle：${change.before ?: "—"} → ${change.after ?: change.label}"
-        SpaceChangeKind.DESCRIPTION -> "$spaceChangeDescription：${change.after?.ifBlank { "—" } ?: "—"}"
-        SpaceChangeKind.VISIBILITY -> if (change.after == "true") spaceChangeVisibilityPublic else spaceChangeVisibilityPrivate
-        SpaceChangeKind.DISCOVERABLE -> if (change.after == "true") spaceChangeDiscoverableOn else spaceChangeDiscoverableOff
-        SpaceChangeKind.ADDED -> spaceChangeAdded(change.label)
-        SpaceChangeKind.REMOVED -> spaceChangeRemoved(change.label)
-        SpaceChangeKind.RENAMED -> "$spaceChangeRenamed：${change.before ?: "—"} → ${change.after ?: change.label}"
-        SpaceChangeKind.MOVED -> spaceChangeMoved(change.label)
-        SpaceChangeKind.VERSION -> spaceChangeVersion(change.label)
-        SpaceChangeKind.TAGS -> "$spaceChangeTags：${change.after?.ifEmpty { "—" } ?: "—"}"
+        SpaceChangeKind.TITLE -> {
+            spaceChangeTitleFormat(
+                change.before ?: SPACE_PLACEHOLDER,
+                change.after ?: change.label,
+            )
+        }
+
+        SpaceChangeKind.DESCRIPTION -> {
+            spaceChangeDescriptionFormat(change.after?.ifBlank { SPACE_PLACEHOLDER } ?: SPACE_PLACEHOLDER)
+        }
+
+        SpaceChangeKind.VISIBILITY -> {
+            if (change.after == "true") spaceChangeVisibilityPublic else spaceChangeVisibilityPrivate
+        }
+
+        SpaceChangeKind.DISCOVERABLE -> {
+            if (change.after == "true") spaceChangeDiscoverableOn else spaceChangeDiscoverableOff
+        }
+
+        SpaceChangeKind.ADDED -> {
+            spaceChangeAdded(change.label)
+        }
+
+        SpaceChangeKind.REMOVED -> {
+            spaceChangeRemoved(change.label)
+        }
+
+        SpaceChangeKind.RENAMED -> {
+            spaceChangeRenamedFormat(
+                change.before ?: SPACE_PLACEHOLDER,
+                change.after ?: change.label,
+            )
+        }
+
+        SpaceChangeKind.MOVED -> {
+            spaceChangeMoved(change.label)
+        }
+
+        SpaceChangeKind.VERSION -> {
+            spaceChangeVersion(change.label)
+        }
+
+        SpaceChangeKind.TAGS -> {
+            spaceChangeTagsFormat(change.after?.ifEmpty { SPACE_PLACEHOLDER } ?: SPACE_PLACEHOLDER)
+        }
+
+        SpaceChangeKind.NUMBERING -> {
+            if (change.after == "true") {
+                spaceChangeNumberingOn(change.label)
+            } else {
+                spaceChangeNumberingOff(change.label)
+            }
+        }
     }
+
+private const val SPACE_PLACEHOLDER = "—"
 
 /** A version is identified by when it was saved, never by a truncated UUID. */
 internal fun Strings.versionLabel(choice: SpaceArticleChoice): String {
-    val time = choice.createdAt?.let { spaceVersionSavedAt(formatSpaceInstant(it)) } ?: spaceVersionUnknownTime
-    return if (choice.published) "$time · $spaceVersionPublished" else time
+    val time = choice.createdAt?.let { spaceVersionSavedAt(formatSpaceDate(it)) } ?: spaceVersionUnknownTime
+    return if (choice.published) {
+        spaceVersionPublishedFormat(time)
+    } else {
+        time
+    }
 }
 
-private fun formatSpaceInstant(instant: Instant): String {
+internal fun formatSpaceDate(instant: Instant): String {
     val local = instant.toLocalDateTime(TimeZone.currentSystemDefault())
 
     fun Int.two() = toString().padStart(2, '0')

@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -59,6 +60,10 @@ import kotlin.uuid.Uuid
 
 internal object NativeRecoveryOrigin
 
+internal enum class NativeEditorStatusNotice {
+    INITIAL_DOCUMENT_INVALID,
+}
+
 internal fun articleRecoveryKey(
     instance: String?,
     actor: String?,
@@ -73,6 +78,7 @@ internal fun articleRecoveryKey(
     }.toString()
 }
 
+@Stable
 internal class ArticleNativeEditorSession(
     private val scope: CoroutineScope,
     private val httpClient: HttpClient,
@@ -124,7 +130,7 @@ internal class ArticleNativeEditorSession(
         private set
     var checkpointStatus: String by mutableStateOf("")
         private set
-    var statusNotice: String? by mutableStateOf(null)
+    var statusNotice: NativeEditorStatusNotice? by mutableStateOf(null)
         private set
     var hasOfflineEdits: Boolean by mutableStateOf(false)
         private set
@@ -382,7 +388,7 @@ internal class ArticleNativeEditorSession(
                 sync.writeLocalDocument(engine.tiptapDocument)
             }
             if (initialJsonStr.isNotBlank() && initialJsonStr.trim() != "{}" && seed == null) {
-                statusNotice = "初始文档无法解析，已使用空白文档"
+                statusNotice = NativeEditorStatusNotice.INITIAL_DOCUMENT_INVALID
             }
         } else if (projected != engine.tiptapDocument) {
             engine.replaceDocument(
@@ -511,7 +517,7 @@ internal class ArticleNativeEditorSession(
     }
 
     suspend fun historyCommand(builder: JsonObjectBuilder.() -> Unit): JsonObject {
-        if (disposed) throw IllegalStateException("编辑器已关闭")
+        if (disposed) throw ArticleHistoryException(HistoryClientError.EDITOR_CLOSED)
         val requestId = Uuid.random().toString()
         val command =
             buildJsonObject {
@@ -523,13 +529,13 @@ internal class ArticleNativeEditorSession(
         val sent = provider.sendStateless("article-history:$command")
         if (!sent) {
             historyWaiters.remove(requestId)
-            throw IllegalStateException("尚未同步到协作服务器")
+            throw ArticleHistoryException(HistoryClientError.NOT_SYNCED)
         }
         val response =
             try {
                 withTimeout(15_000L) { deferred.await() }
             } catch (_: TimeoutCancellationException) {
-                throw IllegalStateException("版本请求超时，请刷新后重试")
+                throw ArticleHistoryException(HistoryClientError.HISTORY_TIMEOUT)
             } finally {
                 historyWaiters.remove(requestId)
             }

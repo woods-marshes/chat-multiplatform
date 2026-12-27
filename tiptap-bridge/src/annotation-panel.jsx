@@ -136,7 +136,10 @@ export function AnnotationPanel({ model, tool, setTool, groupRequest, activeId, 
       <div className="comment-scroll" id="reader-tab-panel" role={filter?undefined:"tabpanel"} aria-labelledby={filter?undefined:"reader-tab-"+tab}>
       {!model?.canWrite && <p>{articleText("Sign in to react or comment.")}</p>}
       {!selectedItems.length && <p className="annotation-empty">{articleText(tab === 'article' ? 'Be the first to comment.' : tab === 'selection' ? 'No discussions yet.' : 'No reports.')}</p>}
-      {Array.from(pure,([k,mark])=><p className="pure-highlight" key={k}>{[...mark.people].join('、')} {articleText('highlighted')}「{mark.quote}」</p>)}
+      {Array.from(pure,([k,mark])=>{
+        const people=[...mark.people].join(articleText('List separator'));
+        return <p className="pure-highlight" key={k}>{articleText('{people} highlighted “{quote}”').replace('{people}',people).replace('{quote}',mark.quote)}</p>;
+      })}
       {selectedItems.filter(i=>tab==='moderation'||i.discussion||i.fullArticle).map(item => <article key={item.id} className="annotation-thread" data-focused={item.id === activeId}>
         <header><span className="annotation-avatar" aria-hidden="true">{Array.from(item.author)[0]}</span><strong>{item.author}</strong>{item.resolved && <small>{articleText('Resolved')}</small>}{item.hidden && <small>{articleText('Hidden by a moderator')}</small>}</header>
         {!item.fullArticle && <blockquote>{item.original.selection.quote}</blockquote>}

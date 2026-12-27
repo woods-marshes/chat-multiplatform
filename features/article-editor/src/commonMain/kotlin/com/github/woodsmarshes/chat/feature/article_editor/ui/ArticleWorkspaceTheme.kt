@@ -30,6 +30,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import com.github.woodsmarshes.chat.core.ui.theme.appDiffAddContainerColor
+import com.github.woodsmarshes.chat.core.ui.theme.appDiffAddContentColor
+import com.github.woodsmarshes.chat.core.ui.theme.appDiffRemoveContainerColor
+import com.github.woodsmarshes.chat.core.ui.theme.appDiffRemoveContentColor
+import com.github.woodsmarshes.chat.core.ui.theme.appScrimColor
+import com.github.woodsmarshes.chat.core.ui.theme.appWarningContainerColor
+import com.github.woodsmarshes.chat.core.ui.theme.appWarningContentColor
 import com.github.woodsmarshes.chat.core.ui.theme.isMiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
@@ -69,14 +76,7 @@ internal fun workspaceOverlaySurfaceColor(): Color =
     }
 
 @Composable
-internal fun workspaceScrimColor(): Color {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    return if (isMiuixTheme()) {
-        MiuixTheme.colorScheme.windowDimming
-    } else {
-        MaterialTheme.colorScheme.scrim.copy(alpha = if (isDark) 0.6f else 0.32f)
-    }
-}
+internal fun workspaceScrimColor(): Color = appScrimColor()
 
 @Composable
 internal fun workspaceSheetCornerRadius(): androidx.compose.ui.unit.Dp = if (isMiuixTheme()) 28.dp else 24.dp
@@ -90,42 +90,21 @@ internal fun workspaceOnSelectedContainerColor(): Color = MaterialTheme.colorSch
 @Composable
 internal fun workspaceDiffColors(): WorkspaceDiffColors {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    return if (dark) {
-        WorkspaceDiffColors(
-            addedContainer = Color(0xFF1D3A29),
-            addedContent = Color(0xFFB9EBCD),
-            removedContainer = Color(0xFF3D2327),
-            removedContent = Color(0xFFFFB4AB),
-            noteContainer = Color(0xFF2B2930),
-            noteContent = Color(0xFFD0C8D8),
-        )
-    } else {
-        WorkspaceDiffColors(
-            addedContainer = Color(0xFFE7F5EC),
-            addedContent = Color(0xFF175B34),
-            removedContainer = Color(0xFFFBEAEB),
-            removedContent = Color(0xFF8B2B33),
-            noteContainer = Color(0xFFF0F0F0),
-            noteContent = Color(0xFF55505A),
-        )
-    }
+    return WorkspaceDiffColors(
+        addedContainer = appDiffAddContainerColor(),
+        addedContent = appDiffAddContentColor(),
+        removedContainer = appDiffRemoveContainerColor(),
+        removedContent = appDiffRemoveContentColor(),
+        noteContainer = if (dark) Color(0xFF2B2930) else Color(0xFFF0F0F0),
+        noteContent = if (dark) Color(0xFFD0C8D8) else Color(0xFF55505A),
+    )
 }
 
 @Composable
-internal fun workspaceWarningContainerColor(): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
-        Color(0xFF3E2E12)
-    } else {
-        Color(0xFFFFF3D6)
-    }
+internal fun workspaceWarningContainerColor(): Color = appWarningContainerColor()
 
 @Composable
-internal fun workspaceWarningContentColor(): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
-        Color(0xFFFFD48A)
-    } else {
-        Color(0xFF765000)
-    }
+internal fun workspaceWarningContentColor(): Color = appWarningContentColor()
 
 @Composable
 internal fun workspaceHeaderTitleStyle(): TextStyle =

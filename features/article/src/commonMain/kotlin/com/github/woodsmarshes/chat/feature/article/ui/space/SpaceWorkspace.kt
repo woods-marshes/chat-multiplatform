@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -27,20 +29,28 @@ import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceManifest
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceReviewState
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceRole
 import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceWorkspace
 import com.github.woodsmarshes.chat.core.contract.dto.article.breadcrumb
@@ -50,6 +60,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.moveEntry
 import com.github.woodsmarshes.chat.core.contract.dto.article.moveEntryTo
 import com.github.woodsmarshes.chat.core.contract.dto.article.outline
 import com.github.woodsmarshes.chat.core.contract.dto.article.withEntry
+import com.github.woodsmarshes.chat.core.data.repository.SpaceErrorScope
 import com.github.woodsmarshes.chat.core.data.repository.SpaceRequestError
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenState
 import com.github.woodsmarshes.chat.core.data.repository.SpaceScreenStateHolder
@@ -67,11 +78,13 @@ import kotlin.uuid.Uuid
 
 private enum class WorkspaceTab { DIRECTORY, PREVIEW, PUBLISH, MEMBERS }
 
+@Immutable
 private sealed interface WorkspaceDialog {
     data class VolumeEdit(
         val entry: SpaceEntry?,
         val beforeId: Uuid? = null,
         val afterId: Uuid? = null,
+        val parentId: Uuid? = null,
     ) : WorkspaceDialog
 
     data class DeleteVolume(
@@ -101,6 +114,7 @@ private sealed interface WorkspaceDialog {
     ) : WorkspaceDialog
 }
 
+@Immutable
 private sealed interface DirectoryRow {
     data object Unnumbered : DirectoryRow
 
@@ -108,6 +122,7 @@ private sealed interface DirectoryRow {
         val entry: SpaceEntry,
         val collapsed: Boolean,
         val hasChildren: Boolean,
+        val depth: Int,
     ) : DirectoryRow
 
     data class Chapter(
@@ -117,6 +132,7 @@ private sealed interface DirectoryRow {
 
     data class EmptyVolume(
         val entry: SpaceEntry,
+        val depth: Int,
     ) : DirectoryRow
 }
 
@@ -131,7 +147,7 @@ internal fun SpaceWorkspace(
 ) {
     val strings = LocalStrings.current
     val workspace = state.workspace
-    val error = state.error
+    val error = state.errorFor(SpaceErrorScope.Workspace)
     if (workspace == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (error != null) {
@@ -167,7 +183,7 @@ internal fun SpaceWorkspace(
     }
     val draft = state.draft
     val editable = draft != null
-    val dirty = draft != null && draft != workspace.draft
+    val dirty = remember(draft, workspace.draft) { draft != null && draft != workspace.draft }
     val tabs =
         remember(workspace.role, editable) {
             buildList {
@@ -177,21 +193,23 @@ internal fun SpaceWorkspace(
                 if (workspace.role == SpaceRole.OWNER) add(WorkspaceTab.MEMBERS)
             }
         }
-    var selectedTab by remember(workspace.role, editable) {
-        mutableStateOf(if (editable) WorkspaceTab.DIRECTORY else WorkspaceTab.PUBLISH)
+    var selectedTabName by rememberSaveable(workspace.role, editable) {
+        mutableStateOf(if (editable) WorkspaceTab.DIRECTORY.name else WorkspaceTab.PUBLISH.name)
     }
+    val selectedTab = tabs.firstOrNull { it.name == selectedTabName } ?: tabs.first()
     val currentTab = if (selectedTab in tabs) selectedTab else tabs.first()
-    var selectedEntryId by remember(spaceId) { mutableStateOf<Uuid?>(null) }
+    var selectedEntryIdValue by rememberSaveable(spaceId) { mutableStateOf<String?>(null) }
+    val selectedEntryId = selectedEntryIdValue?.let(Uuid::parseOrNull)
     var dialog by remember { mutableStateOf<WorkspaceDialog?>(null) }
 
     Column(modifier = Modifier.fillMaxSize().background(spacePageColor())) {
         AppTabRow(
             tabs = tabs.map { workspaceTabLabel(it, strings) },
             selectedTabIndex = tabs.indexOf(currentTab),
-            onTabSelected = { selectedTab = tabs[it] },
+            onTabSelected = { selectedTabName = tabs[it].name },
         )
         AppHorizontalDivider()
-        if (error != null && error != SpaceRequestError.LoadChapter) {
+        if (error != null) {
             SpaceNotice(
                 text = strings.errorLabel(error),
                 isError = true,
@@ -211,14 +229,15 @@ internal fun SpaceWorkspace(
                             controller = controller,
                             runAction = runAction,
                             selectedEntryId = selectedEntryId,
-                            onSelectEntry = { selectedEntryId = it },
+                            onSelectEntry = { selectedEntryIdValue = it?.toString() },
                             onDialog = { dialog = it },
                         )
                     }
                 }
 
                 WorkspaceTab.PREVIEW -> {
-                    val manifest = draft ?: workspace.review?.manifest ?: workspace.published?.manifest
+                    val shownReview = workspace.review?.takeIf { it.state != SpaceReviewState.PUBLISHED }
+                    val manifest = draft ?: shownReview?.manifest ?: workspace.published?.manifest
                     if (manifest != null) {
                         val previewButton =
                             when {
@@ -228,9 +247,15 @@ internal fun SpaceWorkspace(
                                     }
                                 }
 
-                                draft == null && workspace.review != null -> {
+                                draft != null && shownReview != null -> {
                                     PreviewAction(strings.spaceReviewPreview) {
-                                        onOpen(SpaceMode.REVIEW, null, workspace.review?.id)
+                                        onOpen(SpaceMode.REVIEW, null, shownReview.id)
+                                    }
+                                }
+
+                                draft == null && shownReview != null -> {
+                                    PreviewAction(strings.spaceReviewPreview) {
+                                        onOpen(SpaceMode.REVIEW, null, shownReview.id)
                                     }
                                 }
 
@@ -244,19 +269,49 @@ internal fun SpaceWorkspace(
                                     null
                                 }
                             }
+                        val published = workspace.published
+                        val draftMatchesPublished =
+                            draft != null &&
+                                published != null &&
+                                draft == published.manifest &&
+                                !workspace.hasUnpublishedChanges
+                        val showsPublished =
+                            draftMatchesPublished ||
+                                (
+                                    draft == null &&
+                                        shownReview == null &&
+                                        published != null &&
+                                        manifest == published.manifest
+                                )
+                        val badgeText =
+                            when {
+                                showsPublished -> strings.spacePublishedVersionBadge
+                                draft != null -> strings.spaceDraftVersionBadge
+                                shownReview != null -> strings.spaceReviewVersionBadge
+                                else -> strings.spacePublishedVersionBadge
+                            }
+                        val badgeTone =
+                            when {
+                                showsPublished -> SpaceBadgeTone.SUCCESS
+                                draft != null -> SpaceBadgeTone.NEUTRAL
+                                shownReview != null -> SpaceBadgeTone.WARNING
+                                else -> SpaceBadgeTone.SUCCESS
+                            }
                         SpaceWorkspacePreviewTab(
                             workspace = workspace,
                             manifest = manifest,
+                            badgeText = badgeText,
+                            badgeTone = badgeTone,
                             previewAction = previewButton,
                             onChapterClick = { entry ->
                                 when {
                                     draft != null -> {
-                                        selectedEntryId = entry.id
-                                        selectedTab = WorkspaceTab.DIRECTORY
+                                        selectedEntryIdValue = entry.id.toString()
+                                        selectedTabName = WorkspaceTab.DIRECTORY.name
                                     }
 
-                                    workspace.review != null -> {
-                                        onOpen(SpaceMode.REVIEW, entry.id, workspace.review?.id)
+                                    shownReview != null -> {
+                                        onOpen(SpaceMode.REVIEW, entry.id, shownReview.id)
                                     }
 
                                     else -> {
@@ -302,7 +357,7 @@ internal fun SpaceWorkspace(
             state = state,
             controller = controller,
             onDismiss = { dialog = null },
-            onSelected = { selectedEntryId = it },
+            onSelected = { selectedEntryIdValue = it?.toString() },
             onDialogChange = { dialog = it },
         )
     }
@@ -344,7 +399,7 @@ private fun WorkspaceDialogs(
                             draft.withEntry(dialog.entry.copy(label = label))
                         } else {
                             draft.insertEntry(
-                                SpaceEntry(id = Uuid.random(), label = label),
+                                SpaceEntry(id = Uuid.random(), label = label, parentId = dialog.parentId),
                                 beforeId = dialog.beforeId,
                                 afterId = dialog.afterId,
                             )
@@ -411,7 +466,7 @@ private fun WorkspaceDialogs(
         is WorkspaceDialog.EditChapter -> {
             SpaceChapterEditDialog(
                 entry = dialog.entry,
-                busy = state.busy,
+                busy = false,
                 onSave = { label, tags ->
                     controller.change(draft.withEntry(dialog.entry.copy(label = label, tags = tags)))
                     onDialogChange(null)
@@ -550,10 +605,13 @@ private fun DirectoryPane(
 ) {
     val strings = LocalStrings.current
     val canAddArticles = workspace.role == SpaceRole.OWNER
-    var collapsed by remember(spaceId) { mutableStateOf(setOf<Uuid>()) }
+    var collapsedValues by rememberSaveable(spaceId) { mutableStateOf(listOf<String>()) }
+    val collapsed = remember(collapsedValues) { collapsedValues.mapNotNull(Uuid::parseOrNull).toSet() }
     val outline = remember(draft.entries) { draft.outline() }
     val numbers = remember(draft.entries) { draft.chapterNumbers() }
-    val hasVolumes = outline.any { it.first == 0 && it.second.articleId == null }
+    val hasVolumes = outline.any { it.second.articleId == null }
+    val visibleVolumeCount = remember(outline) { outline.count { it.second.articleId == null } }
+    val visibleChapterCount = remember(outline) { outline.count { it.second.articleId != null } }
     val childrenByParent = remember(draft.entries) { draft.entries.filter { it.parentId != null }.groupBy { it.parentId } }
     val rows =
         remember(outline, collapsed, hasVolumes, childrenByParent) {
@@ -564,9 +622,9 @@ private fun DirectoryPane(
                     if (ancestors.any { it.id in collapsed }) return@forEach
                     if (entry.articleId == null) {
                         val children = childrenByParent[entry.id].orEmpty()
-                        add(DirectoryRow.Volume(entry, entry.id in collapsed, children.isNotEmpty()))
+                        add(DirectoryRow.Volume(entry, entry.id in collapsed, children.isNotEmpty(), depth))
                         if (entry.id !in collapsed && children.isEmpty()) {
-                            add(DirectoryRow.EmptyVolume(entry))
+                            add(DirectoryRow.EmptyVolume(entry, depth))
                         }
                     } else {
                         if (hasVolumes && depth == 0 && !unnumberedAdded) {
@@ -593,14 +651,12 @@ private fun DirectoryPane(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val volumeCount = draft.entries.count { it.articleId == null && it.parentId == null }
-                    val chapterCount = draft.entries.count { it.articleId != null }
                     Text(
                         text =
-                            if (volumeCount > 0) {
-                                strings.spaceVolumeCount(volumeCount.toString(), chapterCount.toString())
+                            if (visibleVolumeCount > 0) {
+                                strings.spaceVolumeCount(visibleVolumeCount.toString(), visibleChapterCount.toString())
                             } else {
-                                strings.spaceChapterCount(chapterCount.toString())
+                                strings.spaceChapterCount(visibleChapterCount.toString())
                             },
                         style = spaceSectionStyle(),
                         color = spaceOnSurfaceColor(),
@@ -609,13 +665,14 @@ private fun DirectoryPane(
                     if (dirty) {
                         SpaceBadge(text = strings.spaceUnsavedChanges, tone = SpaceBadgeTone.WARNING)
                     }
+                    val saving = state.isPending(SpaceRequestError.SaveDirectory)
                     ChatAppButton(
                         onClick = { runAction { controller.save(spaceId) } },
                         label = strings.spaceSave,
                         style = ButtonStyle.SECONDARY,
                         size = ButtonSize.SM,
-                        enabled = dirty && !state.busy,
-                        isLoading = state.busy && dirty,
+                        enabled = dirty && !saving,
+                        isLoading = saving,
                     )
                 }
                 Row(
@@ -664,6 +721,13 @@ private fun DirectoryPane(
                     is DirectoryRow.EmptyVolume -> "empty-volume-${row.entry.id}"
                 }
             },
+            contentType = { row ->
+                when (row) {
+                    DirectoryRow.Unnumbered -> "unnumbered"
+                    is DirectoryRow.Volume, is DirectoryRow.EmptyVolume -> "volume"
+                    is DirectoryRow.Chapter -> "chapter"
+                }
+            },
         ) { row ->
             when (row) {
                 DirectoryRow.Unnumbered -> {
@@ -684,9 +748,22 @@ private fun DirectoryPane(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
-                                    collapsed =
-                                        if (row.collapsed) collapsed - volume.id else collapsed + volume.id
-                                }.padding(vertical = 6.dp),
+                                    collapsedValues =
+                                        if (row.collapsed) {
+                                            collapsedValues.filterNot { it == volume.id.toString() }
+                                        } else {
+                                            collapsedValues + volume.id.toString()
+                                        }
+                                }.semantics {
+                                    stateDescription =
+                                        if (row.collapsed) {
+                                            strings.spaceStateCollapsed
+                                        } else {
+                                            strings.spaceStateExpanded
+                                        }
+                                    role = Role.Button
+                                }.heightIn(min = 48.dp)
+                                .padding(start = (row.depth * 16).dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -694,7 +771,10 @@ private fun DirectoryPane(
                             imageVector = Icons.Filled.ExpandMore,
                             contentDescription = null,
                             tint = spaceMutedColor(),
-                            modifier = Modifier.size(20.dp),
+                            modifier =
+                                Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer { rotationZ = if (row.collapsed) -90f else 0f },
                         )
                         Text(
                             text = volume.label,
@@ -726,7 +806,7 @@ private fun DirectoryPane(
                                         text = strings.spaceAddChapterToVolume,
                                         onClick = {
                                             menu = false
-                                            collapsed = collapsed - volume.id
+                                            collapsedValues = collapsedValues.filterNot { it == volume.id.toString() }
                                             onDialog(WorkspaceDialog.PickChapter(parentId = volume.id))
                                         },
                                     )
@@ -742,14 +822,26 @@ private fun DirectoryPane(
                                     text = strings.spaceInsertVolumeAbove,
                                     onClick = {
                                         menu = false
-                                        onDialog(WorkspaceDialog.VolumeEdit(entry = null, beforeId = volume.id))
+                                        onDialog(
+                                            WorkspaceDialog.VolumeEdit(
+                                                entry = null,
+                                                beforeId = volume.id,
+                                                parentId = volume.parentId,
+                                            ),
+                                        )
                                     },
                                 )
                                 AppDropdownMenuItem(
                                     text = strings.spaceInsertVolumeBelow,
                                     onClick = {
                                         menu = false
-                                        onDialog(WorkspaceDialog.VolumeEdit(entry = null, afterId = volume.id))
+                                        onDialog(
+                                            WorkspaceDialog.VolumeEdit(
+                                                entry = null,
+                                                afterId = volume.id,
+                                                parentId = volume.parentId,
+                                            ),
+                                        )
                                     },
                                 )
                                 AppDropdownMenuItem(
@@ -794,13 +886,7 @@ private fun DirectoryPane(
                     val entry = row.entry
                     var menu by remember(entry.id) { mutableStateOf(false) }
                     val selected = selectedEntryId == entry.id
-                    val volumeTargets =
-                        remember(draft.entries) {
-                            draft.entries
-                                .filter { it.articleId == null && it.parentId == null }
-                                .map { it.id }
-                                .toSet()
-                        }
+                    val canMove = entry.parentId != null || draft.entries.any { it.articleId == null && it.id != entry.parentId }
                     Row(
                         modifier =
                             Modifier
@@ -808,7 +894,11 @@ private fun DirectoryPane(
                                 .padding(start = (row.depth * 16).dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (selected) spaceSelectedColor() else androidx.compose.ui.graphics.Color.Transparent)
-                                .clickable { onSelectEntry(entry.id) }
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.Button,
+                                    onClick = { onSelectEntry(entry.id) },
+                                ).heightIn(min = 48.dp)
                                 .padding(vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -853,7 +943,7 @@ private fun DirectoryPane(
                                 )
                                 AppDropdownMenuItem(
                                     text = strings.spaceMoveTo,
-                                    enabled = volumeTargets.isNotEmpty() || entry.parentId != null,
+                                    enabled = canMove,
                                     onClick = {
                                         menu = false
                                         onDialog(WorkspaceDialog.MoveChapter(entry))
@@ -923,7 +1013,10 @@ private fun DirectoryPane(
 
                 is DirectoryRow.EmptyVolume -> {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, bottom = 4.dp),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = ((row.depth + 1) * 16).dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -998,7 +1091,7 @@ private fun ChapterPreviewPane(
             it.entry.id == selected.id && it.entry.revisionId == selected.revisionId
         }
     val source = state.choices.firstOrNull { it.articleId == selected.articleId && it.revisionId == selected.revisionId }
-    val number = remember(draft.entries) { draft.chapterNumbers()[selected.id] }
+    val number = remember(draft.entries, selected.id) { draft.chapterNumbers()[selected.id] }
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -1026,7 +1119,7 @@ private fun ChapterPreviewPane(
             )
             source?.let { choice ->
                 Text(
-                    text = "${choice.title} · ${strings.versionLabel(choice)}",
+                    text = strings.spaceLabelWithValue(choice.title, strings.versionLabel(choice)),
                     style = spaceSmallStyle(),
                     color = spaceMutedColor(),
                     maxLines = 2,
@@ -1069,7 +1162,7 @@ private fun ChapterPreviewPane(
                 )
             }
 
-            state.error == SpaceRequestError.LoadChapter -> {
+            state.errorFor(SpaceErrorScope.Chapter) == SpaceRequestError.LoadChapter -> {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     SpaceEmptyState(
                         icon = Icons.Outlined.CollectionsBookmark,
@@ -1106,6 +1199,8 @@ private data class PreviewAction(
 private fun SpaceWorkspacePreviewTab(
     workspace: SpaceWorkspace,
     manifest: SpaceManifest,
+    badgeText: String,
+    badgeTone: SpaceBadgeTone,
     previewAction: PreviewAction?,
     onChapterClick: (SpaceEntry) -> Unit,
 ) {
@@ -1115,18 +1210,8 @@ private fun SpaceWorkspacePreviewTab(
         SpaceBookPage(
             manifest = manifest,
             authorName = author?.displayNameOrUsername(),
-            badgeText =
-                when {
-                    workspace.draft != null -> strings.spaceDraftVersionBadge
-                    workspace.review != null -> strings.spaceReviewVersionBadge
-                    else -> strings.spacePublishedVersionBadge
-                },
-            badgeTone =
-                when {
-                    workspace.draft != null -> SpaceBadgeTone.NEUTRAL
-                    workspace.review != null -> SpaceBadgeTone.WARNING
-                    else -> SpaceBadgeTone.SUCCESS
-                },
+            badgeText = badgeText,
+            badgeTone = badgeTone,
             onChapterClick = onChapterClick,
             onStartReading = null,
             topContent = {

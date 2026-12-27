@@ -26,6 +26,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 /**
@@ -144,6 +145,24 @@ class SpaceScreenStateHolderTest {
             assertEquals(otherId, holder.state.value.activeSpaceId)
         }
 
+    @Test
+    fun `returning to a book restores its unsaved local draft`() =
+        runTest {
+            val repository = FakeSpaceRepository(workspace())
+            val holder = SpaceScreenStateHolder(repository)
+            holder.manage(spaceId)
+            holder.change(edited)
+
+            val otherId = Uuid.parse("00000000-0000-0000-0000-0000000000c9")
+            holder.manage(otherId)
+            assertEquals(saved, holder.state.value.draft)
+
+            holder.manage(spaceId)
+
+            assertEquals(edited, holder.state.value.draft)
+            assertEquals(spaceId, holder.state.value.activeSpaceId)
+        }
+
     // ── publish ──────────────────────────────────────────────────────────
 
     @Test
@@ -204,15 +223,113 @@ class SpaceScreenStateHolderTest {
             assertEquals(4, repository.listCalls)
         }
 
+    @Test
+    fun `errors are scoped and do not leak across features`() =
+        runTest {
+            val repository = FakeSpaceRepository(workspace())
+            val holder = SpaceScreenStateHolder(repository)
+            repository.failure = IllegalStateException("create failed")
+
+            holder.create("Book")
+
+            assertEquals(SpaceRequestError.CreateSpace, holder.state.value.errorFor(SpaceErrorScope.Library))
+            assertNull(holder.state.value.errorFor(SpaceErrorScope.Discover))
+
+            repository.failure = null
+            holder.feed(null)
+            assertEquals(SpaceRequestError.CreateSpace, holder.state.value.errorFor(SpaceErrorScope.Library))
+            assertNull(holder.state.value.errorFor(SpaceErrorScope.Discover))
+
+            repository.failure = IllegalStateException("feed failed")
+            holder.feed(null)
+            assertEquals(SpaceRequestError.LoadFeed, holder.state.value.errorFor(SpaceErrorScope.Discover))
+            assertEquals(SpaceRequestError.CreateSpace, holder.state.value.errorFor(SpaceErrorScope.Library))
+
+            holder.clearError(SpaceErrorScope.Discover)
+            assertNull(holder.state.value.errorFor(SpaceErrorScope.Discover))
+            assertEquals(SpaceRequestError.CreateSpace, holder.state.value.errorFor(SpaceErrorScope.Library))
+        }
+
+    @Test
+    fun `publish keeps directory edits made while the request is in flight`() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val repository = FakeSpaceRepository(workspace(release(SpaceReviewState.APPROVED)), publishGate = gate)
+            val holder = SpaceScreenStateHolder(repository)
+            holder.manage(spaceId)
+
+            val publishing = launch { holder.publish(spaceId) }
+            runCurrent()
+            assertTrue(holder.state.value.isPending(SpaceRequestError.PublishSpace))
+            val later = saved.copy(title = "Edited during publish")
+            holder.change(later)
+            gate.complete(Unit)
+            publishing.join()
+
+            assertEquals(later, holder.state.value.draft)
+            assertFalse(holder.state.value.isPending(SpaceRequestError.PublishSpace))
+        }
+
+    @Test
+    fun `a failed read clears the previous release and reports a reader error`() =
+        runTest {
+            val repository = FakeSpaceRepository(workspace())
+            val holder = SpaceScreenStateHolder(repository)
+            repository.readRelease = release()
+            val otherId = Uuid.parse("00000000-0000-0000-0000-0000000000c9")
+
+            holder.read(spaceId, null, null, restricted = false)
+            assertEquals(spaceId, holder.state.value.releaseSpaceId)
+            assertEquals(release(), holder.state.value.release)
+
+            repository.readFailure = IllegalStateException("gone")
+            holder.read(otherId, null, null, restricted = false)
+
+            assertNull(holder.state.value.release)
+            assertEquals(SpaceRequestError.Unavailable, holder.state.value.errorFor(SpaceErrorScope.Reader))
+            assertFalse(holder.state.value.busy)
+        }
+
+    @Test
+    fun `chapter preview failures stay in the chapter scope`() =
+        runTest {
+            val repository = FakeSpaceRepository(workspace())
+            repository.draftChapterFailure = IllegalStateException("missing chapter")
+            val holder = SpaceScreenStateHolder(repository)
+
+            holder.loadDraftChapter(spaceId, Uuid.parse("00000000-0000-0000-0000-0000000000d1"))
+
+            assertEquals(SpaceRequestError.LoadChapter, holder.state.value.errorFor(SpaceErrorScope.Chapter))
+            assertNull(holder.state.value.errorFor(SpaceErrorScope.Workspace))
+        }
+
+    @Test
+    fun `submitting without a draft token reports a submit error`() =
+        runTest {
+            val repository = FakeSpaceRepository(workspace().copy(draftToken = null))
+            val holder = SpaceScreenStateHolder(repository)
+            holder.manage(spaceId)
+
+            holder.submit(spaceId)
+
+            assertEquals(SpaceRequestError.SubmitDirectory, holder.state.value.errorFor(SpaceErrorScope.Workspace))
+            assertEquals(0, repository.submitCalls)
+        }
+
     private class FakeSpaceRepository(
         var workspace: SpaceWorkspace,
         private val saveGate: CompletableDeferred<Unit>? = null,
+        private val publishGate: CompletableDeferred<Unit>? = null,
     ) : ArticleSpaceRepository {
         var failure: Exception? = null
+        var readFailure: Exception? = null
+        var draftChapterFailure: Exception? = null
+        var readRelease: SpaceRelease? = null
         var listCalls = 0
         var memberCalls = 0
         var decideCalls = 0
         var publishCalls = 0
+        var submitCalls = 0
         var savedDraft: SpaceManifest? = null
 
         private fun check() {
@@ -244,7 +361,11 @@ class SpaceScreenStateHolderTest {
             id: Uuid,
             restricted: Boolean,
             release: Uuid?,
-        ): SpaceRelease = error("not used")
+        ): SpaceRelease {
+            check()
+            readFailure?.let { throw it }
+            return readRelease ?: error("no release")
+        }
 
         override suspend fun chapter(
             id: Uuid,
@@ -261,7 +382,11 @@ class SpaceScreenStateHolderTest {
         override suspend fun draftChapter(
             id: Uuid,
             entry: Uuid,
-        ): SpaceDraftChapter = error("not used")
+        ): SpaceDraftChapter {
+            check()
+            draftChapterFailure?.let { throw it }
+            error("not used")
+        }
 
         override suspend fun save(
             id: Uuid,
@@ -286,7 +411,15 @@ class SpaceScreenStateHolderTest {
         override suspend fun submit(
             id: Uuid,
             token: Uuid,
-        ): SpaceRelease = error("not used")
+        ): SpaceRelease {
+            check()
+            submitCalls++
+            return SpaceRelease(
+                Uuid.parse("00000000-0000-0000-0000-0000000000c2"),
+                workspace.draft ?: error("no draft"),
+                SpaceReviewState.PENDING,
+            )
+        }
 
         override suspend fun decide(
             id: Uuid,
@@ -304,6 +437,7 @@ class SpaceScreenStateHolderTest {
         ): SpaceRelease {
             check()
             publishCalls++
+            publishGate?.await()
             return SpaceRelease(release, workspace.draft ?: error("no draft"), SpaceReviewState.PUBLISHED)
         }
 

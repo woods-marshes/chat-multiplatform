@@ -19,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -36,23 +35,24 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+internal data class EditorImageOverlayPlacement(
+    val atom: EditorDisplayAtom,
+    val topPx: Float,
+    val indentPx: Float,
+    val availableWidthPx: Float,
+)
+
 @Composable
 internal fun EditorImageOverlay(
     atom: EditorDisplayAtom,
-    layout: TextLayoutResult,
+    placement: EditorImageOverlayPlacement,
     style: TiptapDocumentStyle,
     density: Density,
     scrollOffsetPx: () -> Int,
     onHeightMeasured: (Int) -> Unit,
-    markerWidthsPx: Map<String, Float> = emptyMap(),
 ) {
     val image = atom.presentation.block as? TiptapImage ?: return
-    val displayOffset = atom.displayOffset ?: return
-    val textLength = layout.layoutInput.text.length
-    if (textLength == 0) return
-    val visualLine = layout.getLineForOffset(displayOffset.coerceIn(0, textLength - 1))
-    val gapPx = with(density) { 8.dp.toPx() }
-    val topPx = layout.getLineTop(visualLine) + gapPx
+    val topPx = placement.topPx
     val heightDp = with(density) { atom.contentHeightPx.toDp() }
     val baseUrl = LocalServerBaseUrl.current
     val model =
@@ -66,8 +66,8 @@ internal fun EditorImageOverlay(
     val declaredRatio = remember(image.width, image.height) { imageAspectRatio(image.width, image.height) }
     var loadedRatio by remember(image.src, model) { mutableStateOf<Float?>(null) }
     val ratio = declaredRatio ?: loadedRatio
-    val indentPx = editorAtomIndentPx(atom.presentation, density, style, markerWidthsPx)
-    val availableWidthPx = (layout.size.width.toFloat() - indentPx).coerceAtLeast(1f)
+    val indentPx = placement.indentPx
+    val availableWidthPx = placement.availableWidthPx
     LaunchedEffect(ratio, availableWidthPx) {
         val activeRatio = ratio
         if (activeRatio != null && activeRatio > 0f) {

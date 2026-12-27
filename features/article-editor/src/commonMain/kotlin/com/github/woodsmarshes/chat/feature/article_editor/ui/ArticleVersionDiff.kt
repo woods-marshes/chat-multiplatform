@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
+import androidx.compose.runtime.Immutable
 import com.github.woodsmarshes.chat.core.document.TiptapBlock
 import com.github.woodsmarshes.chat.core.document.TiptapBlockquote
 import com.github.woodsmarshes.chat.core.document.TiptapBulletList
@@ -15,6 +16,7 @@ import com.github.woodsmarshes.chat.core.document.TiptapParagraph
 import com.github.woodsmarshes.chat.core.document.TiptapTaskList
 import com.github.woodsmarshes.chat.core.document.TiptapText
 import com.github.woodsmarshes.chat.core.document.flattenedText
+import com.github.woodsmarshes.chat.lyricist.Strings
 
 internal enum class RevisionDiffKind {
     REMOVED,
@@ -22,11 +24,13 @@ internal enum class RevisionDiffKind {
     NOTE,
 }
 
+@Immutable
 internal data class RevisionDiffLine(
     val kind: RevisionDiffKind,
     val text: String,
 )
 
+@Immutable
 internal data class RevisionDiffResult(
     val lines: List<RevisionDiffLine>,
 ) {
@@ -49,14 +53,23 @@ internal fun buildRevisionDiff(
     baseDocument: TiptapDocument,
     targetTitle: String,
     targetDocument: TiptapDocument,
+    strings: Strings,
 ): RevisionDiffResult {
     val lines = mutableListOf<RevisionDiffLine>()
     if (baseTitle != targetTitle) {
-        lines += RevisionDiffLine(RevisionDiffKind.REMOVED, "标题：${baseTitle.ifBlank { "未命名" }}")
-        lines += RevisionDiffLine(RevisionDiffKind.ADDED, "标题：${targetTitle.ifBlank { "未命名" }}")
+        lines +=
+            RevisionDiffLine(
+                RevisionDiffKind.REMOVED,
+                strings.articleDiffTitleLine(baseTitle.ifBlank { strings.unnamed }),
+            )
+        lines +=
+            RevisionDiffLine(
+                RevisionDiffKind.ADDED,
+                strings.articleDiffTitleLine(targetTitle.ifBlank { strings.unnamed }),
+            )
     }
-    val baseBlocks = baseDocument.blocks.mapIndexed { index, block -> DiffBlock(index, block) }
-    val targetBlocks = targetDocument.blocks.mapIndexed { index, block -> DiffBlock(index, block) }
+    val baseBlocks = baseDocument.blocks.mapIndexed { index, block -> DiffBlock(index, block, strings) }
+    val targetBlocks = targetDocument.blocks.mapIndexed { index, block -> DiffBlock(index, block, strings) }
 
     val pairs = matchBlocks(baseBlocks, targetBlocks)
     val baseIndexByTarget = pairs.entries.associate { (target, base) -> target to base }
@@ -83,7 +96,11 @@ internal fun buildRevisionDiff(
             when {
                 base.block == target.block -> {
                     if (moved) {
-                        lines += RevisionDiffLine(RevisionDiffKind.NOTE, "移动段落：${previewText(target.text)}")
+                        lines +=
+                            RevisionDiffLine(
+                                RevisionDiffKind.NOTE,
+                                strings.articleDiffMovedParagraph(previewText(target.text)),
+                            )
                     }
                 }
 
@@ -92,10 +109,14 @@ internal fun buildRevisionDiff(
                         lines +=
                             RevisionDiffLine(
                                 RevisionDiffKind.NOTE,
-                                "格式或属性变化：${previewText(target.text)}",
+                                strings.articleDiffFormatChanged(previewText(target.text)),
                             )
                     } else if (moved) {
-                        lines += RevisionDiffLine(RevisionDiffKind.NOTE, "移动段落：${previewText(target.text)}")
+                        lines +=
+                            RevisionDiffLine(
+                                RevisionDiffKind.NOTE,
+                                strings.articleDiffMovedParagraph(previewText(target.text)),
+                            )
                     }
                 }
 
@@ -120,6 +141,7 @@ internal fun buildRevisionDiff(
 private data class DiffBlock(
     val index: Int,
     val block: TiptapBlock,
+    val strings: Strings,
 ) {
     val blockId: String? = block.blockId
 
@@ -136,7 +158,7 @@ private data class DiffBlock(
             is TiptapHorizontalRule -> "horizontalRule"
         }
 
-    val text: String = blockDisplayText(block)
+    val text: String = blockDisplayText(block, strings)
 }
 
 /** Returns mapping from target block index to base block index. */
@@ -195,7 +217,10 @@ private fun matchBlocks(
     return result
 }
 
-private fun blockDisplayText(block: TiptapBlock): String =
+private fun blockDisplayText(
+    block: TiptapBlock,
+    strings: Strings,
+): String =
     when (block) {
         is TiptapParagraph -> {
             block.flattenedText()
@@ -206,25 +231,25 @@ private fun blockDisplayText(block: TiptapBlock): String =
         }
 
         is TiptapBlockquote -> {
-            prefixed("> ", blocksDisplayText(block.content))
+            prefixed("> ", blocksDisplayText(block.content, strings))
         }
 
         is TiptapBulletList -> {
             block.items.joinToString("\n") { item ->
-                prefixed("• ", blocksDisplayText(item.content))
+                prefixed("• ", blocksDisplayText(item.content, strings))
             }
         }
 
         is TiptapOrderedList -> {
             block.items
                 .mapIndexed { index, item ->
-                    prefixed("${block.start + index}. ", blocksDisplayText(item.content))
+                    prefixed("${block.start + index}. ", blocksDisplayText(item.content, strings))
                 }.joinToString("\n")
         }
 
         is TiptapTaskList -> {
             block.items.joinToString("\n") { item ->
-                prefixed(if (item.checked) "[x] " else "[ ] ", blocksDisplayText(item.content))
+                prefixed(if (item.checked) "[x] " else "[ ] ", blocksDisplayText(item.content, strings))
             }
         }
 
@@ -233,15 +258,21 @@ private fun blockDisplayText(block: TiptapBlock): String =
         }
 
         is TiptapImage -> {
-            "[图片${block.alt?.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()}]"
+            block.alt
+                ?.takeIf { it.isNotBlank() }
+                ?.let { strings.articleDiffImageWithAlt(it) }
+                ?: strings.articleDiffImage
         }
 
         is TiptapHorizontalRule -> {
             "────────"
         }
-    }.ifBlank { "（空段落）" }
+    }.ifBlank { strings.articleDiffEmptyParagraph }
 
-private fun blocksDisplayText(blocks: List<TiptapBlock>): String = blocks.joinToString("\n") { blockDisplayText(it) }
+private fun blocksDisplayText(
+    blocks: List<TiptapBlock>,
+    strings: Strings,
+): String = blocks.joinToString("\n") { blockDisplayText(it, strings) }
 
 private fun blockFormatSignature(block: TiptapBlock): String =
     when (block) {
@@ -352,12 +383,13 @@ private fun previewText(text: String): String {
 internal fun RevisionDiffResult.asClipboardText(
     baseLabel: String,
     targetLabel: String,
+    strings: Strings,
 ): String =
     buildString {
         appendLine("--- $baseLabel")
         appendLine("+++ $targetLabel")
         if (lines.isEmpty()) {
-            appendLine("与当前版本没有差异。")
+            appendLine(strings.articleDiffClipboardNoChanges)
         } else {
             for (line in lines) {
                 val prefix =

@@ -31,8 +31,8 @@ val Context: Context<Status> =
 fun useCurrentContext(): Status = use(Context)
 
 /**
- * 在组件树根部订阅一次 DataStore 的会话快照，
- * 通过 [Context]下发给整棵组件树。
+ * Subscribes once to the DataStore session snapshot at the component tree root and
+ * provides it to the whole tree through [Context].
  */
 val ContextProvider =
     FC<PropsWithChildren> { props ->

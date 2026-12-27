@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,10 +40,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,10 +57,16 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.github.woodsmarshes.chat.core.model.presentation.ArticleListUiModel
 import com.github.woodsmarshes.chat.core.ui.components.AppAlertDialog
+import com.github.woodsmarshes.chat.core.ui.components.AppDropdownMenu
+import com.github.woodsmarshes.chat.core.ui.components.AppDropdownMenuItem
 import com.github.woodsmarshes.chat.core.ui.components.AppFloatingActionButton
 import com.github.woodsmarshes.chat.core.ui.components.AppProgressIndicator
 import com.github.woodsmarshes.chat.core.ui.components.AppPullToRefreshBox
 import com.github.woodsmarshes.chat.core.ui.components.AppTabRow
+import com.github.woodsmarshes.chat.core.ui.components.AppTextField
+import com.github.woodsmarshes.chat.core.ui.components.ButtonSize
+import com.github.woodsmarshes.chat.core.ui.components.ButtonStyle
+import com.github.woodsmarshes.chat.core.ui.components.ChatAppButton
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.LocalAccountAffordance
 import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarHost
@@ -90,7 +99,7 @@ fun ArticleListScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val allArticles = viewModel.allArticles.collectAsLazyPagingItems()
     val myArticles = viewModel.myArticles.collectAsLazyPagingItems()
-    var reviewCode by remember { mutableStateOf<String?>(null) }
+    var showReviewCode by rememberSaveable { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(pageCount = { 2 })
     val inMultiPane = isInListDetailScene()
@@ -128,37 +137,12 @@ fun ArticleListScreen(
             }
     }
 
-    reviewCode?.let { code ->
-        val raw = code.trim()
-        val input =
-            when {
-                raw.substringAfter("#/articles/proposal/", "").isNotEmpty() -> "draft:" + raw.substringAfter("#/articles/proposal/")
-                raw.substringAfter("#/articles/review/", "").isNotEmpty() -> raw.substringAfter("#/articles/review/")
-                else -> raw
-            }
-        val id =
-            Uuid.parseOrNull(input.substringAfter(':')).let { uuid ->
-                uuid?.takeIf { ':' !in input || input.startsWith("draft:") || input.startsWith("review:") }
-            }
-        AlertDialog(
-            onDismissRequest = { reviewCode = null },
-            title = { Text(strings.spaceOpenArticleReview) },
-            text = {
-                Column {
-                    Text(strings.articleInviteHint, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(code, { reviewCode = it }, singleLine = true, label = { Text(strings.spaceReviewOrEditorCode) })
-                }
-            },
-            dismissButton = { TextButton(onClick = { reviewCode = null }) { Text(strings.cancel) } },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (id != null) onReviewClick(if (input.startsWith("draft:")) "draft:$id" else "review:$id")
-                        reviewCode = null
-                    },
-                    enabled = id != null,
-                ) { Text(strings.spaceOpen) }
+    if (showReviewCode) {
+        ReviewCodeDialog(
+            onDismiss = { showReviewCode = false },
+            onConfirm = { input ->
+                showReviewCode = false
+                onReviewClick(input)
             },
         )
     }
@@ -190,29 +174,29 @@ fun ArticleListScreen(
                     onBackClick = viewModel::clearSelection,
                 )
             } else {
-                TopAppBar(
-                    title = { Text(strings.articleTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                ChatTopAppBar(
+                    title = strings.articleTitle,
                     actions = {
                         IconButton(onClick = onSpacesClick) { Icon(Icons.Outlined.CollectionsBookmark, strings.spaceSpaces) }
                         Box {
                             IconButton(onClick = { more = true }) { Icon(Icons.Default.MoreVert, strings.spaceMoreActions) }
-                            DropdownMenu(more, { more = false }) {
+                            AppDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                                 if (uiState.selectedTabIndex == 1) {
-                                    DropdownMenuItem(
-                                        text = { Text(strings.multiSelect) },
-                                        leadingIcon = { Icon(Icons.Default.CheckCircle, null) },
+                                    AppDropdownMenuItem(
+                                        text = strings.multiSelect,
+                                        leadingIcon = Icons.Default.CheckCircle,
                                         onClick = {
                                             more = false
                                             viewModel.enterSelection()
                                         },
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text(strings.spaceOpenArticleReview) },
-                                    leadingIcon = { Icon(Icons.Outlined.Link, null) },
+                                AppDropdownMenuItem(
+                                    text = strings.spaceOpenArticleReview,
+                                    leadingIcon = Icons.Outlined.Link,
                                     onClick = {
                                         more = false
-                                        reviewCode = ""
+                                        showReviewCode = true
                                     },
                                 )
                             }
@@ -247,7 +231,7 @@ fun ArticleListScreen(
                     .fillMaxSize()
                     .padding(innerPadding),
         ) {
-            // Tabs: 全部 | 我的
+            // Tabs: All | Mine
             if (!uiState.selectionMode) {
                 AppTabRow(
                     tabs = listOf(strings.articleAllTab, strings.articleMyTab),
@@ -380,12 +364,12 @@ private fun ArticleListContent(
                                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    TextButton(onClick = { articles.retry() }) {
-                                        Text(
-                                            text = "${strings.articleLoadMoreFailed} · ${strings.retry}",
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
-                                    }
+                                    ChatAppButton(
+                                        onClick = { articles.retry() },
+                                        label = "${strings.articleLoadMoreFailed} · ${strings.retry}",
+                                        style = ButtonStyle.TEXT_DANGER,
+                                        size = ButtonSize.SM,
+                                    )
                                 }
                             }
                         }
@@ -408,7 +392,8 @@ private fun ArticleSelectionActionBar(
     val enabled = selectedCount > 0 && !deleting
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = 3.dp,
     ) {
         Row(
             modifier =
@@ -429,7 +414,8 @@ private fun ArticleSelectionActionBar(
                 modifier =
                     Modifier
                         .weight(1f)
-                        .clickable(enabled = enabled, onClick = onDelete)
+                        .heightIn(min = 48.dp)
+                        .clickable(enabled = enabled, role = Role.Button, onClick = onDelete)
                         .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -450,5 +436,65 @@ private fun ArticleSelectionActionBar(
                 )
             }
         }
+    }
+}
+
+private fun normalizeReviewCode(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    val input =
+        when {
+            trimmed.substringAfter("#/articles/proposal/", "").isNotEmpty() -> {
+                "draft:" + trimmed.substringAfter("#/articles/proposal/")
+            }
+
+            trimmed.substringAfter("#/articles/review/", "").isNotEmpty() -> {
+                trimmed.substringAfter("#/articles/review/")
+            }
+
+            else -> {
+                trimmed
+            }
+        }
+    val id =
+        Uuid.parseOrNull(input.substringAfter(':')).let { uuid ->
+            uuid?.takeIf { ':' !in input || input.startsWith("draft:") || input.startsWith("review:") }
+        }
+    return id?.let { if (input.startsWith("draft:")) "draft:$it" else "review:$it" }
+}
+
+@Composable
+private fun ReviewCodeDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    val strings = LocalStrings.current
+    var code by rememberSaveable { mutableStateOf("") }
+    val normalized = normalizeReviewCode(code)
+    val invalid = code.isNotBlank() && normalized == null
+    AppAlertDialog(
+        show = true,
+        onDismissRequest = onDismiss,
+        title = strings.spaceOpenArticleReview,
+        dismissLabel = strings.cancel,
+        onDismiss = onDismiss,
+        confirmLabel = strings.spaceOpen,
+        onConfirm = { normalized?.let(onConfirm) },
+        confirmEnabled = normalized != null,
+    ) {
+        Text(
+            text = strings.articleInviteHint,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(Modifier.height(12.dp))
+        AppTextField(
+            value = code,
+            onValueChange = { code = it },
+            label = strings.spaceReviewOrEditorCode,
+            singleLine = true,
+            isError = invalid,
+            errorText = if (invalid) strings.spaceReviewCodeInvalid else null,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }

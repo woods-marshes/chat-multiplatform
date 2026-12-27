@@ -1,18 +1,18 @@
 package com.github.woodsmarshes.chat.core.ui.theme
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.model.DarkThemeConfig
 import com.github.woodsmarshes.chat.core.model.ThemeBrand
 import com.github.woodsmarshes.chat.resources.MiSans_Bold
@@ -69,24 +69,6 @@ fun getM3Typography(fontFamily: FontFamily) =
         labelSmall = defaultM3Typography.labelSmall.copy(fontFamily = fontFamily),
     )
 
-private val miuixM3Shapes =
-    Shapes(
-        extraSmall = RoundedCornerShape(6.dp),
-        small = RoundedCornerShape(10.dp),
-        medium = RoundedCornerShape(16.dp),
-        large = RoundedCornerShape(20.dp),
-        extraLarge = RoundedCornerShape(28.dp),
-    )
-
-private val defaultM3Shapes =
-    Shapes(
-        extraSmall = RoundedCornerShape(4.dp),
-        small = RoundedCornerShape(8.dp),
-        medium = RoundedCornerShape(12.dp),
-        large = RoundedCornerShape(16.dp),
-        extraLarge = RoundedCornerShape(24.dp),
-    )
-
 @Composable
 fun AppTheme(
     themeConfig: ThemeConfig = ThemeConfig(),
@@ -112,6 +94,7 @@ fun AppTheme(
 
     val miuixTextStyles = remember(appFontFamily) { getMiuixTextStyles(appFontFamily) }
     val m3Typography = remember(appFontFamily) { getM3Typography(appFontFamily) }
+    val rippleIndication = ripple()
 
     val contentWithFontFallback = @Composable {
         CompositionLocalProvider(
@@ -127,20 +110,20 @@ fun AppTheme(
                 remember(colorScheme, isDark) {
                     m3BridgedMiuixColors(colorScheme, isDark)
                 }
-            val bubbleColors = BubbleDefaults.material3Colors(isDark)
-            val bubbleShapes = BubbleDefaults.material3Shapes()
-            MiuixTheme(
-                colors = bridgedMiuixColors,
-                textStyles = miuixTextStyles,
+            val bubbleColors = remember(isDark) { BubbleDefaults.material3Colors(isDark) }
+            val bubbleShapes = remember { BubbleDefaults.material3Shapes() }
+            MaterialTheme(
+                colorScheme = colorScheme,
+                typography = m3Typography,
+                shapes = ShapeDefaults.DefaultM3Shapes,
             ) {
-                MaterialTheme(
-                    colorScheme = colorScheme,
-                    typography = m3Typography,
-                    shapes = defaultM3Shapes,
+                MiuixTheme(
+                    colors = bridgedMiuixColors,
+                    textStyles = miuixTextStyles,
                 ) {
                     CompositionLocalProvider(
-                        androidx.compose.foundation.LocalIndication provides androidx.compose.material3.ripple(),
-                        androidx.compose.foundation.LocalOverscrollFactory provides null,
+                        LocalIndication provides rippleIndication,
+                        LocalOverscrollFactory provides null,
                         LocalThemeConfig provides themeConfig,
                         LocalBubbleColors provides bubbleColors,
                         LocalBubbleShapes provides bubbleShapes,
@@ -169,15 +152,17 @@ fun AppTheme(
             MaterialTheme(
                 colorScheme = bridgedM3ColorScheme,
                 typography = m3Typography,
-                shapes = miuixM3Shapes,
+                shapes = ShapeDefaults.MiuixM3Shapes,
             ) {
                 MiuixTheme(
                     controller = controller,
                     textStyles = miuixTextStyles,
                 ) {
                     val bubbleColors = BubbleDefaults.miuixColors()
-                    val bubbleShapes = BubbleDefaults.miuixShapes()
+                    val bubbleShapes = remember { BubbleDefaults.miuixShapes() }
                     CompositionLocalProvider(
+                        LocalIndication provides rippleIndication,
+                        LocalOverscrollFactory provides null,
                         LocalThemeConfig provides themeConfig,
                         LocalBubbleColors provides bubbleColors,
                         LocalBubbleShapes provides bubbleShapes,

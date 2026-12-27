@@ -24,7 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +48,8 @@ import com.github.woodsmarshes.chat.core.ui.components.ChatAppCard
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.avatar.UserAvatar
 import com.github.woodsmarshes.chat.core.ui.components.feedback.AppSnackbarHost
+import com.github.woodsmarshes.chat.core.ui.components.feedback.SnackbarType
+import com.github.woodsmarshes.chat.core.ui.components.feedback.rememberAppSnackbarState
 import com.github.woodsmarshes.chat.core.ui.components.isInListDetailScene
 import com.github.woodsmarshes.chat.core.ui.components.item.SettingsItem
 import com.github.woodsmarshes.chat.core.ui.components.motion.sharedUserBounds
@@ -79,15 +80,20 @@ fun ProfileScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
-    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarState = rememberAppSnackbarState()
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val inMultiPane = isInListDetailScene()
 
     LaunchedEffect(uiState.actionMessage, uiState.actionError) {
-        val msg = uiState.actionMessage ?: uiState.actionError
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
+        val message = uiState.actionMessage
+        val error = uiState.actionError
+        val text = message ?: error
+        if (text != null) {
+            snackbarState.show(
+                text,
+                if (message != null) SnackbarType.SUCCESS else SnackbarType.ERROR,
+            )
             viewModel.clearFeedback()
         }
     }
@@ -112,7 +118,7 @@ fun ProfileScreen(
                 },
             )
         },
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
+        snackbarHost = { AppSnackbarHost(snackbarState) },
     ) { padding ->
         when {
             uiState.notFound -> {
@@ -308,7 +314,7 @@ fun ProfileScreen(
                                                 } catch (_: Throwable) {
                                                     // Clipboard access can be denied; still report the copy action.
                                                 }
-                                                snackbarHostState.showSnackbar(strings.copied)
+                                                snackbarState.show(strings.copied, SnackbarType.SUCCESS)
                                             }
                                         }) {
                                             Icon(

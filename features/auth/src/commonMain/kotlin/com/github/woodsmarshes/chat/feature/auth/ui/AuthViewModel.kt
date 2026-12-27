@@ -1,5 +1,6 @@
 package com.github.woodsmarshes.chat.feature.auth.ui
 
+import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.michaelbull.result.onErr
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Stable
 class AuthViewModel(
     private val authRepository: AuthRepository,
     private val serverEndpointProvider: ServerEndpointProvider,
