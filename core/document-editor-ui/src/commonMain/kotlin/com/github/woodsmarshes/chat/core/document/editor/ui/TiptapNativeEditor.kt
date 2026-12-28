@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -131,6 +132,8 @@ fun TiptapNativeEditor(
     onShortcutKeyEvent: ((KeyEvent) -> Boolean)? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null,
     onLinkClick: ((TiptapMark.Link) -> Unit)? = null,
+    geometry: EditorTextGeometry? = null,
+    previewCursorOffset: Int? = null,
 ) {
     val currentShortcutKeyEvent = rememberUpdatedState(onShortcutKeyEvent)
     val currentOnLinkClick = rememberUpdatedState(onLinkClick)
@@ -199,6 +202,13 @@ fun TiptapNativeEditor(
                 codeTokens = codeTokens,
             )
         }
+    SideEffect {
+        geometry?.editorCoordinates = editorCoordinates
+        geometry?.innerCoordinates = innerCoordinates
+        geometry?.layoutHolder = layoutHolder
+        geometry?.plan = plan
+        geometry?.scrollState = scrollState
+    }
     val outputTransformation =
         rememberEditorOutputTransformation(
             binding = binding,
@@ -246,8 +256,10 @@ fun TiptapNativeEditor(
     Box(
         modifier =
             modifier
-                .onPlaced { editorCoordinates = it }
-                .onSizeChanged { viewportHeightPx = it.height }
+                .onPlaced {
+                    editorCoordinates = it
+                    geometry?.editorCoordinates = it
+                }.onSizeChanged { viewportHeightPx = it.height }
                 .pointerInput(binding, scrollState, verticalGoal) {
                     awaitPointerEventScope {
                         var activePointerId: PointerId? = null
@@ -577,21 +589,37 @@ fun TiptapNativeEditor(
                         layoutHolder.version
                         val textLength = layout.layoutInput.text.length
                         val cursors = remoteCursorsProvider?.invoke() ?: remoteCursors
-                        if (textLength == 0 || cursors.isEmpty()) return@drawWithContent
+                        val previewOffset = previewCursorOffset
+                        if (textLength == 0 || (cursors.isEmpty() && previewOffset == null)) {
+                            return@drawWithContent
+                        }
                         val scroll = scrollState.value.toFloat()
                         clipRect {
                             translate(top = -scroll) {
-                                drawRemoteCursors(
-                                    plan = plan,
-                                    layout = layout,
-                                    cursors = cursors,
-                                    textMeasurer = textMeasurer,
-                                    density = density,
-                                    labelCache = remoteCursorLabelCache,
-                                    anonymousLabel = strings.anonymousUser,
-                                    visibleTopPx = scroll,
-                                    visibleBottomPx = scroll + size.height,
-                                )
+                                if (cursors.isNotEmpty()) {
+                                    drawRemoteCursors(
+                                        plan = plan,
+                                        layout = layout,
+                                        cursors = cursors,
+                                        textMeasurer = textMeasurer,
+                                        density = density,
+                                        labelCache = remoteCursorLabelCache,
+                                        anonymousLabel = strings.anonymousUser,
+                                        visibleTopPx = scroll,
+                                        visibleBottomPx = scroll + size.height,
+                                    )
+                                }
+                                if (previewOffset != null) {
+                                    drawEditorPreviewCursor(
+                                        plan = plan,
+                                        layout = layout,
+                                        rawOffset = previewOffset,
+                                        color = style.colors.accent,
+                                        density = density,
+                                        visibleTopPx = scroll,
+                                        visibleBottomPx = scroll + size.height,
+                                    )
+                                }
                             }
                         }
                     }.drawBehind {
@@ -623,7 +651,11 @@ fun TiptapNativeEditor(
                 TextFieldDecorator { innerTextField ->
                     Layout(
                         content = { innerTextField() },
-                        modifier = Modifier.onPlaced { innerCoordinates = it },
+                        modifier =
+                            Modifier.onPlaced {
+                                innerCoordinates = it
+                                geometry?.innerCoordinates = it
+                            },
                     ) { measurables, constraints ->
                         val placeable = measurables.first().measure(constraints)
                         layout(placeable.width, placeable.height) {

@@ -120,6 +120,14 @@ class EditorQuickBarDataSource(
                 "full" -> EditorContentWidth.FULL
                 else -> EditorContentWidth.COMFORTABLE
             }
+        val primaryFunction =
+            when ((config["primaryFunction"] as? JsonPrimitive)?.contentOrNull) {
+                "insert_image" -> EditorQuickBarPrimaryFunction.INSERT_IMAGE
+                "history" -> EditorQuickBarPrimaryFunction.HISTORY
+                "proposals" -> EditorQuickBarPrimaryFunction.PROPOSALS
+                "tool_panel" -> EditorQuickBarPrimaryFunction.TOOL_PANEL
+                else -> EditorQuickBarPrimaryFunction.FORMAT_OPTIONS
+            }
         return normalizeEditorQuickBarConfig(
             EditorQuickBarConfig(
                 version = version,
@@ -127,6 +135,7 @@ class EditorQuickBarDataSource(
                 showQuickBar = showQuickBar,
                 showFormatToolbar = showFormatToolbar,
                 contentWidth = contentWidth,
+                primaryFunction = primaryFunction,
             ),
         )
     }

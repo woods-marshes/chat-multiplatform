@@ -94,6 +94,10 @@ private fun executeEditorQuickBarFunction(
             command { redo() }
         }
 
+        EditorQuickBarFunction.MOVE_CURSOR -> {
+            // Pressing and dragging the quick-bar item is handled by the editor host gesture.
+        }
+
         EditorQuickBarFunction.CURSOR_LEFT -> {
             command { moveCursor(EditorMovement.LEFT) }
         }

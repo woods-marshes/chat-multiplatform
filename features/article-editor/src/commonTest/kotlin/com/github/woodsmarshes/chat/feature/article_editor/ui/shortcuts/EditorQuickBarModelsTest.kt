@@ -9,23 +9,46 @@ import kotlin.test.assertTrue
 
 class EditorQuickBarModelsTest {
     @Test
-    fun defaultConfigHasTenUniqueUsableItems() {
+    fun defaultConfigHasElevenUniqueUsableItems() {
         val items = defaultEditorQuickBarConfig().items
-        assertEquals(10, items.size)
-        assertEquals(10, items.map { it.id }.distinct().size)
+        assertEquals(11, items.size)
+        assertEquals(11, items.map { it.id }.distinct().size)
         assertTrue(items.all { it.displayTitle(ZhStrings).isNotBlank() })
         assertEquals(
             listOf("Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7", "Alt+8", "Alt+9", "Alt+0"),
-            items.indices.map { index -> quickBarShortcutLabel(index) },
+            items.take(10).indices.map { index -> quickBarShortcutLabel(index) },
         )
     }
 
     @Test
-    fun defaultConfigShowsBothToolbars() {
+    fun defaultConfigShowsBothToolbarsAndFormatPrimaryFunction() {
         val config = defaultEditorQuickBarConfig()
         assertTrue(config.showQuickBar)
         assertTrue(config.showFormatToolbar)
         assertEquals(EditorContentWidth.COMFORTABLE, config.contentWidth)
+        assertEquals(EditorQuickBarPrimaryFunction.FORMAT_OPTIONS, config.primaryFunction)
+    }
+
+    @Test
+    fun defaultItemsIncludeMoveCursorWithoutRequiringWritableEditor() {
+        val moveCursor = defaultEditorQuickBarItems().single { it.function == EditorQuickBarFunction.MOVE_CURSOR }
+        assertTrue(moveCursor.iconOnly)
+        assertEquals(ZhStrings.editorQuickBarMoveCursor, moveCursor.displayTitle(ZhStrings))
+        assertTrue(!EditorQuickBarFunction.MOVE_CURSOR.requiresWritableEditor)
+        assertTrue(EditorQuickBarFunction.BOLD.requiresWritableEditor)
+        assertEquals(ZhStrings.editorPrimaryFunctionFormatOptions, EditorQuickBarPrimaryFunction.FORMAT_OPTIONS.label(ZhStrings))
+        assertEquals(ZhStrings.editorPrimaryFunctionToolPanel, EditorQuickBarPrimaryFunction.TOOL_PANEL.label(ZhStrings))
+    }
+
+    @Test
+    fun normalizePreservesPrimaryFunction() {
+        val config =
+            normalizeEditorQuickBarConfig(
+                EditorQuickBarConfig(
+                    primaryFunction = EditorQuickBarPrimaryFunction.PROPOSALS,
+                ),
+            )
+        assertEquals(EditorQuickBarPrimaryFunction.PROPOSALS, config.primaryFunction)
     }
 
     @Test

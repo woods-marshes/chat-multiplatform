@@ -13,12 +13,43 @@ enum class EditorQuickBarItemKind {
 }
 
 @Serializable
+enum class EditorQuickBarPrimaryFunction {
+    @SerialName("format_options")
+    FORMAT_OPTIONS,
+
+    @SerialName("insert_image")
+    INSERT_IMAGE,
+
+    @SerialName("history")
+    HISTORY,
+
+    @SerialName("proposals")
+    PROPOSALS,
+
+    @SerialName("tool_panel")
+    TOOL_PANEL,
+    ;
+
+    fun label(strings: Strings): String =
+        when (this) {
+            FORMAT_OPTIONS -> strings.editorPrimaryFunctionFormatOptions
+            INSERT_IMAGE -> strings.editorPrimaryFunctionInsertImage
+            HISTORY -> strings.editorPrimaryFunctionHistory
+            PROPOSALS -> strings.editorPrimaryFunctionProposals
+            TOOL_PANEL -> strings.editorPrimaryFunctionToolPanel
+        }
+}
+
+@Serializable
 enum class EditorQuickBarFunction {
     @SerialName("undo")
     UNDO,
 
     @SerialName("redo")
     REDO,
+
+    @SerialName("move_cursor")
+    MOVE_CURSOR,
 
     @SerialName("cursor_left")
     CURSOR_LEFT,
@@ -94,6 +125,7 @@ enum class EditorQuickBarFunction {
         when (this) {
             UNDO -> strings.editorToolbarUndo
             REDO -> strings.editorToolbarRedo
+            MOVE_CURSOR -> strings.editorQuickBarMoveCursor
             CURSOR_LEFT -> strings.editorQuickBarCursorLeft
             CURSOR_RIGHT -> strings.editorQuickBarCursorRight
             INDENT_LIST -> strings.editorToolbarIndent
@@ -125,7 +157,8 @@ enum class EditorQuickBarFunction {
                 this != SCROLL_TOP &&
                 this != SCROLL_BOTTOM &&
                 this != CURSOR_LEFT &&
-                this != CURSOR_RIGHT
+                this != CURSOR_RIGHT &&
+                this != MOVE_CURSOR
 }
 
 @Immutable
@@ -208,6 +241,7 @@ data class EditorQuickBarConfig(
     val showQuickBar: Boolean = true,
     val showFormatToolbar: Boolean = true,
     val contentWidth: EditorContentWidth = EditorContentWidth.COMFORTABLE,
+    val primaryFunction: EditorQuickBarPrimaryFunction = EditorQuickBarPrimaryFunction.FORMAT_OPTIONS,
 )
 
 fun newEditorQuickBarItemId(): String = Uuid.random().toString()
@@ -228,6 +262,7 @@ fun defaultEditorQuickBarItems(): List<EditorQuickBarItem> =
         quickBarFunction("default-scroll-bottom", EditorQuickBarFunction.SCROLL_BOTTOM),
         quickBarFunction("default-undo", EditorQuickBarFunction.UNDO),
         quickBarFunction("default-redo", EditorQuickBarFunction.REDO),
+        quickBarFunction("default-move-cursor", EditorQuickBarFunction.MOVE_CURSOR, iconOnly = true),
     )
 
 fun defaultEditorQuickBarConfig(): EditorQuickBarConfig = EditorQuickBarConfig()
@@ -293,6 +328,7 @@ fun normalizeEditorQuickBarConfig(config: EditorQuickBarConfig): EditorQuickBarC
         showQuickBar = config.showQuickBar,
         showFormatToolbar = config.showFormatToolbar,
         contentWidth = config.contentWidth,
+        primaryFunction = config.primaryFunction,
     )
 }
 

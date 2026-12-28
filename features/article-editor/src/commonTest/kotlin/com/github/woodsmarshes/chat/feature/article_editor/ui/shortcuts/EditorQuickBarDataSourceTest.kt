@@ -123,6 +123,21 @@ class EditorQuickBarDataSourceTest {
         }
 
     @Test
+    fun primaryFunctionRoundTripsAndUnknownValueFallsBackToFormatOptions() =
+        runTest {
+            val source = EditorQuickBarDataSource(MemoryPreferencesDataStore())
+            EditorQuickBarPrimaryFunction.entries.forEach { function ->
+                source.save(scope, EditorQuickBarConfig(primaryFunction = function))
+                assertEquals(function, source.config(scope).first().primaryFunction)
+            }
+            val key = stringPreferencesKey("editor-quick-bar:${scope.serverBaseUrl!!.length}:${scope.serverBaseUrl}:${scope.actorId}")
+            val raw = """{"version":1,"items":[],"primaryFunction":"does_not_exist"}"""
+            val store = MemoryPreferencesDataStore(mutablePreferencesOf(key to raw))
+            val loaded = EditorQuickBarDataSource(store).config(scope).first()
+            assertEquals(EditorQuickBarPrimaryFunction.FORMAT_OPTIONS, loaded.primaryFunction)
+        }
+
+    @Test
     fun legacyPayloadWithOnlyQuickBarHiddenKeepsFormatBarVisible() =
         runTest {
             val key = stringPreferencesKey("editor-quick-bar:${scope.serverBaseUrl!!.length}:${scope.serverBaseUrl}:${scope.actorId}")

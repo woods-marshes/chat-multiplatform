@@ -2,20 +2,32 @@ package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -29,9 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,6 +83,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -90,6 +101,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.github.woodsmarshes.chat.core.common.AppDispatchers
 import com.github.woodsmarshes.chat.core.document.editor.insertImage
 import com.github.woodsmarshes.chat.core.document.editor.ui.EditorScrollbar
+import com.github.woodsmarshes.chat.core.document.editor.ui.EditorTextGeometry
 import com.github.woodsmarshes.chat.core.document.editor.ui.LinkEditorRequest
 import com.github.woodsmarshes.chat.core.document.editor.ui.TiptapEditorBinding
 import com.github.woodsmarshes.chat.core.document.editor.ui.TiptapEditorToolbar
@@ -98,13 +110,14 @@ import com.github.woodsmarshes.chat.core.document.editor.ui.TiptapNativeEditor
 import com.github.woodsmarshes.chat.core.document.editor.ui.rememberEditorClipboard
 import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentStyle
 import com.github.woodsmarshes.chat.core.document.ui.rememberTiptapDocumentStyle
-import com.github.woodsmarshes.chat.core.ui.components.AppTooltip
+import com.github.woodsmarshes.chat.core.ui.components.AppModalBottomSheet
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBar
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarConfig
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarItem
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarItemDialog
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarKeyTracker
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarPrimaryFunction
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.defaultEditorQuickBarConfig
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.executeEditorQuickBarItem
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.handleEditorQuickBarKeyEvent
@@ -170,9 +183,13 @@ fun NativeArticleEditorHost(
     httpClient: HttpClient? = null,
     quickBarConfig: EditorQuickBarConfig? = null,
     onQuickBarConfigChange: ((EditorQuickBarConfig) -> Unit)? = null,
-    showCompactVisibilityControls: Boolean = false,
     errorMessage: String? = null,
     initialMainRoomId: String? = roomId,
+    onBack: (() -> Unit)? = null,
+    canSave: Boolean = false,
+    canPublish: Boolean = false,
+    onSaveVersion: () -> Unit = {},
+    onPublish: () -> Unit = {},
 ) {
     val strings = LocalStrings.current
     require((quickBarConfig == null) == (onQuickBarConfigChange == null)) {
@@ -490,6 +507,14 @@ fun NativeArticleEditorHost(
     var proposalAttentionCount by remember(session) { mutableStateOf(0) }
     var activeProposalBranch by remember(session) { mutableStateOf<ProposalBranch?>(null) }
     val editorFocusRequester = remember(session) { FocusRequester() }
+    val textGeometry = remember(session) { EditorTextGeometry() }
+    var cursorDragActive by remember(session) { mutableStateOf(false) }
+    var cursorDragPointerRoot by remember(session) { mutableStateOf(Offset.Zero) }
+    var cursorDragPreviewOffset by remember(session) { mutableStateOf<Int?>(null) }
+    var editorMenuOpen by remember(session) { mutableStateOf(false) }
+    var displaySettingsOpen by remember(session) { mutableStateOf(false) }
+    var formatToolbarExpanded by remember(session) { mutableStateOf(false) }
+    var primaryFunctionMenuOpen by remember(session) { mutableStateOf(false) }
 
     fun commitPendingTitle() {
         val latestTitle = titleState.text.toString()
@@ -533,6 +558,108 @@ fun NativeArticleEditorHost(
             scope = interactionScope,
             focusRequester = editorFocusRequester,
         )
+    }
+
+    fun commitEditorStateAndRun(action: () -> Unit) {
+        commitPendingTitle()
+        session.binding.commitPendingPreview()
+        action()
+    }
+
+    fun updateCursorDragPreview(rootPosition: Offset) {
+        val mapped = textGeometry.rawOffsetForRootPosition(rootPosition) ?: return
+        if (cursorDragPreviewOffset != mapped) cursorDragPreviewOffset = mapped
+    }
+
+    fun cancelCursorDrag() {
+        cursorDragActive = false
+        cursorDragPreviewOffset = null
+    }
+
+    fun finishCursorDrag() {
+        val target = cursorDragPreviewOffset
+        cursorDragActive = false
+        cursorDragPreviewOffset = null
+        session.binding.commitPendingPreview()
+        if (target != null) {
+            val length = session.binding.snapshot.document.text.length
+            val clamped = target.coerceIn(0, length)
+            session.binding.performCommand { setSelection(clamped, clamped) }
+        }
+        editorFocusRequester.requestFocus()
+    }
+
+    fun moveQuickBarItem(
+        item: EditorQuickBarItem,
+        delta: Int,
+    ) {
+        val items = currentQuickBarConfig.items.toMutableList()
+        val from = items.indexOfFirst { it.id == item.id }
+        if (from < 0) return
+        val to = (from + delta).coerceIn(0, items.lastIndex)
+        if (from == to) return
+        items.removeAt(from)
+        items.add(to, item)
+        updateQuickBarConfig(currentQuickBarConfig.copy(items = items))
+    }
+
+    fun deleteQuickBarItem(item: EditorQuickBarItem) {
+        updateQuickBarConfig(
+            currentQuickBarConfig.copy(items = currentQuickBarConfig.items.filterNot { it.id == item.id }),
+        )
+    }
+
+    fun runPrimaryFunction() {
+        primaryFunctionMenuOpen = false
+        when (currentQuickBarConfig.primaryFunction) {
+            EditorQuickBarPrimaryFunction.FORMAT_OPTIONS -> {
+                if (!session.isReadOnlyRoom && currentQuickBarConfig.showFormatToolbar) {
+                    formatToolbarExpanded = !formatToolbarExpanded
+                } else {
+                    displaySettingsOpen = true
+                }
+            }
+
+            EditorQuickBarPrimaryFunction.INSERT_IMAGE -> {
+                when {
+                    !session.isWritable || session.isReadOnlyRoom -> {
+                        editorNotice = strings.articleEditorHostNoticeCannotEdit
+                    }
+
+                    imageUploadUrl == null || token == null -> {
+                        editorNotice = strings.articleEditorHostNoticeLoginToUpload
+                    }
+
+                    else -> {
+                        imagePicker.launch()
+                    }
+                }
+            }
+
+            EditorQuickBarPrimaryFunction.HISTORY -> {
+                if (!session.isReadOnlyRoom) {
+                    commitEditorStateAndRun {
+                        if (activeRoomId == mainRoomId) {
+                            overlay = ArticleEditorOverlay.History
+                        } else {
+                            editorMenuOpen = true
+                        }
+                    }
+                } else {
+                    editorMenuOpen = true
+                }
+            }
+
+            EditorQuickBarPrimaryFunction.PROPOSALS -> {
+                commitEditorStateAndRun {
+                    overlay = ArticleEditorOverlay.Proposals(initialBranchId = activeProposalBranch?.id)
+                }
+            }
+
+            EditorQuickBarPrimaryFunction.TOOL_PANEL -> {
+                editorMenuOpen = true
+            }
+        }
     }
     LaunchedEffect(
         session,
@@ -607,11 +734,93 @@ fun NativeArticleEditorHost(
         if (editorNotice != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     val linkEditorPointerTracking = rememberUpdatedState(linkEditorVisible || linkEditorRequest != null)
 
+    val density = LocalDensity.current
+    val isImeDriven = isImeDrivenEditorPlatform()
+    val keyboardVisible =
+        if (isImeDriven) {
+            WindowInsets.ime.getBottom(density) > 0
+        } else {
+            true
+        }
+    val showQuickBar = currentQuickBarConfig.showQuickBar && keyboardVisible
+    val showBottomChrome = !keyboardVisible
+    val showFormatToolbar =
+        formatToolbarExpanded &&
+            currentQuickBarConfig.showFormatToolbar &&
+            !session.isReadOnlyRoom &&
+            keyboardVisible
+    val hasRoomBanner = session.isReadOnlyRoom || activeRoomId != mainRoomId
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navigationBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val contentTopPadding = statusBarTop + 96.dp + if (hasRoomBanner) 56.dp else 0.dp
+    val contentBottomPadding = navigationBarBottom + 96.dp
+    val quickBarBottomPadding = if (isImeDriven) 4.dp else 12.dp
+    val noticeBottomPadding =
+        when {
+            showQuickBar -> 76.dp
+            showBottomChrome -> 96.dp
+            else -> 24.dp
+        }
+    val cursorDragEdgePx = with(density) { 72.dp.toPx() }
+    val cursorDragMaxStepPx = with(density) { 8.dp.toPx() }
+    val cursorDragBarReservePx = with(density) { 52.dp.toPx() }
+
+    LaunchedEffect(currentQuickBarConfig.primaryFunction) {
+        if (currentQuickBarConfig.primaryFunction != EditorQuickBarPrimaryFunction.FORMAT_OPTIONS) {
+            formatToolbarExpanded = false
+        }
+    }
+    LaunchedEffect(keyboardVisible) {
+        if (!keyboardVisible) {
+            formatToolbarExpanded = false
+            if (cursorDragActive) cancelCursorDrag()
+        }
+    }
+    LaunchedEffect(showQuickBar) {
+        if (!showQuickBar) {
+            primaryFunctionMenuOpen = false
+            if (cursorDragActive) cancelCursorDrag()
+        }
+    }
+    LaunchedEffect(cursorDragActive, showQuickBar, session) {
+        if (!cursorDragActive) return@LaunchedEffect
+        while (isActive) {
+            val localY = cursorDragPointerRoot.y - hostOriginInRoot.y
+            val height = hostSize.height.toFloat()
+            if (height > 0f) {
+                val barReserve = if (showQuickBar) cursorDragBarReservePx else 0f
+                val bottomEdge = height - barReserve
+                val delta =
+                    when {
+                        localY < cursorDragEdgePx -> {
+                            val ratio = ((cursorDragEdgePx - localY) / cursorDragEdgePx).coerceIn(0f, 1f)
+                            -cursorDragMaxStepPx * ratio
+                        }
+
+                        localY > bottomEdge - cursorDragEdgePx && localY < bottomEdge -> {
+                            val ratio = ((localY - (bottomEdge - cursorDragEdgePx)) / cursorDragEdgePx).coerceIn(0f, 1f)
+                            cursorDragMaxStepPx * ratio
+                        }
+
+                        else -> {
+                            0f
+                        }
+                    }
+                if (delta != 0f) {
+                    val consumed = editorScrollState.scrollBy(delta)
+                    if (consumed != 0f) updateCursorDragPreview(cursorDragPointerRoot)
+                }
+            }
+            delay(16L)
+        }
+    }
+
     Box(
         modifier =
             modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface)
+                .imePadding()
                 .onGloballyPositioned { coordinates ->
                     val origin = coordinates.positionInRoot()
                     val originOffset = IntOffset(origin.x.roundToInt(), origin.y.roundToInt())
@@ -641,9 +850,272 @@ fun NativeArticleEditorHost(
                     }
                 },
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (!session.isReadOnlyRoom && currentQuickBarConfig.showFormatToolbar) {
-                TiptapEditorToolbar(
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val contentLayout =
+                editorContentColumnLayout(
+                    mode = currentQuickBarConfig.contentWidth,
+                    availableWidth = maxWidth,
+                )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .pointerInput(session) {
+                            detectTapGestures { editorFocusRequester.requestFocus() }
+                        }.verticalScroll(editorScrollState),
+            ) {
+                Column(
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .then(
+                                if (contentLayout.maxWidth != null) {
+                                    Modifier.widthIn(max = contentLayout.maxWidth)
+                                } else {
+                                    Modifier
+                                },
+                            ).fillMaxWidth()
+                            .padding(horizontal = contentLayout.horizontalPadding)
+                            .padding(top = contentTopPadding, bottom = contentBottomPadding),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 18.dp, bottom = 4.dp),
+                    ) {
+                        EditorTitlePlaceholder(
+                            titleState = titleState,
+                            text = strings.articleEditorHostTitlePlaceholder,
+                            style = style,
+                        )
+                        BasicTextField(
+                            state = titleState,
+                            readOnly = !session.isWritable,
+                            textStyle =
+                                style.heading(1).copy(
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                ),
+                            cursorBrush = SolidColor(style.colors.accent),
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    TiptapNativeEditor(
+                        binding = session.binding,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        style = style,
+                        readOnly = !session.isWritable,
+                        placeholder = strings.articleEditorHostContentPlaceholder,
+                        remoteCursorsProvider = { session.remoteCursors },
+                        clipboard = editorClipboard,
+                        focusRequester = editorFocusRequester,
+                        geometry = textGeometry,
+                        previewCursorOffset = cursorDragPreviewOffset,
+                        onShortcutKeyEvent = { event ->
+                            handleEditorQuickBarKeyEvent(
+                                event = event,
+                                items = currentQuickBarConfig.items,
+                                compositionActive = session.binding.state.composition != null,
+                                onExecute = ::runQuickBarItem,
+                                tracker = quickBarKeyTracker,
+                            )
+                        },
+                        onFocusChanged = { focused ->
+                            if (!focused) quickBarKeyTracker.clearShortcuts()
+                        },
+                        onLinkClick =
+                            if (session.isWritable && !session.isReadOnlyRoom && currentQuickBarConfig.showFormatToolbar) {
+                                { link ->
+                                    formatToolbarExpanded = true
+                                    linkEditorRequestId += 1L
+                                    linkEditorRequest =
+                                        LinkEditorRequest(
+                                            id = linkEditorRequestId,
+                                            href = link.href,
+                                            autoFocusInput = false,
+                                            toggle = false,
+                                        )
+                                }
+                            } else {
+                                null
+                            },
+                    )
+                }
+            }
+            val recoveredNotice = connectionUi.recoveredNotice
+            if (recoveredNotice != null || errorMessage != null || uploadNotice != null || statusText != null) {
+                Column(
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = noticeBottomPadding),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (statusText != null) {
+                        EditorChromeGlassSurface(shape = RoundedCornerShape(50)) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(statusColor)
+                                            .clearAndSetSemantics {},
+                                )
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                            }
+                        }
+                    }
+                    if (uploadNotice != null) {
+                        HostNoticePill(
+                            text = uploadNotice,
+                            containerColor = MaterialTheme.colorScheme.inverseSurface,
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                        )
+                    }
+                    if (errorMessage != null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            tonalElevation = 2.dp,
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier =
+                                    Modifier
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                    }
+                    if (recoveredNotice != null) {
+                        HostNoticePill(
+                            text = recoveredNotice,
+                            containerColor = MaterialTheme.colorScheme.inverseSurface,
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                        )
+                    }
+                }
+            }
+            val viewportHeightPx = with(density) { maxHeight.roundToPx() }
+            HostEditorScrollbar(
+                scrollState = editorScrollState,
+                viewportHeightPx = viewportHeightPx,
+                thumbColor = style.colors.muted.copy(alpha = 0.5f),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp),
+            )
+        }
+        Row(
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (onBack != null) {
+                EditorFloatingBackButton(
+                    onClick = {
+                        commitPendingTitle()
+                        session.binding.commitPendingPreview()
+                        onBack()
+                    },
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                EditorFloatingTopCapsule(
+                    badgeLabel = strings.articleEditorChromeBadge,
+                    onBadgeClick = { displaySettingsOpen = true },
+                    onMoreClick = { editorMenuOpen = true },
+                    badgeCount = proposalAttentionCount,
+                )
+                EditorCursorPositionCounter(
+                    binding = session.binding,
+                    previewCursorOffset = cursorDragPreviewOffset,
+                )
+            }
+        }
+        Column(
+            modifier =
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = 94.dp, start = 12.dp, end = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (session.isReadOnlyRoom) {
+                val branch = activeProposalBranch
+                EditorRoomBanner(
+                    icon = Icons.Outlined.Lock,
+                    text =
+                        branch?.let { strings.articleEditorHostReadonlyReviewBranch(it.displayName(strings)) }
+                            ?: strings.articleEditorModeReadonlyReview,
+                    badge = branch?.let { { ProposalStatusBadge(it.status()) } },
+                    actions = {
+                        BannerActionButton(
+                            label = strings.articleEditorHostReviewProposal,
+                            onClick = {
+                                overlay = ArticleEditorOverlay.Proposals(initialBranchId = branch?.id)
+                            },
+                        )
+                    },
+                )
+            } else if (activeRoomId != mainRoomId) {
+                val branch = activeProposalBranch
+                EditorRoomBanner(
+                    icon = Icons.AutoMirrored.Outlined.AltRoute,
+                    text =
+                        branch?.let { strings.articleEditorHostEditingProposal(it.displayName(strings)) }
+                            ?: strings.articleEditorHostEditingProposalBranch,
+                    badge = branch?.let { { ProposalStatusBadge(it.status()) } },
+                    actions = {
+                        if (branch != null) {
+                            BannerActionButton(
+                                label = strings.articleEditorHostViewProposal,
+                                onClick = {
+                                    overlay = ArticleEditorOverlay.Proposals(initialBranchId = branch.id)
+                                },
+                            )
+                        }
+                        val mainRoom = mainRoomId
+                        if (mainRoom != null) {
+                            BannerActionButton(
+                                label = strings.articleEditorHostBackToMain,
+                                onClick = {
+                                    activeRoomId = mainRoom
+                                    currentOnMainRoomChanged.value(mainRoom)
+                                },
+                            )
+                        }
+                    },
+                )
+            }
+            if (showFormatToolbar) {
+                EditorFloatingFormatToolbar(
                     binding = session.binding,
                     enabled = session.isWritable && !session.isReadOnlyRoom,
                     editorFocusRequester = editorFocusRequester,
@@ -666,390 +1138,77 @@ fun NativeArticleEditorHost(
                     onLinkEditorAnchorChanged = { anchor ->
                         if (linkEditorAnchor != anchor) linkEditorAnchor = anchor
                     },
+                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
                 )
             }
-            if (session.isReadOnlyRoom) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Lock,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text =
-                                activeProposalBranch?.let {
-                                    strings.articleEditorHostReadonlyReviewBranch(it.displayName(strings))
-                                } ?: strings.articleEditorModeReadonlyReview,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        activeProposalBranch?.let { ProposalStatusBadge(it.status()) }
-                        TextButton(
-                            onClick = {
-                                overlay = ArticleEditorOverlay.Proposals(initialBranchId = activeProposalBranch?.id)
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.height(28.dp),
-                        ) {
-                            Text(strings.articleEditorHostReviewProposal, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            } else if (activeRoomId != mainRoomId) {
-                val branch = activeProposalBranch
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.AltRoute,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text =
-                                branch?.let {
-                                    strings.articleEditorHostEditingProposal(it.displayName(strings))
-                                } ?: strings.articleEditorHostEditingProposalBranch,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        branch?.let { ProposalStatusBadge(it.status()) }
-                        if (branch != null) {
-                            TextButton(
-                                onClick = {
-                                    overlay = ArticleEditorOverlay.Proposals(initialBranchId = branch.id)
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                modifier = Modifier.height(28.dp),
-                            ) {
-                                Text(strings.articleEditorHostViewProposal, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                        if (mainRoomId != null) {
-                            val mainRoom = mainRoomId
-                            TextButton(
-                                onClick = {
-                                    if (mainRoom != null) {
-                                        activeRoomId = mainRoom
-                                        currentOnMainRoomChanged.value(mainRoom)
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                modifier = Modifier.height(28.dp),
-                            ) {
-                                Text(strings.articleEditorHostBackToMain, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                }
-            }
-            BoxWithConstraints(
+        }
+        if (showBottomChrome) {
+            Row(
                 modifier =
                     Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-            ) {
-                val contentLayout =
-                    editorContentColumnLayout(
-                        mode = currentQuickBarConfig.contentWidth,
-                        availableWidth = maxWidth,
-                    )
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(editorScrollState),
-                ) {
-                    Column(
-                        modifier =
-                            Modifier
-                                .align(Alignment.TopCenter)
-                                .then(
-                                    if (contentLayout.maxWidth != null) {
-                                        Modifier.widthIn(max = contentLayout.maxWidth)
-                                    } else {
-                                        Modifier
-                                    },
-                                ).fillMaxWidth()
-                                .padding(horizontal = contentLayout.horizontalPadding),
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 18.dp, bottom = 4.dp),
-                        ) {
-                            EditorTitlePlaceholder(
-                                titleState = titleState,
-                                text = strings.articleEditorHostTitlePlaceholder,
-                                style = style,
-                            )
-                            BasicTextField(
-                                state = titleState,
-                                readOnly = !session.isWritable,
-                                textStyle =
-                                    style.heading(1).copy(
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center,
-                                    ),
-                                cursorBrush = SolidColor(style.colors.accent),
-                                lineLimits = TextFieldLineLimits.SingleLine,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        TiptapNativeEditor(
-                            binding = session.binding,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                            style = style,
-                            readOnly = !session.isWritable,
-                            placeholder = strings.articleEditorHostContentPlaceholder,
-                            remoteCursorsProvider = { session.remoteCursors },
-                            clipboard = editorClipboard,
-                            focusRequester = editorFocusRequester,
-                            onShortcutKeyEvent = { event ->
-                                handleEditorQuickBarKeyEvent(
-                                    event = event,
-                                    items = currentQuickBarConfig.items,
-                                    compositionActive = session.binding.state.composition != null,
-                                    onExecute = ::runQuickBarItem,
-                                    tracker = quickBarKeyTracker,
-                                )
-                            },
-                            onFocusChanged = { focused ->
-                                if (!focused) quickBarKeyTracker.clearShortcuts()
-                            },
-                            onLinkClick =
-                                if (session.isWritable && !session.isReadOnlyRoom && currentQuickBarConfig.showFormatToolbar) {
-                                    { link ->
-                                        linkEditorRequestId += 1L
-                                        linkEditorRequest =
-                                            LinkEditorRequest(
-                                                id = linkEditorRequestId,
-                                                href = link.href,
-                                                autoFocusInput = false,
-                                                toggle = false,
-                                            )
-                                    }
-                                } else {
-                                    null
-                                },
-                        )
-                    }
-                }
-                val recoveredNotice = connectionUi.recoveredNotice
-                if (recoveredNotice != null || errorMessage != null) {
-                    Column(
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (errorMessage != null) {
-                            Surface(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                tonalElevation = 2.dp,
-                            ) {
-                                Text(
-                                    text = errorMessage,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier =
-                                        Modifier
-                                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                                            .semantics { liveRegion = LiveRegionMode.Polite },
-                                )
-                            }
-                        }
-                        if (recoveredNotice != null) {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = MaterialTheme.colorScheme.inverseSurface,
-                                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                                tonalElevation = 3.dp,
-                            ) {
-                                Text(
-                                    text = recoveredNotice,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier =
-                                        Modifier
-                                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                                            .semantics { liveRegion = LiveRegionMode.Polite },
-                                )
-                            }
-                        }
-                    }
-                }
-                val viewportHeightPx = with(LocalDensity.current) { maxHeight.roundToPx() }
-                HostEditorScrollbar(
-                    scrollState = editorScrollState,
-                    viewportHeightPx = viewportHeightPx,
-                    thumbColor = style.colors.muted.copy(alpha = 0.5f),
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp),
-                )
-            }
-            Column(
-                modifier =
-                    Modifier
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.Bottom,
             ) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                if (currentQuickBarConfig.showQuickBar) {
-                    EditorQuickBar(
-                        items = currentQuickBarConfig.items,
-                        writable = session.isWritable,
-                        onRestoreEditorFocus = { editorFocusRequester.requestFocus() },
-                        onExecute = ::runQuickBarItem,
-                        onAdd = {
-                            quickBarEditingItem = null
-                            quickBarDialogOpen = true
-                        },
-                        onEdit = { item ->
-                            quickBarEditingItem = item
-                            quickBarDialogOpen = true
-                        },
-                        onMove = { item, delta ->
-                            val items = currentQuickBarConfig.items.toMutableList()
-                            val from = items.indexOfFirst { it.id == item.id }
-                            val to = (from + delta).coerceIn(0, items.lastIndex)
-                            if (from >= 0 && from != to) {
-                                items.removeAt(from)
-                                items.add(to, item)
-                                updateQuickBarConfig(currentQuickBarConfig.copy(items = items))
-                            }
-                        },
-                        onDelete = { item ->
-                            updateQuickBarConfig(
-                                currentQuickBarConfig.copy(
-                                    items = currentQuickBarConfig.items.filterNot { it.id == item.id },
-                                ),
-                            )
-                        },
-                    )
-                }
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 34.dp)
-                            .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        EditorWordCountText(
-                            binding = session.binding,
-                            modifier = Modifier.padding(horizontal = 0.dp),
-                        )
-                        if (checkpointText.isNotEmpty()) {
-                            Text(
-                                text = checkpointText,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = checkpointColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier =
-                                    if (uploadNotice != null) {
-                                        Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                                    } else {
-                                        Modifier
-                                    },
-                            )
-                        }
-                        if (statusText != null) {
-                            Row(
-                                modifier = Modifier.weight(1f, fill = false),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(statusColor)
-                                            .clearAndSetSemantics {},
-                                )
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = statusColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                                )
-                            }
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                        if (session.collaborators > 0) {
-                            Text(
-                                text = strings.articleEditorHostCollaborators(session.collaborators.toString()),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        if (showCompactVisibilityControls) {
-                            EditorVisibilityButtons(
-                                config = currentQuickBarConfig,
-                                showFormatToggle = !session.isReadOnlyRoom,
-                                onConfigChange = ::updateQuickBarConfig,
-                                statusBar = true,
-                                onAfterToggle = { editorFocusRequester.requestFocus() },
-                            )
-                        }
-                        if (!session.isReadOnlyRoom && activeRoomId == mainRoomId) {
-                            ArticleStatusBarIconButton(
-                                icon = Icons.Outlined.History,
-                                label = strings.articleHistoryWorkspaceTitle,
-                                onClick = {
-                                    commitPendingTitle()
-                                    session.binding.commitPendingPreview()
-                                    overlay = ArticleEditorOverlay.History
-                                },
-                            )
-                        }
-                        ArticleStatusBarIconButton(
-                            icon = Icons.AutoMirrored.Outlined.AltRoute,
-                            label = strings.articleProposalWorkspaceTitle,
-                            badgeCount = proposalAttentionCount,
-                            onClick = {
-                                commitPendingTitle()
-                                session.binding.commitPendingPreview()
-                                overlay = ArticleEditorOverlay.Proposals(initialBranchId = activeProposalBranch?.id)
-                            },
-                        )
-                    }
-                }
+                EditorDocumentChip(
+                    binding = session.binding,
+                    title =
+                        titleState.text
+                            .toString()
+                            .ifBlank { session.title }
+                            .ifBlank { strings.articleEditorChromeUntitled },
+                    checkpointText = checkpointText,
+                    onClick = { editorMenuOpen = true },
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                EditorFloatingAddButton(
+                    canEdit = !session.isReadOnlyRoom,
+                    canSave = canSave,
+                    canPublish = canPublish,
+                    onSaveVersion = { commitEditorStateAndRun(onSaveVersion) },
+                    onPublish = { commitEditorStateAndRun(onPublish) },
+                    onOpenDisplaySettings = { displaySettingsOpen = true },
+                    onOpenMenu = { editorMenuOpen = true },
+                )
             }
+        }
+        if (showQuickBar) {
+            EditorQuickBar(
+                items = currentQuickBarConfig.items,
+                primaryFunction = currentQuickBarConfig.primaryFunction,
+                onPrimaryExecute = ::runPrimaryFunction,
+                onPrimaryLongClick = { primaryFunctionMenuOpen = true },
+                onCursorDragStart = { rootPosition ->
+                    cursorDragActive = true
+                    cursorDragPointerRoot = rootPosition
+                    updateCursorDragPreview(rootPosition)
+                },
+                onCursorDragMove = { rootPosition ->
+                    if (cursorDragActive) {
+                        cursorDragPointerRoot = rootPosition
+                        updateCursorDragPreview(rootPosition)
+                    }
+                },
+                onCursorDragEnd = { finishCursorDrag() },
+                onExecute = ::runQuickBarItem,
+                onAdd = {
+                    quickBarEditingItem = null
+                    quickBarDialogOpen = true
+                },
+                onEdit = { item ->
+                    quickBarEditingItem = item
+                    quickBarDialogOpen = true
+                },
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = quickBarBottomPadding),
+                writable = session.isWritable,
+                onRestoreEditorFocus = { editorFocusRequester.requestFocus() },
+            )
         }
         TiptapLinkEditorOverlay(
             binding = session.binding,
@@ -1065,11 +1224,44 @@ fun NativeArticleEditorHost(
             onVisibleChanged = { linkEditorVisible = it },
             editorFocusRequester = editorFocusRequester,
         )
+        if (primaryFunctionMenuOpen && showQuickBar) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .pointerInput(session) {
+                                detectTapGestures { primaryFunctionMenuOpen = false }
+                            },
+                )
+                EditorPrimaryFunctionMenu(
+                    current = currentQuickBarConfig.primaryFunction,
+                    onSelect = { function ->
+                        primaryFunctionMenuOpen = false
+                        if (function != currentQuickBarConfig.primaryFunction) {
+                            updateQuickBarConfig(currentQuickBarConfig.copy(primaryFunction = function))
+                        }
+                        editorFocusRequester.requestFocus()
+                    },
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 12.dp, bottom = quickBarBottomPadding + 58.dp),
+                )
+            }
+        }
     }
 
     if (quickBarDialogOpen) {
+        val editingItem = quickBarEditingItem
+        val editingIndex =
+            editingItem?.let { item ->
+                currentQuickBarConfig.items.indexOfFirst { it.id == item.id }
+            } ?: -1
         EditorQuickBarItemDialog(
-            initial = quickBarEditingItem,
+            initial = editingItem,
+            canMoveLeft = editingIndex > 0,
+            canMoveRight = editingIndex >= 0 && editingIndex < currentQuickBarConfig.items.lastIndex,
             onDismiss = {
                 quickBarDialogOpen = false
                 quickBarEditingItem = null
@@ -1089,8 +1281,65 @@ fun NativeArticleEditorHost(
                 quickBarEditingItem = null
                 editorFocusRequester.requestFocus()
             },
+            onMove = { delta ->
+                val item = quickBarEditingItem
+                if (item != null) {
+                    moveQuickBarItem(item, delta)
+                }
+            },
+            onDelete = {
+                val item = quickBarEditingItem
+                if (item != null) {
+                    deleteQuickBarItem(item)
+                }
+                quickBarDialogOpen = false
+                quickBarEditingItem = null
+                editorFocusRequester.requestFocus()
+            },
         )
     }
+
+    EditorActionMenuSheet(
+        show = editorMenuOpen,
+        onDismiss = { editorMenuOpen = false },
+        canEdit = !session.isReadOnlyRoom,
+        canSave = canSave,
+        canPublish = canPublish,
+        canHistory = !session.isReadOnlyRoom && activeRoomId == mainRoomId,
+        proposalAttentionCount = proposalAttentionCount,
+        checkpointText = checkpointText,
+        statusText = statusText,
+        collaborators = session.collaborators,
+        wordCount =
+            if (editorMenuOpen) {
+                session.binding.snapshot.document.text.length
+            } else {
+                0
+            },
+        onSaveVersion = { commitEditorStateAndRun(onSaveVersion) },
+        onPublish = { commitEditorStateAndRun(onPublish) },
+        onHistory = {
+            commitEditorStateAndRun {
+                if (activeRoomId == mainRoomId) {
+                    overlay = ArticleEditorOverlay.History
+                }
+            }
+        },
+        onProposals = {
+            commitEditorStateAndRun {
+                overlay = ArticleEditorOverlay.Proposals(initialBranchId = activeProposalBranch?.id)
+            }
+        },
+        onDisplaySettings = { displaySettingsOpen = true },
+        onBack = onBack?.let { back -> { commitEditorStateAndRun(back) } },
+    )
+    EditorDisplaySettingsSheet(
+        show = displaySettingsOpen,
+        onDismiss = { displaySettingsOpen = false },
+        config = currentQuickBarConfig,
+        showFormatToggle = !session.isReadOnlyRoom,
+        onConfigChange = ::updateQuickBarConfig,
+    )
 
     when (val currentOverlay = overlay) {
         ArticleEditorOverlay.History -> {
@@ -1139,62 +1388,6 @@ private sealed interface ArticleEditorOverlay {
         val initialBaseTitle: String? = null,
         val initialBranchId: String? = null,
     ) : ArticleEditorOverlay
-}
-
-@Composable
-private fun ArticleStatusBarIconButton(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    badgeCount: Int = 0,
-) {
-    val colors = MaterialTheme.colorScheme
-    val strings = LocalStrings.current
-    AppTooltip(
-        text =
-            if (badgeCount > 0) {
-                strings.articleEditorHostBadgeTooltip(label, badgeCount.toString())
-            } else {
-                label
-            },
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            IconButton(
-                onClick = onClick,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription =
-                        if (badgeCount > 0) {
-                            strings.articleEditorHostBadgeCd(label, badgeCount.toString())
-                        } else {
-                            label
-                        },
-                    modifier = Modifier.size(18.dp),
-                    tint = colors.onSurfaceVariant,
-                )
-            }
-            if (badgeCount > 0) {
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .size(15.dp)
-                            .clip(CircleShape)
-                            .background(colors.error),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = badgeCount.coerceAtMost(99).toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 10.sp),
-                        color = colors.onError,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -1370,20 +1563,149 @@ private fun EditorTitlePlaceholder(
 }
 
 @Composable
-private fun EditorWordCountText(
+private fun EditorCursorPositionCounter(
     binding: TiptapEditorBinding,
+    previewCursorOffset: Int?,
     modifier: Modifier = Modifier,
 ) {
-    val document = binding.snapshot.document
-    val wordCount = remember(document) { countEditorWords(document.text) }
-    Text(
-        text = LocalStrings.current.articleEditorHostWordCount(wordCount.toString()),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    val snapshot = binding.snapshot
+    val totalCharacters = snapshot.document.text.length
+    val cursorPosition = (previewCursorOffset ?: snapshot.selection.focus).coerceIn(0, totalCharacters)
+    EditorFloatingCursorCounter(
+        cursorPosition = cursorPosition,
+        totalCharacters = totalCharacters,
         modifier = modifier,
     )
+}
+
+@Composable
+private fun EditorDocumentChip(
+    binding: TiptapEditorBinding,
+    title: String,
+    checkpointText: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalStrings.current
+    val document = binding.snapshot.document
+    val characterCount = document.text.length
+    val subtitle =
+        listOfNotNull(
+            checkpointText.takeIf { it.isNotBlank() },
+            strings.articleEditorHostWordCount(characterCount.toString()),
+        ).joinToString(" · ")
+    EditorFloatingDocumentChip(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun EditorRoomBanner(
+    icon: ImageVector,
+    text: String,
+    modifier: Modifier = Modifier,
+    badge: (@Composable () -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    EditorChromeGlassSurface(modifier = modifier.widthIn(max = 640.dp), shape = RoundedCornerShape(22.dp)) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            badge?.invoke()
+            actions()
+        }
+    }
+}
+
+@Composable
+private fun BannerActionButton(
+    label: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+            Modifier
+                .heightIn(min = 32.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun HostNoticePill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        tonalElevation = 3.dp,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            modifier =
+                Modifier
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+}
+
+@Composable
+private fun EditorFloatingFormatToolbar(
+    binding: TiptapEditorBinding,
+    enabled: Boolean,
+    editorFocusRequester: FocusRequester,
+    onRequestImage: (() -> Unit)?,
+    onLinkEditorToggle: (String) -> Unit,
+    onLinkEditorAnchorChanged: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    EditorChromeGlassSurface(modifier = modifier, shape = shape) {
+        TiptapEditorToolbar(
+            binding = binding,
+            modifier = Modifier.clip(shape),
+            enabled = enabled,
+            editorFocusRequester = editorFocusRequester,
+            onRequestImage = onRequestImage,
+            onLinkEditorToggle = onLinkEditorToggle,
+            onLinkEditorAnchorChanged = onLinkEditorAnchorChanged,
+        )
+    }
 }
 
 @Composable

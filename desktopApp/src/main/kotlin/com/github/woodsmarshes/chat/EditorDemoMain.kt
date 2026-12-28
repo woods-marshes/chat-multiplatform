@@ -209,7 +209,6 @@ fun main() {
                                 recoveryInstance = "demo-server",
                                 offlineEntry = false,
                                 httpClient = client,
-                                showCompactVisibilityControls = true,
                             )
                         }
                     }
