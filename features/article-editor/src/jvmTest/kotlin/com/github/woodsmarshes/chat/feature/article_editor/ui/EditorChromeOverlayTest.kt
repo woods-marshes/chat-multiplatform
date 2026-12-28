@@ -6,6 +6,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import com.github.woodsmarshes.chat.core.document.TiptapDocument
+import com.github.woodsmarshes.chat.core.document.TiptapParagraph
+import com.github.woodsmarshes.chat.core.document.TiptapText
+import com.github.woodsmarshes.chat.core.document.editor.TiptapEditorState
+import com.github.woodsmarshes.chat.core.document.editor.ui.TiptapEditorBinding
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarConfig
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarPrimaryFunction
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.defaultEditorQuickBarConfig
@@ -29,6 +34,29 @@ class EditorChromeOverlayTest {
             onNodeWithText("12/345").assertExists()
             onNodeWithContentDescription(
                 ZhStrings.articleEditorChromeCursorCounterCd("12", "345"),
+            ).assertExists()
+        }
+
+    @Test
+    fun desktopStatusCursorCounterShowsCaretPositionAndTotalCharacters() =
+        runComposeUiTest {
+            val engine =
+                TiptapEditorState(
+                    TiptapDocument(
+                        listOf(TiptapParagraph(blockId = "p", content = listOf(TiptapText("Hello")))),
+                    ),
+                )
+            engine.setSelection(2, 2)
+            val binding = TiptapEditorBinding(engine)
+            setContent {
+                MaterialTheme {
+                    EditorCursorPositionCounterText(binding = binding)
+                }
+            }
+            waitForIdle()
+            onNodeWithText("2/5").assertExists()
+            onNodeWithContentDescription(
+                ZhStrings.articleEditorChromeCursorCounterCd("2", "5"),
             ).assertExists()
         }
 

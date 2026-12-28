@@ -1,9 +1,10 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui
 
 /**
- * Whether the floating quick bar should follow the soft keyboard visibility.
+ * Whether the editor uses the Pure Writer style floating chrome.
  *
- * Android shows the bar only while the IME is visible; keyboard-driven desktop and web targets
- * keep it available while editing.
+ * Touch/IME-driven Android uses the minimal floating layout and floating quick bar, while
+ * keyboard-driven desktop and web targets keep the original editor chrome with persistent
+ * toolbars, quick bar and status row.
  */
 internal expect fun isImeDrivenEditorPlatform(): Boolean

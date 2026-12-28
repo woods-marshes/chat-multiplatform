@@ -25,6 +25,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -99,14 +101,25 @@ fun ArticleEditorScreen(
     val canPublish = invitedRoom == null && !uiState.isProposalRoom
     val loadFailed = uiState.error != null && uiState.roomId == null
     val activeQuickBarConfig = quickBarConfig
+    val usePureWriterChrome = isImeDrivenEditorPlatform()
     val nativeEditorReady =
-        isNativeArticleEditorEnabled() &&
+        usePureWriterChrome &&
+            isNativeArticleEditorEnabled() &&
+            activeQuickBarConfig != null &&
             !uiState.isLoading &&
             uiState.roomId != null &&
             !loadFailed
+    val showViewControls =
+        isNativeArticleEditorEnabled() &&
+            activeQuickBarConfig != null &&
+            uiState.roomId != null &&
+            !loadFailed
+    val density = LocalDensity.current
+    var paneWidthPx by remember { mutableIntStateOf(0) }
+    val compactChrome = paneWidthPx > 0 && isCompactEditorChrome(paneWidthPx, density)
 
-    Box(modifier = modifier.fillMaxSize()) {
-        if (nativeEditorReady && activeQuickBarConfig != null) {
+    Box(modifier = modifier.fillMaxSize().onSizeChanged { paneWidthPx = it.width }) {
+        if (nativeEditorReady) {
             val config = activeQuickBarConfig
             key(uiState.sessionGeneration, uiState.serverInstance, uiState.accountId, uiState.roomId) {
                 val nativeEditorSessionProvider = viewModel.nativeEditorSessionProvider
@@ -141,6 +154,7 @@ fun ArticleEditorScreen(
                         canPublish = canPublish,
                         onSaveVersion = { viewModel.saveArticle(ArticleStatus.DRAFT) },
                         onPublish = { viewModel.saveArticle(ArticleStatus.PUBLISHED) },
+                        usePureWriterChrome = true,
                     )
                 }
             }
@@ -159,6 +173,14 @@ fun ArticleEditorScreen(
                         showBackButton = true,
                         onBackClick = onBack,
                         actions = {
+                            val viewConfig = activeQuickBarConfig
+                            if (showViewControls && !compactChrome) {
+                                EditorVisibilityButtons(
+                                    config = viewConfig,
+                                    showFormatToggle = !isReviewInvite,
+                                    onConfigChange = ::updateQuickBarConfig,
+                                )
+                            }
                             if (canEdit) {
                                 TextButton(
                                     onClick = { viewModel.saveArticle(ArticleStatus.DRAFT) },
@@ -175,31 +197,61 @@ fun ArticleEditorScreen(
                     )
                 },
             ) { innerPadding ->
-                when {
+                if (
                     uiState.isLoading ||
-                        activeQuickBarConfig == null ||
-                        (isNativeArticleEditorEnabled() && uiState.roomId == null) -> {
-                        LoadingContent(modifier = Modifier.fillMaxSize().padding(innerPadding))
-                    }
-
-                    loadFailed -> {
-                        ErrorContent(
-                            message = uiState.error.orEmpty(),
-                            modifier = Modifier.fillMaxSize().padding(innerPadding),
-                            onRetry = viewModel::reload,
-                        )
-                    }
-
-                    else -> {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .padding(innerPadding)
-                                    .consumeWindowInsets(innerPadding)
-                                    .imePadding(),
-                        ) {
-                            key(uiState.sessionGeneration, uiState.serverInstance, uiState.accountId, uiState.roomId) {
+                    activeQuickBarConfig == null ||
+                    (usePureWriterChrome && uiState.roomId == null)
+                ) {
+                    LoadingContent(modifier = Modifier.fillMaxSize().padding(innerPadding))
+                } else if (loadFailed) {
+                    ErrorContent(
+                        message = uiState.error.orEmpty(),
+                        modifier = Modifier.fillMaxSize().padding(innerPadding),
+                        onRetry = viewModel::reload,
+                    )
+                } else {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                                .consumeWindowInsets(innerPadding)
+                                .imePadding(),
+                    ) {
+                        key(uiState.sessionGeneration, uiState.serverInstance, uiState.accountId, uiState.roomId) {
+                            if (isNativeArticleEditorEnabled()) {
+                                val nativeEditorSessionProvider = viewModel.nativeEditorSessionProvider
+                                CompositionLocalProvider(
+                                    LocalNativeEditorSessionProvider provides nativeEditorSessionProvider,
+                                ) {
+                                    NativeArticleEditorHost(
+                                        initialTitle = "",
+                                        initialJsonStr = "{}",
+                                        saveRequestId = uiState.saveRequestId,
+                                        onSaveReady = viewModel::onSaveReady,
+                                        onSaveResult = viewModel::onSaveResult,
+                                        onMainRoomChanged = viewModel::onMainRoomChanged,
+                                        onProposalRoomOpened = viewModel::onProposalRoomOpened,
+                                        collabUrl = uiState.collabUrl,
+                                        roomId = uiState.roomId,
+                                        token = uiState.token,
+                                        refreshToken = viewModel::refreshCollabToken,
+                                        imageUploadUrl = imageUploadUrl,
+                                        userInfoName = uiState.userInfoName,
+                                        userInfoColor = uiState.userInfoColor,
+                                        modifier = Modifier.fillMaxSize(),
+                                        recoveryActor = uiState.accountId,
+                                        recoveryInstance = uiState.serverInstance,
+                                        offlineEntry = !uiState.isLoaded,
+                                        quickBarConfig = activeQuickBarConfig,
+                                        onQuickBarConfigChange = ::updateQuickBarConfig,
+                                        showCompactVisibilityControls = compactChrome,
+                                        errorMessage = uiState.error,
+                                        initialMainRoomId = if (invitedRoom == null) uiState.roomId else null,
+                                        usePureWriterChrome = false,
+                                    )
+                                }
+                            } else {
                                 TiptapEditorWebView(
                                     initialTitle = "",
                                     initialJsonStr = "{}",
@@ -219,28 +271,28 @@ fun ArticleEditorScreen(
                                     offlineEntry = !uiState.isLoaded,
                                 )
                             }
-                            val error = uiState.error
-                            if (error != null) {
-                                Surface(
+                        }
+                        val error = uiState.error
+                        if (error != null && !isNativeArticleEditorEnabled()) {
+                            Surface(
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = 16.dp)
+                                        .padding(bottom = 96.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                tonalElevation = 2.dp,
+                            ) {
+                                Text(
+                                    text = error,
+                                    style = MaterialTheme.typography.bodySmall,
                                     modifier =
                                         Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .padding(horizontal = 16.dp)
-                                            .padding(bottom = 96.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                    tonalElevation = 2.dp,
-                                ) {
-                                    Text(
-                                        text = error,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier =
-                                            Modifier
-                                                .padding(horizontal = 14.dp, vertical = 10.dp)
-                                                .semantics { liveRegion = LiveRegionMode.Polite },
-                                    )
-                                }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .semantics { liveRegion = LiveRegionMode.Polite },
+                                )
                             }
                         }
                     }

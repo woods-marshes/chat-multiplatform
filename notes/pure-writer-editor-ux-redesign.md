@@ -168,15 +168,26 @@
   - 有 IME：快捷栏贴在 IME 上沿、可横滑、主功能长按打开「切换功能」并保持键盘显示、选择后图标切换、长按快捷项打开编辑面板（删除/左移/右移/保存）、字符项可插入且计数更新（`0/0`→`2/2`）。
   - MOVE_CURSOR 拖拽实测：原光标 `4/6` 保留，拖动中预览光标出现在目标位置且计数为 `6/6`，松手后光标落到目标处并更新为 `0/6`，正文与 IME 保持；`OpenWith` 图标与主功能区分。
   - 底部 + 菜单、编辑器菜单底部面板、显示设置底部面板、返回列表均验证。
-- [x] Desktop Compose（JVM 窗口，Miuix 主题，远程 VPS 登录态）实测：
-  - 分栏布局右侧编辑器为悬浮 chrome：返回圆钮、右上 `正文 •••` 与 `0/0` 计数、底部单行快捷栏（`primary` + 胶囊项）；无 IME 底面。
-  - 鼠标滚轮悬停快捷栏可横向滚动到后续项（新增 `PointerEventType.Scroll` → `scrollState.scrollBy` 映射，测试 `mouseWheelScrollsTheQuickBarHorizontally`）。
-  - 右键快捷项打开底部编辑面板（Miuix `AppModalBottomSheet`），显示类型/功能胶囊（含「移动光标」）、内容输入与说明。
-  - 状态/连接提示改为底部浮动（与恢复/上传提示同列），不再遮挡标题；只读/提案房间横幅预留额外顶部内容间距。
+- [x] Desktop Compose（JVM 窗口，Miuix 主题，远程 VPS 登录态）：
+  - 初版误套移动端悬浮壳（已废弃）；修正后恢复原始桌面分栏编辑界面：`写文章` 顶栏 + 保存版本/发布、常驻格式工具栏、底部 3 行换行快捷栏（10 项全可见，无 MOVE_CURSOR）+ 添加按钮、状态行显示 `字数 0 0/0` 及可见性/历史/提案图标。
+  - 不再显示移动端悬浮控件、`•••/+` 菜单壳或横向滚动快捷栏；`EditorQuickBarLayoutTest`（含隐藏 MOVE_CURSOR 用例）、`EditorCursorPositionCounterText` 测试通过。
 - [x] 最终验证：`spotlessCheck`（document-editor-ui/article-editor/ui/desktopApp）、`core:document-editor-ui:jvmTest`、`features:article-editor:jvmTest`、`core:ui:jvmTest`、`features:article:jvmTest`、`:desktopApp:compileKotlin`、JS/Wasm/Web 编译、`:androidApp:assembleDebug` + `adb install -r`、生产 Kotlin 非注释 CJK 扫描 0、`strings.xml` 重复 key 检查 0。
 - [x] 清理测试进程与记录；git commit。
 
-## 4. 重要约束
+## 4. 平台分流修正（用户反馈：键盘/桌面端沿用原界面）
+
+首次实现把 Android 触屏的纯纯写作悬浮壳直接套到了桌面端，导致桌面端丢失原顶栏（返回/标题/保存版本/发布）、常驻格式工具栏、底部多行换行快捷栏和状态行，操作被藏进 `•••`/`+` 菜单，还需横向滚轮找快捷项。这不是正确的自适应设计。
+
+修正后的最佳实践分流：
+- **Android 触屏/IME（`isImeDrivenEditorPlatform() == true`）**：保持纯纯写作方案——全屏正文 + 极简悬浮 chrome + 字数/光标位置浮窗 + 单行悬浮快捷栏（`PureWriterQuickBar` / `PureWriterQuickBarItemDialog`，含主功能切换、MOVE_CURSOR 拖拽、底部编辑面板、`EditorPlatform` 分流）。
+- **Desktop / Web 键盘鼠标（`isImeDrivenEditorPlatform() == false`）**：完整恢复 `228e62e` 原始布局：
+  - `ArticleEditorScreen` 使用 `Scaffold + ChatTopAppBar`（返回/标题/显示可见性按钮/保存版本/发布）与窗口宽度 breakpoint 的紧凑可见性控件。
+  - `NativeArticleEditorHost` 桌面分支使用常驻顶部 `TiptapEditorToolbar`、只读/提案横向提示条、正文滚动区、底部原 `EditorQuickBar`（FlexBox 多行换行、原长按编辑/排序/删除 DropdownMenu 与 `AlertDialog` 编辑框）以及底部状态行（原字数额、保存/连接状态、协作者、紧凑可见性按钮、历史与提案入口）。
+  - 按先前要求把 `光标位置/全字符总数` 计数器加入桌面底部状态行（`EditorCursorPositionCounterText`，显示 `pos/total`，语义 `articleEditorChromeCursorCounterCd`），不引入移动端悬浮壳。
+  - 仅触屏使用的 `MOVE_CURSOR` 项在桌面快捷栏和桌面编辑面板中隐藏，避免出现无效按钮；桌面原界面与交互保持不变。
+- 共享会话/协作/保存/链接编辑/历史提案逻辑保持不变，仅在 UI 根分支显式按平台切换，避免“桌面被当成无 IME 的手机”处理。
+
+## 5. 重要约束
 - 所有回复中文；代码/注释/KDoc 英文。
 - 不修改无关业务；不破坏现有历史/提案/只读/恢复逻辑。
 - 继续使用 `AppModalBottomSheet` / `AppTooltip` 等双主题组件；避免硬编码中文；新增字符串必须进 `strings.xml`。

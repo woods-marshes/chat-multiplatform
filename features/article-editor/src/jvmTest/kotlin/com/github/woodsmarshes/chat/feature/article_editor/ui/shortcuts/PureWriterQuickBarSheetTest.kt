@@ -25,7 +25,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
-class EditorQuickBarSheetTest {
+class PureWriterQuickBarSheetTest {
     @Test
     fun editSheetSwitchesToFunctionTogglesIconOnlySavesMovesAndDeletes() =
         runComposeUiTest {
@@ -40,7 +40,7 @@ class EditorQuickBarSheetTest {
                 ) {
                     MaterialTheme {
                         Box(modifier = Modifier.width(420.dp)) {
-                            EditorQuickBarItemDialog(
+                            PureWriterQuickBarItemDialog(
                                 initial = initial,
                                 canMoveLeft = true,
                                 canMoveRight = false,
@@ -113,7 +113,7 @@ class EditorQuickBarSheetTest {
                 ) {
                     MaterialTheme {
                         Box(modifier = Modifier.width(420.dp)) {
-                            EditorQuickBarItemDialog(
+                            PureWriterQuickBarItemDialog(
                                 initial = null,
                                 onDismiss = {},
                                 onSave = { saved = it },
