@@ -66,7 +66,7 @@ internal fun DrawScope.drawEditorPreviewCursor(
         color = color,
         start = Offset(x, lineTop),
         end = Offset(x, lineBottom),
-        strokeWidth = with(density) { 2.dp.toPx() },
+        strokeWidth = with(density) { 3.dp.toPx() },
     )
 }
 

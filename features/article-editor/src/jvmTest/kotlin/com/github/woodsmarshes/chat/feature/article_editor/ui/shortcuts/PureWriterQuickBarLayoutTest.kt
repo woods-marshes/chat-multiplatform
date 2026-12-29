@@ -1,7 +1,9 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -9,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -53,6 +57,8 @@ class PureWriterQuickBarLayoutTest {
         modifier: Modifier = Modifier,
         writable: Boolean = true,
         onRestoreEditorFocus: () -> Unit = {},
+        scrollState: ScrollState = rememberScrollState(),
+        canStartCursorDrag: () -> Boolean = { true },
     ) {
         PureWriterQuickBar(
             items = items,
@@ -68,6 +74,8 @@ class PureWriterQuickBarLayoutTest {
             modifier = modifier,
             writable = writable,
             onRestoreEditorFocus = onRestoreEditorFocus,
+            scrollState = scrollState,
+            canStartCursorDrag = canStartCursorDrag,
         )
     }
 
@@ -446,6 +454,78 @@ class PureWriterQuickBarLayoutTest {
             assertEquals(listOf("move"), edited)
             assertEquals(1, dragStarts.size)
             assertEquals(1, dragEnds)
+        }
+
+    @Test
+    fun moveCursorDragIsDisabledWhileSelectionGuardIsActive() =
+        runComposeUiTest {
+            var allowDrag = false
+            val dragStarts = mutableListOf<Offset>()
+            var dragEnds = 0
+            var restoredFocus = 0
+            setContent {
+                MaterialTheme {
+                    Box(modifier = Modifier.width(360.dp)) {
+                        TestQuickBar(
+                            items = listOf(quickBarFunction("move", EditorQuickBarFunction.MOVE_CURSOR, iconOnly = true)),
+                            onCursorDragStart = { dragStarts += it },
+                            onCursorDragEnd = { dragEnds++ },
+                            onRestoreEditorFocus = { restoredFocus++ },
+                            canStartCursorDrag = { allowDrag },
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+
+            val moveNode = onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor, substring = true)
+            moveNode.performTouchInput {
+                down(center)
+                moveBy(Offset(0f, 80f))
+                moveBy(Offset(0f, 60f))
+                up()
+            }
+            waitForIdle()
+            assertTrue(dragStarts.isEmpty(), "guard should block cursor drag start")
+            assertEquals(0, dragEnds)
+            assertEquals(0, restoredFocus)
+
+            allowDrag = true
+            moveNode.performTouchInput {
+                down(center)
+                moveBy(Offset(0f, 80f))
+                moveBy(Offset(0f, 60f))
+                up()
+            }
+            waitForIdle()
+            assertEquals(1, dragStarts.size)
+            assertEquals(1, dragEnds)
+
+            moveNode.performSemanticsAction(SemanticsActions.OnClick)
+            waitForIdle()
+            assertEquals(1, restoredFocus)
+        }
+
+    @Test
+    fun hoistedScrollStateKeepsQuickBarScrollPosition() =
+        runComposeUiTest {
+            val scrollState = ScrollState(0)
+            setContent {
+                MaterialTheme {
+                    Box(modifier = Modifier.width(320.dp)) {
+                        TestQuickBar(
+                            items = defaultEditorQuickBarItems(),
+                            scrollState = scrollState,
+                            modifier = Modifier.testTag("quick-bar"),
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+            assertEquals(0, scrollState.value)
+            onNodeWithContentDescription(ZhStrings.editorQuickBarAdd).performScrollTo().assertIsDisplayed()
+            waitForIdle()
+            assertTrue(scrollState.value > 0, "expected hoisted scroll state to advance, was ${scrollState.value}")
         }
 
     @Test

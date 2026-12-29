@@ -1,6 +1,7 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -81,6 +82,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -88,8 +90,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -130,8 +134,9 @@ internal fun PureWriterQuickBar(
     modifier: Modifier = Modifier,
     writable: Boolean = true,
     onRestoreEditorFocus: () -> Unit = {},
+    scrollState: ScrollState = rememberScrollState(),
+    canStartCursorDrag: () -> Boolean = { true },
 ) {
-    val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
     val wheelStepPx = with(LocalDensity.current) { 72.dp.toPx() }
     Row(
@@ -186,6 +191,7 @@ internal fun PureWriterQuickBar(
                     onCursorDragStart = onCursorDragStart,
                     onCursorDragMove = onCursorDragMove,
                     onCursorDragEnd = onCursorDragEnd,
+                    canStartCursorDrag = canStartCursorDrag,
                 )
             }
         }
@@ -318,6 +324,7 @@ private fun PureWriterQuickBarChip(
     onCursorDragStart: (Offset) -> Unit,
     onCursorDragMove: (Offset) -> Unit,
     onCursorDragEnd: () -> Unit,
+    canStartCursorDrag: () -> Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     val strings = LocalStrings.current
@@ -348,6 +355,8 @@ private fun PureWriterQuickBarChip(
     val currentOnCursorDragStart by rememberUpdatedState(onCursorDragStart)
     val currentOnCursorDragMove by rememberUpdatedState(onCursorDragMove)
     val currentOnCursorDragEnd by rememberUpdatedState(onCursorDragEnd)
+    val currentCanStartCursorDrag by rememberUpdatedState(canStartCursorDrag)
+    val hapticFeedback = LocalHapticFeedback.current
     val coordinatesHolder = remember(item.id) { LayoutCoordinatesHolder() }
 
     val gestureModifier =
@@ -357,6 +366,9 @@ private fun PureWriterQuickBarChip(
                 .pointerInput(item.id) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        if (!currentCanStartCursorDrag()) {
+                            return@awaitEachGesture
+                        }
                         if (currentEvent.buttons.isSecondaryPressed) {
                             currentEvent.changes.forEach { it.consume() }
                             currentOnEdit()
@@ -399,6 +411,7 @@ private fun PureWriterQuickBarChip(
                                     }
                                 if (event == null) {
                                     longPressHandled = true
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                     currentOnEdit()
                                     continue
                                 }
@@ -425,6 +438,7 @@ private fun PureWriterQuickBarChip(
                                     if (delta.getDistance() > touchSlop) {
                                         dragStarted = true
                                         change.consume()
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                         val root = rootPosition(change.position)
                                         currentOnCursorDragStart(root)
                                         currentOnCursorDragMove(root)
@@ -468,6 +482,12 @@ private fun PureWriterQuickBarChip(
             }
             if (!canExecute) {
                 stateDescription = strings.editorQuickBarStateReadonly
+            }
+            if (isMoveCursor) {
+                onClick(label = itemLabel) {
+                    currentOnRestoreFocus()
+                    true
+                }
             }
         }
 
@@ -621,6 +641,8 @@ internal fun PureWriterQuickBarItemDialog(
     onSave: (EditorQuickBarItem) -> Unit,
     onMove: (Int) -> Unit = {},
     onDelete: () -> Unit = {},
+    show: Boolean = true,
+    onDismissFinished: () -> Unit = {},
 ) {
     val now = remember { Clock.System.now() }
     val timeZone = remember { TimeZone.currentSystemDefault() }
@@ -715,8 +737,9 @@ internal fun PureWriterQuickBarItemDialog(
     }
 
     AppModalBottomSheet(
-        show = true,
+        show = show,
         onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(

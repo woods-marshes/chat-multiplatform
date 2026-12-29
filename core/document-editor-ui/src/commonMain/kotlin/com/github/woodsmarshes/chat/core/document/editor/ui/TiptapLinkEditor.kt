@@ -149,6 +149,7 @@ fun TiptapLinkEditorOverlay(
     var autoFocusInput by remember(binding) { mutableStateOf(false) }
     var focusRequestKey by remember(binding) { mutableLongStateOf(0L) }
     var popupBoundsInRoot by remember(binding) { mutableStateOf<Rect?>(null) }
+    var popupSize by remember(binding) { mutableStateOf(IntSize.Zero) }
     val lastHandledPointerDown = remember(binding) { mutableLongStateOf(0L) }
     val lastHandledRequest = remember(binding) { mutableLongStateOf(0L) }
     val lastHandledDismiss = remember(binding) { mutableLongStateOf(0L) }
@@ -289,20 +290,33 @@ fun TiptapLinkEditorOverlay(
     val anchor = anchorInRoot
     if (!open || anchor == null) return
 
-    val popupWidthPx = with(density) { LINK_EDITOR_WIDTH.roundToPx() }
     val marginPx = with(density) { LINK_EDITOR_SCREEN_MARGIN.roundToPx() }
     val gapPx = with(density) { LINK_EDITOR_ANCHOR_GAP.roundToPx() }
+    val availableWidthPx = (hostSize.width - marginPx * 2).coerceAtLeast(1)
+    val popupWidthPx = minOf(with(density) { LINK_EDITOR_WIDTH.roundToPx() }, availableWidthPx)
     val maxX = maxOf(marginPx, hostSize.width - popupWidthPx - marginPx)
     val offsetX = (anchor.left - hostOriginInRoot.x).roundToInt().coerceIn(marginPx, maxX)
-    val offsetY = (anchor.bottom - hostOriginInRoot.y).roundToInt() + gapPx
+    val anchorTop = (anchor.top - hostOriginInRoot.y).roundToInt()
+    val anchorBottom = (anchor.bottom - hostOriginInRoot.y).roundToInt()
+    val belowY = anchorBottom + gapPx
+    val aboveY = anchorTop - gapPx - popupSize.height
+    val maxY = maxOf(marginPx, hostSize.height - popupSize.height - marginPx)
+    val offsetY =
+        when {
+            popupSize.height <= 0 -> belowY
+            belowY <= maxY -> belowY
+            aboveY >= marginPx -> aboveY
+            else -> belowY.coerceIn(marginPx, maxY)
+        }
 
     Surface(
         modifier =
             modifier
                 .offset { IntOffset(offsetX, offsetY) }
                 .zIndex(2f)
-                .width(LINK_EDITOR_WIDTH)
+                .width(with(density) { popupWidthPx.toDp() })
                 .onGloballyPositioned { coordinates ->
+                    if (popupSize != coordinates.size) popupSize = coordinates.size
                     val origin = coordinates.positionInRoot()
                     val bounds =
                         Rect(

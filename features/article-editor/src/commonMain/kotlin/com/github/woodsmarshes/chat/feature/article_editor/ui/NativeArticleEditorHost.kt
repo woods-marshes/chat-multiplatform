@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,16 +26,20 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +59,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,10 +70,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -80,9 +90,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -93,6 +106,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -102,7 +116,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.github.woodsmarshes.chat.core.common.AppDispatchers
+import com.github.woodsmarshes.chat.core.document.editor.EditorSelection
 import com.github.woodsmarshes.chat.core.document.editor.insertImage
 import com.github.woodsmarshes.chat.core.document.editor.ui.EditorScrollbar
 import com.github.woodsmarshes.chat.core.document.editor.ui.EditorTextGeometry
@@ -155,6 +173,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -166,6 +185,26 @@ import kotlinx.serialization.json.put
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
+
+private enum class EditorFocusTarget {
+    TITLE,
+    BODY,
+}
+
+private class CursorDragTracker {
+    var virtualRoot: Offset = Offset.Zero
+    var lastFingerRoot: Offset = Offset.Zero
+    var lastMoveMark: TimeSource.Monotonic.ValueTimeMark? = null
+    var verticalSpeedDpPerSec: Float = 0f
+}
+
+private data class CaretVisibilityInput(
+    val imeBottom: Int,
+    val selection: EditorSelection,
+    val quickBarTop: Float?,
+    val hostOriginY: Int,
+    val hostHeight: Int,
+)
 
 @Composable
 fun NativeArticleEditorHost(
@@ -490,8 +529,24 @@ fun NativeArticleEditorHost(
         )
 
     val editorScrollState = rememberScrollState()
+    val quickBarScrollState = rememberScrollState()
     val editorClipboard = rememberEditorClipboard()
     val interactionScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val imeInsets = WindowInsets.ime
+    val keyboardVisible by remember(imeInsets, density, usePureWriterChrome) {
+        derivedStateOf {
+            if (usePureWriterChrome) {
+                imeInsets.getBottom(density) > 0
+            } else {
+                true
+            }
+        }
+    }
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navigationBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var localQuickBarConfig by remember { mutableStateOf(defaultEditorQuickBarConfig()) }
     val externalQuickBarConfig = quickBarConfig
     val externalQuickBarChange = onQuickBarConfigChange
@@ -501,8 +556,8 @@ fun NativeArticleEditorHost(
         } else {
             localQuickBarConfig
         }
-    var quickBarDialogOpen by remember { mutableStateOf(false) }
-    var quickBarEditingItem by remember { mutableStateOf<EditorQuickBarItem?>(null) }
+    var quickBarDialogOpen by remember(session) { mutableStateOf(false) }
+    var quickBarEditingItem by remember(session) { mutableStateOf<EditorQuickBarItem?>(null) }
     var linkEditorRequest by remember(session) { mutableStateOf<LinkEditorRequest?>(null) }
     var linkEditorRequestId by remember(session) { mutableLongStateOf(0L) }
     var linkEditorAnchor by remember(session) { mutableStateOf<Rect?>(null) }
@@ -512,18 +567,29 @@ fun NativeArticleEditorHost(
     var linkEditorPointerDownPosition by remember(session) { mutableStateOf(Offset.Zero) }
     var hostOriginInRoot by remember { mutableStateOf(IntOffset.Zero) }
     var hostSize by remember { mutableStateOf(IntSize.Zero) }
+    var scrollViewportCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var quickBarTopInRoot by remember(session) { mutableStateOf<Float?>(null) }
+    var topOverlayBottomPx by remember(session) { mutableStateOf(0f) }
+    var showPassiveScrollbar by remember(session) { mutableStateOf(false) }
     var overlay by remember(session) { mutableStateOf<ArticleEditorOverlay?>(null) }
     var proposalAttentionCount by remember(session) { mutableStateOf(0) }
     var activeProposalBranch by remember(session) { mutableStateOf<ProposalBranch?>(null) }
     val editorFocusRequester = remember(session) { FocusRequester() }
+    val titleFocusRequester = remember(session) { FocusRequester() }
+    var lastFocusedField by remember(session) { mutableStateOf(EditorFocusTarget.BODY) }
+    var bodyFocused by remember(session) { mutableStateOf(false) }
     val textGeometry = remember(session) { EditorTextGeometry() }
+    val cursorDragTracker = remember(session) { CursorDragTracker() }
     var cursorDragActive by remember(session) { mutableStateOf(false) }
-    var cursorDragPointerRoot by remember(session) { mutableStateOf(Offset.Zero) }
     var cursorDragPreviewOffset by remember(session) { mutableStateOf<Int?>(null) }
     var editorMenuOpen by remember(session) { mutableStateOf(false) }
     var displaySettingsOpen by remember(session) { mutableStateOf(false) }
     var formatToolbarExpanded by remember(session) { mutableStateOf(false) }
     var primaryFunctionMenuOpen by remember(session) { mutableStateOf(false) }
+    var restoreEditorFocusAfterModal by remember(session) { mutableStateOf(false) }
+    var pendingFocusRestore by remember(session) { mutableStateOf(false) }
+    var pendingMenuAction by remember(session) { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingOverlayAfterKeyboard by remember(session) { mutableStateOf(false) }
 
     fun commitPendingTitle() {
         val latestTitle = titleState.text.toString()
@@ -575,27 +641,210 @@ fun NativeArticleEditorHost(
         action()
     }
 
-    fun updateCursorDragPreview(rootPosition: Offset) {
-        val mapped = textGeometry.rawOffsetForRootPosition(rootPosition) ?: return
-        if (cursorDragPreviewOffset != mapped) cursorDragPreviewOffset = mapped
+    fun restoreLastEditorFocus() {
+        when (lastFocusedField) {
+            EditorFocusTarget.TITLE -> titleFocusRequester.requestFocus()
+            EditorFocusTarget.BODY -> editorFocusRequester.requestFocus()
+        }
+    }
+
+    fun openEditorMenu() {
+        restoreEditorFocusAfterModal = keyboardVisible
+        editorMenuOpen = true
+    }
+
+    fun openDisplaySettings() {
+        restoreEditorFocusAfterModal = keyboardVisible
+        displaySettingsOpen = true
+    }
+
+    fun openQuickBarItemDialog(item: EditorQuickBarItem?) {
+        quickBarEditingItem = item
+        restoreEditorFocusAfterModal = keyboardVisible
+        quickBarDialogOpen = true
+    }
+
+    fun scheduleFocusRestoreIfNeeded() {
+        if (restoreEditorFocusAfterModal) {
+            pendingFocusRestore = true
+        }
+    }
+
+    fun launchAfterKeyboardHidden(afterHidden: () -> Unit) {
+        if (!keyboardVisible || !usePureWriterChrome) {
+            afterHidden()
+            return
+        }
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        interactionScope.launch {
+            withTimeoutOrNull(600L) {
+                snapshotFlow { imeInsets.getBottom(density) }.first { it == 0 }
+            }
+            afterHidden()
+        }
+    }
+
+    fun cursorDragTopLimitPx(): Float = hostOriginInRoot.y + with(density) { (statusBarTop + 108.dp).toPx() }
+
+    fun cursorDragBottomLimitPx(): Float {
+        val fallback = hostOriginInRoot.y + hostSize.height.toFloat()
+        val anchor = (quickBarTopInRoot ?: fallback) - with(density) { 16.dp.toPx() }
+        return anchor.coerceAtLeast(cursorDragTopLimitPx() + 1f)
+    }
+
+    fun startCursorDrag(fingerRoot: Offset) {
+        val selection = session.binding.snapshot.selection
+        if (!selection.isCollapsed) return
+        val selectionOffset = selection.focus
+        val caret = textGeometry.caretBoundsForRawOffset(selectionOffset)
+        val bounds = textGeometry.boundsInRoot()
+        val topLimit = cursorDragTopLimitPx()
+        val bottomLimit = cursorDragBottomLimitPx()
+        val initialVirtual =
+            if (caret != null) {
+                val x = caret.left.coerceIn(bounds?.left ?: caret.left, bounds?.right ?: caret.left)
+                val y = caret.center.y.coerceIn(topLimit, bottomLimit)
+                Offset(x, y)
+            } else {
+                fingerRoot
+            }
+        cursorDragTracker.virtualRoot = initialVirtual
+        cursorDragTracker.lastFingerRoot = fingerRoot
+        cursorDragTracker.lastMoveMark = null
+        cursorDragTracker.verticalSpeedDpPerSec = 0f
+        cursorDragActive = true
+        cursorDragPreviewOffset =
+            textGeometry.rawOffsetForRootPosition(initialVirtual) ?: selectionOffset
+    }
+
+    fun moveCursorDrag(fingerRoot: Offset) {
+        if (!cursorDragActive) return
+        val delta = fingerRoot - cursorDragTracker.lastFingerRoot
+        if (delta == Offset.Zero) return
+        val now = TimeSource.Monotonic.markNow()
+        val previousMark = cursorDragTracker.lastMoveMark
+        cursorDragTracker.lastFingerRoot = fingerRoot
+        cursorDragTracker.lastMoveMark = now
+        if (previousMark != null) {
+            val elapsedSeconds = (now - previousMark).inWholeNanoseconds / 1_000_000_000f
+            cursorDragTracker.verticalSpeedDpPerSec =
+                updateCursorDragVerticalSpeed(
+                    previousSpeedDpPerSec = cursorDragTracker.verticalSpeedDpPerSec,
+                    deltaYPx = delta.y,
+                    elapsedSeconds = elapsedSeconds,
+                    density = density.density,
+                )
+        } else {
+            cursorDragTracker.verticalSpeedDpPerSec = 0f
+        }
+        val verticalGain = cursorDragVerticalGain(cursorDragTracker.verticalSpeedDpPerSec)
+        val bounds = textGeometry.boundsInRoot()
+        val result =
+            moveCursorDragVirtualRoot(
+                currentRoot = cursorDragTracker.virtualRoot,
+                fingerDelta = delta,
+                verticalGain = verticalGain,
+                minX = bounds?.left,
+                maxX = bounds?.right,
+                topLimit = cursorDragTopLimitPx(),
+                bottomLimit = cursorDragBottomLimitPx(),
+            )
+        cursorDragTracker.virtualRoot = result.virtualRoot
+        if (result.scrollDelta != 0f) {
+            editorScrollState.dispatchRawDelta(result.scrollDelta)
+        }
+        textGeometry.rawOffsetForRootPosition(result.virtualRoot)?.let { mapped ->
+            if (cursorDragPreviewOffset != mapped) cursorDragPreviewOffset = mapped
+        }
     }
 
     fun cancelCursorDrag() {
         cursorDragActive = false
         cursorDragPreviewOffset = null
+        cursorDragTracker.verticalSpeedDpPerSec = 0f
+        cursorDragTracker.lastMoveMark = null
     }
 
     fun finishCursorDrag() {
-        val target = cursorDragPreviewOffset
+        if (!cursorDragActive) return
+        val mapped = textGeometry.rawOffsetForRootPosition(cursorDragTracker.virtualRoot)
+        val target = mapped ?: cursorDragPreviewOffset
         cursorDragActive = false
         cursorDragPreviewOffset = null
+        cursorDragTracker.verticalSpeedDpPerSec = 0f
+        cursorDragTracker.lastMoveMark = null
         session.binding.commitPendingPreview()
         if (target != null) {
             val length = session.binding.snapshot.document.text.length
             val clamped = target.coerceIn(0, length)
             session.binding.performCommand { setSelection(clamped, clamped) }
         }
-        editorFocusRequester.requestFocus()
+        restoreLastEditorFocus()
+    }
+
+    suspend fun ensureCaretAboveQuickBar() {
+        if (!usePureWriterChrome || !keyboardVisible || !bodyFocused || cursorDragActive) return
+        repeat(2) {
+            withFrameNanos {}
+            if (cursorDragActive || !bodyFocused) return
+            val selection = session.binding.snapshot.selection
+            val caret = textGeometry.caretBoundsForRawOffset(selection.focus) ?: return
+            val lineHeight = (caret.bottom - caret.top).coerceAtLeast(1f)
+            val viewportBottom =
+                (quickBarTopInRoot ?: (hostOriginInRoot.y + hostSize.height.toFloat())) -
+                    with(density) { 8.dp.toPx() }
+            val desiredBottom = viewportBottom - 2f * lineHeight
+            val topLimit = hostOriginInRoot.y + with(density) { (statusBarTop + 96.dp).toPx() }
+            val delta =
+                when {
+                    caret.bottom > desiredBottom -> caret.bottom - desiredBottom
+                    caret.top < topLimit -> -(topLimit - caret.top)
+                    else -> 0f
+                }
+            if (delta == 0f) return
+            val target =
+                (editorScrollState.value + delta.roundToInt())
+                    .coerceIn(0, editorScrollState.maxValue)
+            if (target == editorScrollState.value) return
+            editorScrollState.scrollTo(target)
+        }
+    }
+
+    fun handleEditorBack() {
+        when {
+            linkEditorVisible || linkEditorRequest != null -> {
+                if (linkEditorRequest != null) linkEditorRequest = null
+                linkEditorDismissId += 1L
+            }
+
+            primaryFunctionMenuOpen -> {
+                primaryFunctionMenuOpen = false
+            }
+
+            quickBarDialogOpen -> {
+                // Let the sheet finish its dismiss animation before clearing state and restoring focus.
+                quickBarDialogOpen = false
+            }
+
+            editorMenuOpen -> {
+                editorMenuOpen = false
+            }
+
+            displaySettingsOpen -> {
+                displaySettingsOpen = false
+            }
+
+            formatToolbarExpanded -> {
+                formatToolbarExpanded = false
+            }
+
+            onBack != null -> {
+                commitPendingTitle()
+                session.binding.commitPendingPreview()
+                onBack()
+            }
+        }
     }
 
     fun moveQuickBarItem(
@@ -625,7 +874,7 @@ fun NativeArticleEditorHost(
                 if (!session.isReadOnlyRoom && currentQuickBarConfig.showFormatToolbar) {
                     formatToolbarExpanded = !formatToolbarExpanded
                 } else {
-                    displaySettingsOpen = true
+                    openDisplaySettings()
                 }
             }
 
@@ -646,27 +895,35 @@ fun NativeArticleEditorHost(
             }
 
             EditorQuickBarPrimaryFunction.HISTORY -> {
-                if (!session.isReadOnlyRoom) {
-                    commitEditorStateAndRun {
-                        if (activeRoomId == mainRoomId) {
-                            overlay = ArticleEditorOverlay.History
-                        } else {
-                            editorMenuOpen = true
-                        }
-                    }
+                if (session.isReadOnlyRoom) {
+                    openEditorMenu()
+                } else if (activeRoomId != mainRoomId) {
+                    openEditorMenu()
                 } else {
-                    editorMenuOpen = true
+                    commitEditorStateAndRun {}
+                    restoreEditorFocusAfterModal = keyboardVisible
+                    pendingOverlayAfterKeyboard = true
+                    launchAfterKeyboardHidden {
+                        pendingOverlayAfterKeyboard = false
+                        overlay = ArticleEditorOverlay.History
+                        if (restoreEditorFocusAfterModal) pendingFocusRestore = true
+                    }
                 }
             }
 
             EditorQuickBarPrimaryFunction.PROPOSALS -> {
-                commitEditorStateAndRun {
+                commitEditorStateAndRun {}
+                restoreEditorFocusAfterModal = keyboardVisible
+                pendingOverlayAfterKeyboard = true
+                launchAfterKeyboardHidden {
+                    pendingOverlayAfterKeyboard = false
                     overlay = ArticleEditorOverlay.Proposals(initialBranchId = activeProposalBranch?.id)
+                    if (restoreEditorFocusAfterModal) pendingFocusRestore = true
                 }
             }
 
             EditorQuickBarPrimaryFunction.TOOL_PANEL -> {
-                editorMenuOpen = true
+                openEditorMenu()
             }
         }
     }
@@ -743,36 +1000,51 @@ fun NativeArticleEditorHost(
         if (editorNotice != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
     val linkEditorPointerTracking = rememberUpdatedState(linkEditorVisible || linkEditorRequest != null)
 
-    val density = LocalDensity.current
-    val isImeDriven = isImeDrivenEditorPlatform()
-    val keyboardVisible =
-        if (isImeDriven) {
-            WindowInsets.ime.getBottom(density) > 0
-        } else {
-            true
-        }
     val showQuickBar = currentQuickBarConfig.showQuickBar && keyboardVisible
-    val showBottomChrome = !keyboardVisible
+    val hideChromeDuringModalTransition =
+        pendingOverlayAfterKeyboard ||
+            (
+                restoreEditorFocusAfterModal &&
+                    (quickBarDialogOpen || editorMenuOpen || displaySettingsOpen)
+            )
+    val showBottomChrome = !keyboardVisible && !hideChromeDuringModalTransition
     val showFormatToolbar =
         formatToolbarExpanded &&
             currentQuickBarConfig.showFormatToolbar &&
             !session.isReadOnlyRoom &&
             keyboardVisible
     val hasRoomBanner = session.isReadOnlyRoom || activeRoomId != mainRoomId
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navigationBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val contentTopPadding = statusBarTop + 96.dp + if (hasRoomBanner) 56.dp else 0.dp
+    val contentTopPadding =
+        maxOf(
+            statusBarTop + 96.dp,
+            with(density) { topOverlayBottomPx.toDp() } + 16.dp,
+        )
     val contentBottomPadding = navigationBarBottom + 96.dp
-    val quickBarBottomPadding = if (isImeDriven) 4.dp else 12.dp
+    val quickBarBottomPadding = if (usePureWriterChrome) 4.dp else 12.dp
     val noticeBottomPadding =
         when {
             showQuickBar -> 76.dp
-            showBottomChrome -> 96.dp
+            showBottomChrome -> navigationBarBottom + 96.dp
             else -> 24.dp
         }
-    val cursorDragEdgePx = with(density) { 72.dp.toPx() }
-    val cursorDragMaxStepPx = with(density) { 8.dp.toPx() }
-    val cursorDragBarReservePx = with(density) { 52.dp.toPx() }
+    val editorBackState = rememberNavigationEventState(NavigationEventInfo.None)
+
+    NavigationBackHandler(
+        state = editorBackState,
+        isBackEnabled =
+            usePureWriterChrome &&
+                (
+                    linkEditorVisible ||
+                        linkEditorRequest != null ||
+                        primaryFunctionMenuOpen ||
+                        quickBarDialogOpen ||
+                        editorMenuOpen ||
+                        displaySettingsOpen ||
+                        formatToolbarExpanded ||
+                        onBack != null
+                ),
+        onBackCompleted = ::handleEditorBack,
+    )
 
     LaunchedEffect(currentQuickBarConfig.primaryFunction) {
         if (currentQuickBarConfig.primaryFunction != EditorQuickBarPrimaryFunction.FORMAT_OPTIONS) {
@@ -788,39 +1060,68 @@ fun NativeArticleEditorHost(
     LaunchedEffect(showQuickBar) {
         if (!showQuickBar) {
             primaryFunctionMenuOpen = false
+            quickBarTopInRoot = null
             if (cursorDragActive) cancelCursorDrag()
         }
     }
-    LaunchedEffect(cursorDragActive, showQuickBar, session) {
+    LaunchedEffect(hasRoomBanner, showFormatToolbar) {
+        if (!hasRoomBanner && !showFormatToolbar) {
+            topOverlayBottomPx = 0f
+        }
+    }
+    LaunchedEffect(cursorDragActive, session) {
         if (!cursorDragActive) return@LaunchedEffect
         while (isActive) {
-            val localY = cursorDragPointerRoot.y - hostOriginInRoot.y
-            val height = hostSize.height.toFloat()
-            if (height > 0f) {
-                val barReserve = if (showQuickBar) cursorDragBarReservePx else 0f
-                val bottomEdge = height - barReserve
-                val delta =
-                    when {
-                        localY < cursorDragEdgePx -> {
-                            val ratio = ((cursorDragEdgePx - localY) / cursorDragEdgePx).coerceIn(0f, 1f)
-                            -cursorDragMaxStepPx * ratio
-                        }
-
-                        localY > bottomEdge - cursorDragEdgePx && localY < bottomEdge -> {
-                            val ratio = ((localY - (bottomEdge - cursorDragEdgePx)) / cursorDragEdgePx).coerceIn(0f, 1f)
-                            cursorDragMaxStepPx * ratio
-                        }
-
-                        else -> {
-                            0f
-                        }
-                    }
-                if (delta != 0f) {
-                    val consumed = editorScrollState.scrollBy(delta)
-                    if (consumed != 0f) updateCursorDragPreview(cursorDragPointerRoot)
-                }
+            withFrameNanos {}
+            // The drag may end before this effect is cancelled; never revive a cleared preview.
+            if (!cursorDragActive) break
+            val mapped = textGeometry.rawOffsetForRootPosition(cursorDragTracker.virtualRoot)
+            if (mapped != null && mapped != cursorDragPreviewOffset) {
+                cursorDragPreviewOffset = mapped
             }
-            delay(16L)
+        }
+    }
+    LaunchedEffect(session, usePureWriterChrome, keyboardVisible, bodyFocused) {
+        if (!usePureWriterChrome || !keyboardVisible || !bodyFocused) return@LaunchedEffect
+        snapshotFlow {
+            CaretVisibilityInput(
+                imeBottom = imeInsets.getBottom(density),
+                selection = session.binding.snapshot.selection,
+                quickBarTop = quickBarTopInRoot,
+                hostOriginY = hostOriginInRoot.y,
+                hostHeight = hostSize.height,
+            )
+        }.collectLatest {
+            ensureCaretAboveQuickBar()
+        }
+    }
+    LaunchedEffect(editorScrollState, usePureWriterChrome) {
+        if (!usePureWriterChrome) return@LaunchedEffect
+        var initial = true
+        snapshotFlow { editorScrollState.value }.collectLatest {
+            if (initial) {
+                initial = false
+                return@collectLatest
+            }
+            showPassiveScrollbar = true
+            delay(750L)
+            showPassiveScrollbar = false
+        }
+    }
+    LaunchedEffect(pendingFocusRestore, quickBarDialogOpen, editorMenuOpen, displaySettingsOpen, overlay) {
+        if (
+            pendingFocusRestore &&
+            !quickBarDialogOpen &&
+            !editorMenuOpen &&
+            !displaySettingsOpen &&
+            overlay == null
+        ) {
+            withFrameNanos {}
+            restoreLastEditorFocus()
+            withFrameNanos {}
+            keyboardController?.show()
+            pendingFocusRestore = false
+            restoreEditorFocusAfterModal = false
         }
     }
 
@@ -830,6 +1131,7 @@ fun NativeArticleEditorHost(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface)
                 .imePadding()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .onGloballyPositioned { coordinates ->
                     val origin = coordinates.positionInRoot()
                     val originOffset = IntOffset(origin.x.roundToInt(), origin.y.roundToInt())
@@ -870,8 +1172,24 @@ fun NativeArticleEditorHost(
                     modifier =
                         Modifier
                             .fillMaxSize()
+                            .onGloballyPositioned { scrollViewportCoordinates = it }
                             .pointerInput(session) {
-                                detectTapGestures { editorFocusRequester.requestFocus() }
+                                detectTapGestures { tapOffset ->
+                                    val rootPosition =
+                                        scrollViewportCoordinates
+                                            ?.takeIf { it.isAttached }
+                                            ?.localToRoot(tapOffset)
+                                    val rawOffset =
+                                        rootPosition?.let { textGeometry.rawOffsetForRootPosition(it) }
+                                    if (rawOffset != null) {
+                                        session.binding.commitPendingPreview()
+                                        session.binding.performCommand {
+                                            setSelection(rawOffset, rawOffset)
+                                        }
+                                    }
+                                    lastFocusedField = EditorFocusTarget.BODY
+                                    editorFocusRequester.requestFocus()
+                                }
                             }.verticalScroll(editorScrollState),
                 ) {
                     Column(
@@ -907,9 +1225,27 @@ fun NativeArticleEditorHost(
                                         fontWeight = FontWeight.Bold,
                                         textAlign = TextAlign.Center,
                                     ),
+                                keyboardOptions =
+                                    KeyboardOptions(
+                                        autoCorrectEnabled = false,
+                                        imeAction = ImeAction.Next,
+                                    ),
+                                onKeyboardAction =
+                                    KeyboardActionHandler {
+                                        lastFocusedField = EditorFocusTarget.BODY
+                                        editorFocusRequester.requestFocus()
+                                    },
                                 cursorBrush = SolidColor(style.colors.accent),
                                 lineLimits = TextFieldLineLimits.SingleLine,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(titleFocusRequester)
+                                        .onFocusChanged { state ->
+                                            if (state.isFocused) {
+                                                lastFocusedField = EditorFocusTarget.TITLE
+                                            }
+                                        },
                             )
                         }
                         TiptapNativeEditor(
@@ -923,6 +1259,7 @@ fun NativeArticleEditorHost(
                             focusRequester = editorFocusRequester,
                             geometry = textGeometry,
                             previewCursorOffset = cursorDragPreviewOffset,
+                            reserveTrailingGutter = false,
                             onShortcutKeyEvent = { event ->
                                 handleEditorQuickBarKeyEvent(
                                     event = event,
@@ -933,7 +1270,12 @@ fun NativeArticleEditorHost(
                                 )
                             },
                             onFocusChanged = { focused ->
-                                if (!focused) quickBarKeyTracker.clearShortcuts()
+                                bodyFocused = focused
+                                if (focused) {
+                                    lastFocusedField = EditorFocusTarget.BODY
+                                } else {
+                                    quickBarKeyTracker.clearShortcuts()
+                                }
                             },
                             onLinkClick =
                                 if (session.isWritable && !session.isReadOnlyRoom && currentQuickBarConfig.showFormatToolbar) {
@@ -1024,13 +1366,18 @@ fun NativeArticleEditorHost(
                         }
                     }
                 }
-                val viewportHeightPx = with(density) { maxHeight.roundToPx() }
-                HostEditorScrollbar(
-                    scrollState = editorScrollState,
-                    viewportHeightPx = viewportHeightPx,
-                    thumbColor = style.colors.muted.copy(alpha = 0.5f),
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(10.dp),
-                )
+                if (showPassiveScrollbar) {
+                    val viewportHeightPx = with(density) { maxHeight.roundToPx() }
+                    EditorScrollbar(
+                        scrollState = editorScrollState,
+                        viewportHeightPx = viewportHeightPx,
+                        thumbColor = style.colors.muted.copy(alpha = 0.35f),
+                        interactive = false,
+                        thumbInset = 1.dp,
+                        minThumbHeight = 32.dp,
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(4.dp),
+                    )
+                }
             }
             Row(
                 modifier =
@@ -1057,23 +1404,36 @@ fun NativeArticleEditorHost(
                 ) {
                     EditorFloatingTopCapsule(
                         badgeLabel = strings.articleEditorChromeBadge,
-                        onBadgeClick = { displaySettingsOpen = true },
-                        onMoreClick = { editorMenuOpen = true },
+                        onBadgeClick = { openDisplaySettings() },
+                        onMoreClick = { openEditorMenu() },
                         badgeCount = proposalAttentionCount,
                     )
                     EditorCursorPositionCounter(
                         binding = session.binding,
-                        previewCursorOffset = cursorDragPreviewOffset,
                     )
                 }
             }
+            val overlayContentVisible = hasRoomBanner || showFormatToolbar
             Column(
                 modifier =
                     Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(top = 94.dp, start = 12.dp, end = 12.dp),
+                        .padding(top = 94.dp, start = 12.dp, end = 12.dp)
+                        .then(
+                            if (overlayContentVisible) {
+                                Modifier.onGloballyPositioned { coordinates ->
+                                    val bottom =
+                                        coordinates.positionInRoot().y +
+                                            coordinates.size.height -
+                                            hostOriginInRoot.y
+                                    if (topOverlayBottomPx != bottom) topOverlayBottomPx = bottom
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -1170,7 +1530,7 @@ fun NativeArticleEditorHost(
                                 .ifBlank { session.title }
                                 .ifBlank { strings.articleEditorChromeUntitled },
                         checkpointText = checkpointText,
-                        onClick = { editorMenuOpen = true },
+                        onClick = { openEditorMenu() },
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     EditorFloatingAddButton(
@@ -1179,8 +1539,8 @@ fun NativeArticleEditorHost(
                         canPublish = canPublish,
                         onSaveVersion = { commitEditorStateAndRun(onSaveVersion) },
                         onPublish = { commitEditorStateAndRun(onPublish) },
-                        onOpenDisplaySettings = { displaySettingsOpen = true },
-                        onOpenMenu = { editorMenuOpen = true },
+                        onOpenDisplaySettings = { openDisplaySettings() },
+                        onOpenMenu = { openEditorMenu() },
                     )
                 }
             }
@@ -1190,34 +1550,25 @@ fun NativeArticleEditorHost(
                     primaryFunction = currentQuickBarConfig.primaryFunction,
                     onPrimaryExecute = ::runPrimaryFunction,
                     onPrimaryLongClick = { primaryFunctionMenuOpen = true },
-                    onCursorDragStart = { rootPosition ->
-                        cursorDragActive = true
-                        cursorDragPointerRoot = rootPosition
-                        updateCursorDragPreview(rootPosition)
-                    },
-                    onCursorDragMove = { rootPosition ->
-                        if (cursorDragActive) {
-                            cursorDragPointerRoot = rootPosition
-                            updateCursorDragPreview(rootPosition)
-                        }
-                    },
+                    onCursorDragStart = { rootPosition -> startCursorDrag(rootPosition) },
+                    onCursorDragMove = { rootPosition -> moveCursorDrag(rootPosition) },
                     onCursorDragEnd = { finishCursorDrag() },
                     onExecute = ::runQuickBarItem,
-                    onAdd = {
-                        quickBarEditingItem = null
-                        quickBarDialogOpen = true
-                    },
-                    onEdit = { item ->
-                        quickBarEditingItem = item
-                        quickBarDialogOpen = true
-                    },
+                    onAdd = { openQuickBarItemDialog(null) },
+                    onEdit = { item -> openQuickBarItemDialog(item) },
                     modifier =
                         Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(bottom = quickBarBottomPadding),
+                            .padding(bottom = quickBarBottomPadding)
+                            .onGloballyPositioned { coordinates ->
+                                val top = coordinates.positionInRoot().y
+                                if (quickBarTopInRoot != top) quickBarTopInRoot = top
+                            },
                     writable = session.isWritable,
                     onRestoreEditorFocus = { editorFocusRequester.requestFocus() },
+                    scrollState = quickBarScrollState,
+                    canStartCursorDrag = { session.binding.snapshot.selection.isCollapsed },
                 )
             }
         } else {
@@ -1648,7 +1999,9 @@ fun NativeArticleEditorHost(
             editorFocusRequester = editorFocusRequester,
         )
         if (usePureWriterChrome && primaryFunctionMenuOpen && showQuickBar) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val menuMaxHeight =
+                    (maxHeight - quickBarBottomPadding - 82.dp).coerceAtLeast(120.dp)
                 Box(
                     modifier =
                         Modifier
@@ -1664,93 +2017,71 @@ fun NativeArticleEditorHost(
                         if (function != currentQuickBarConfig.primaryFunction) {
                             updateQuickBarConfig(currentQuickBarConfig.copy(primaryFunction = function))
                         }
-                        editorFocusRequester.requestFocus()
+                        restoreLastEditorFocus()
                     },
                     modifier =
                         Modifier
                             .align(Alignment.BottomStart)
-                            .padding(start = 12.dp, bottom = quickBarBottomPadding + 58.dp),
+                            .padding(start = 12.dp, bottom = quickBarBottomPadding + 58.dp)
+                            .heightIn(max = menuMaxHeight),
                 )
             }
         }
     }
 
-    if (quickBarDialogOpen) {
-        if (usePureWriterChrome) {
-            val editingItem = quickBarEditingItem
-            val editingIndex =
-                editingItem?.let { item ->
-                    currentQuickBarConfig.items.indexOfFirst { it.id == item.id }
-                } ?: -1
-            PureWriterQuickBarItemDialog(
-                initial = editingItem,
-                canMoveLeft = editingIndex > 0,
-                canMoveRight = editingIndex >= 0 && editingIndex < currentQuickBarConfig.items.lastIndex,
-                onDismiss = {
-                    quickBarDialogOpen = false
-                    quickBarEditingItem = null
-                    editorFocusRequester.requestFocus()
-                },
-                onSave = { item ->
-                    val nextItems =
-                        if (quickBarEditingItem == null) {
-                            currentQuickBarConfig.items + item
-                        } else {
-                            currentQuickBarConfig.items.map { existing ->
-                                if (existing.id == item.id) item else existing
-                            }
-                        }
-                    updateQuickBarConfig(currentQuickBarConfig.copy(items = nextItems))
-                    quickBarDialogOpen = false
-                    quickBarEditingItem = null
-                    editorFocusRequester.requestFocus()
-                },
-                onMove = { delta ->
-                    val item = quickBarEditingItem
-                    if (item != null) {
-                        moveQuickBarItem(item, delta)
-                    }
-                },
-                onDelete = {
-                    val item = quickBarEditingItem
-                    if (item != null) {
-                        deleteQuickBarItem(item)
-                    }
-                    quickBarDialogOpen = false
-                    quickBarEditingItem = null
-                    editorFocusRequester.requestFocus()
-                },
-            )
-        } else {
-            EditorQuickBarItemDialog(
-                initial = quickBarEditingItem,
-                onDismiss = {
-                    quickBarDialogOpen = false
-                    quickBarEditingItem = null
-                    editorFocusRequester.requestFocus()
-                },
-                onSave = { item ->
-                    val nextItems =
-                        if (quickBarEditingItem == null) {
-                            currentQuickBarConfig.items + item
-                        } else {
-                            currentQuickBarConfig.items.map { existing ->
-                                if (existing.id == item.id) item else existing
-                            }
-                        }
-                    updateQuickBarConfig(currentQuickBarConfig.copy(items = nextItems))
-                    quickBarDialogOpen = false
-                    quickBarEditingItem = null
-                    editorFocusRequester.requestFocus()
-                },
-            )
-        }
-    }
-
     if (usePureWriterChrome) {
+        val editingItem = quickBarEditingItem
+        val editingIndex =
+            editingItem?.let { item ->
+                currentQuickBarConfig.items.indexOfFirst { it.id == item.id }
+            } ?: -1
+        PureWriterQuickBarItemDialog(
+            initial = editingItem,
+            canMoveLeft = editingIndex > 0,
+            canMoveRight = editingIndex >= 0 && editingIndex < currentQuickBarConfig.items.lastIndex,
+            show = quickBarDialogOpen,
+            onDismiss = { quickBarDialogOpen = false },
+            onDismissFinished = {
+                quickBarEditingItem = null
+                scheduleFocusRestoreIfNeeded()
+            },
+            onSave = { item ->
+                val nextItems =
+                    if (quickBarEditingItem == null) {
+                        currentQuickBarConfig.items + item
+                    } else {
+                        currentQuickBarConfig.items.map { existing ->
+                            if (existing.id == item.id) item else existing
+                        }
+                    }
+                updateQuickBarConfig(currentQuickBarConfig.copy(items = nextItems))
+                quickBarDialogOpen = false
+            },
+            onMove = { delta ->
+                val item = quickBarEditingItem
+                if (item != null) {
+                    moveQuickBarItem(item, delta)
+                }
+            },
+            onDelete = {
+                val item = quickBarEditingItem
+                if (item != null) {
+                    deleteQuickBarItem(item)
+                }
+                quickBarDialogOpen = false
+            },
+        )
         EditorActionMenuSheet(
             show = editorMenuOpen,
             onDismiss = { editorMenuOpen = false },
+            onDismissFinished = {
+                val action = pendingMenuAction
+                pendingMenuAction = null
+                if (action != null) {
+                    action()
+                }
+                scheduleFocusRestoreIfNeeded()
+            },
             canEdit = !session.isReadOnlyRoom,
             canSave = canSave,
             canPublish = canPublish,
@@ -1765,29 +2096,72 @@ fun NativeArticleEditorHost(
                 } else {
                     0
                 },
-            onSaveVersion = { commitEditorStateAndRun(onSaveVersion) },
-            onPublish = { commitEditorStateAndRun(onPublish) },
+            onSaveVersion = {
+                pendingMenuAction = { commitEditorStateAndRun(onSaveVersion) }
+            },
+            onPublish = {
+                pendingMenuAction = { commitEditorStateAndRun(onPublish) }
+            },
             onHistory = {
-                commitEditorStateAndRun {
-                    if (activeRoomId == mainRoomId) {
-                        overlay = ArticleEditorOverlay.History
+                pendingMenuAction = {
+                    commitEditorStateAndRun {
+                        if (activeRoomId == mainRoomId) {
+                            overlay = ArticleEditorOverlay.History
+                        }
                     }
                 }
             },
             onProposals = {
-                commitEditorStateAndRun {
-                    overlay = ArticleEditorOverlay.Proposals(initialBranchId = activeProposalBranch?.id)
+                pendingMenuAction = {
+                    commitEditorStateAndRun {
+                        overlay =
+                            ArticleEditorOverlay.Proposals(
+                                initialBranchId = activeProposalBranch?.id,
+                            )
+                    }
                 }
             },
-            onDisplaySettings = { displaySettingsOpen = true },
-            onBack = onBack?.let { back -> { commitEditorStateAndRun(back) } },
+            onDisplaySettings = {
+                pendingMenuAction = { displaySettingsOpen = true }
+            },
+            onBack =
+                onBack?.let { back ->
+                    {
+                        restoreEditorFocusAfterModal = false
+                        pendingMenuAction = { commitEditorStateAndRun(back) }
+                    }
+                },
         )
         EditorDisplaySettingsSheet(
             show = displaySettingsOpen,
             onDismiss = { displaySettingsOpen = false },
+            onDismissFinished = { scheduleFocusRestoreIfNeeded() },
             config = currentQuickBarConfig,
             showFormatToggle = !session.isReadOnlyRoom,
             onConfigChange = ::updateQuickBarConfig,
+        )
+    } else if (quickBarDialogOpen) {
+        EditorQuickBarItemDialog(
+            initial = quickBarEditingItem,
+            onDismiss = {
+                quickBarDialogOpen = false
+                quickBarEditingItem = null
+                editorFocusRequester.requestFocus()
+            },
+            onSave = { item ->
+                val nextItems =
+                    if (quickBarEditingItem == null) {
+                        currentQuickBarConfig.items + item
+                    } else {
+                        currentQuickBarConfig.items.map { existing ->
+                            if (existing.id == item.id) item else existing
+                        }
+                    }
+                updateQuickBarConfig(currentQuickBarConfig.copy(items = nextItems))
+                quickBarDialogOpen = false
+                quickBarEditingItem = null
+                editorFocusRequester.requestFocus()
+            },
         )
     }
 
@@ -2015,12 +2389,11 @@ private fun EditorTitlePlaceholder(
 @Composable
 private fun EditorCursorPositionCounter(
     binding: TiptapEditorBinding,
-    previewCursorOffset: Int?,
     modifier: Modifier = Modifier,
 ) {
     val snapshot = binding.snapshot
     val totalCharacters = snapshot.document.text.length
-    val cursorPosition = (previewCursorOffset ?: snapshot.selection.focus).coerceIn(0, totalCharacters)
+    val cursorPosition = snapshot.selection.focus.coerceIn(0, totalCharacters)
     EditorFloatingCursorCounter(
         cursorPosition = cursorPosition,
         totalCharacters = totalCharacters,

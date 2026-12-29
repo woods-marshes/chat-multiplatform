@@ -51,6 +51,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -62,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.github.woodsmarshes.chat.core.ui.theme.isMiuixTheme
+import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
 import top.yukonga.miuix.kmp.window.WindowDialog
@@ -306,9 +310,15 @@ fun AppPullToRefreshBox(
     }
 }
 
+private const val IME_HIDE_TIMEOUT_MILLIS = 600L
+
 /**
  * Dual-style BottomSheet: renders Miuix's [WindowBottomSheet] in Miuix mode
  * and Material 3's [ModalBottomSheet] in M3 mode.
+ *
+ * On Android, mounting either sheet while the IME is visible steals focus and makes the
+ * keyboard collapse after the sheet appears. Wait for the keyboard to finish hiding before
+ * mounting a newly shown sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -317,12 +327,40 @@ fun AppModalBottomSheet(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
+    onDismissFinished: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val ime = rememberImeSheetAnimation()
+    val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var imeReady by remember { mutableStateOf(false) }
+
+    LaunchedEffect(show) {
+        if (!show) {
+            imeReady = false
+            return@LaunchedEffect
+        }
+        if (ime.isActive) {
+            imeReady = false
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+            withTimeoutOrNull(IME_HIDE_TIMEOUT_MILLIS) {
+                ime.awaitHidden(density)
+            }
+        }
+        imeReady = true
+    }
+
+    val sheetShown = show && imeReady
+    val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
+    val currentOnDismissFinished by rememberUpdatedState(onDismissFinished)
+
     if (isMiuixTheme()) {
         WindowBottomSheet(
-            show = show,
-            onDismissRequest = onDismissRequest,
+            show = sheetShown,
+            onDismissRequest = currentOnDismissRequest,
+            onDismissFinished = { currentOnDismissFinished?.invoke() },
             modifier = modifier,
             title = title,
         ) {
@@ -336,26 +374,61 @@ fun AppModalBottomSheet(
         }
     } else {
         val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
-        var isMounted by remember { mutableStateOf(show) }
+        var isMounted by remember { mutableStateOf(false) }
+        var hasShown by remember { mutableStateOf(false) }
+        var finishPending by remember { mutableStateOf(false) }
 
-        // Hide in the effect's own coroutine: a new `show` value or leaving composition
-        // cancels the pending hide before it can unmount the sheet.
-        LaunchedEffect(show) {
-            if (show) {
-                isMounted = true
+        LaunchedEffect(sheetState) {
+            snapshotFlow { sheetState.isVisible || sheetState.targetValue != SheetValue.Hidden }
+                .collect { visible ->
+                    if (visible) hasShown = true
+                }
+        }
+
+        // Hide in the effect's own coroutine: a new `sheetShown` value or leaving composition
+        // cancels the pending hide before it can unmount or finish the sheet.
+        LaunchedEffect(sheetShown) {
+            if (sheetShown) {
+                if (isMounted) {
+                    // A hide was cancelled mid-flight; the sheet's own show effect already ran.
+                    sheetState.show()
+                } else {
+                    isMounted = true
+                }
             } else if (isMounted) {
+                if (sheetState.isVisible || sheetState.targetValue != SheetValue.Hidden) {
+                    hasShown = true
+                }
                 sheetState.hide()
                 if (!sheetState.isVisible) {
                     isMounted = false
+                    if (hasShown) {
+                        finishPending = true
+                        hasShown = false
+                    }
                 }
+            }
+        }
+
+        // Report dismissal only after the recomposition that unmounted the sheet was applied.
+        LaunchedEffect(isMounted, finishPending) {
+            if (!isMounted && finishPending) {
+                finishPending = false
+                currentOnDismissFinished?.invoke()
             }
         }
 
         if (isMounted) {
             ModalBottomSheet(
                 onDismissRequest = {
-                    isMounted = false
-                    onDismissRequest()
+                    if (isMounted) {
+                        isMounted = false
+                        if (hasShown) {
+                            finishPending = true
+                            hasShown = false
+                        }
+                    }
+                    currentOnDismissRequest()
                 },
                 modifier = modifier,
                 sheetState = sheetState,

@@ -64,6 +64,13 @@ kotlin {
             }
         }
 
+        jvmTest {
+            dependencies {
+                implementation(libs.compose.ui.test)
+                implementation(libs.compose.ui.test.junit4)
+            }
+        }
+
         matching { it.name == "androidMain" }.configureEach {
             dependencies {
                 implementation(libs.androidx.activity.compose)

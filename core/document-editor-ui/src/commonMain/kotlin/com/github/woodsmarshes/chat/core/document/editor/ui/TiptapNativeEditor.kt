@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.Text
@@ -59,6 +60,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -134,6 +136,7 @@ fun TiptapNativeEditor(
     onLinkClick: ((TiptapMark.Link) -> Unit)? = null,
     geometry: EditorTextGeometry? = null,
     previewCursorOffset: Int? = null,
+    reserveTrailingGutter: Boolean = true,
 ) {
     val currentShortcutKeyEvent = rememberUpdatedState(onShortcutKeyEvent)
     val currentOnLinkClick = rememberUpdatedState(onLinkClick)
@@ -179,7 +182,11 @@ fun TiptapNativeEditor(
                 .toPx()
         }
     val textEndPadding =
-        with(density) { (EDITOR_SCROLLBAR_GUTTER_DP.dp.toPx() + codeEndPaddingPx).toDp() }
+        if (reserveTrailingGutter) {
+            with(density) { (EDITOR_SCROLLBAR_GUTTER_DP.dp.toPx() + codeEndPaddingPx).toDp() }
+        } else {
+            0.dp
+        }
     val codeTokenCache = remember { TiptapCodeTokenCache() }
     val codeTokens: (String, String?) -> List<TiptapCodeToken> =
         remember(codeTokenCache) { { code, language -> codeTokenCache.tokenize(code, language) } }
@@ -614,7 +621,7 @@ fun TiptapNativeEditor(
                                         plan = plan,
                                         layout = layout,
                                         rawOffset = previewOffset,
-                                        color = style.colors.accent,
+                                        color = style.colors.content,
                                         density = density,
                                         visibleTopPx = scroll,
                                         visibleBottomPx = scroll + size.height,
@@ -666,6 +673,11 @@ fun TiptapNativeEditor(
             readOnly = readOnly,
             inputTransformation = binding.inputTransformation,
             textStyle = style.body,
+            keyboardOptions =
+                KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                ),
             cursorBrush = SolidColor(style.colors.accent),
             lineLimits = TextFieldLineLimits.MultiLine(),
             outputTransformation = outputTransformation,

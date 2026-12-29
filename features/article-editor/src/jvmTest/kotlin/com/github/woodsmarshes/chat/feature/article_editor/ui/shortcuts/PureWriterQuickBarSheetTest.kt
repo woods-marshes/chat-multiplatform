@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -101,6 +104,43 @@ class PureWriterQuickBarSheetTest {
             assertTrue(savedFunction.iconOnly)
             assertEquals("", savedFunction.title)
             assertEquals(0, dismissed)
+        }
+
+    @Test
+    fun sheetVisibilityAndDismissFinishedAreForwarded() =
+        runComposeUiTest {
+            var show by mutableStateOf(true)
+            var finished = 0
+            setContent {
+                CompositionLocalProvider(
+                    LocalThemeConfig provides ThemeConfig(themeBrand = ThemeBrand.MATERIAL3),
+                ) {
+                    MaterialTheme {
+                        Box(modifier = Modifier.width(420.dp)) {
+                            PureWriterQuickBarItemDialog(
+                                initial = quickBarText("item-1", "——", "破折号"),
+                                show = show,
+                                onDismiss = {},
+                                onDismissFinished = { finished++ },
+                                onSave = {},
+                            )
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            onNodeWithText(ZhStrings.editorQuickBarDialogEdit).assertIsDisplayed()
+            assertEquals(0, finished)
+
+            show = false
+            waitForIdle()
+            onNodeWithText(ZhStrings.editorQuickBarDialogEdit).assertDoesNotExist()
+            assertEquals(1, finished)
+
+            show = true
+            waitForIdle()
+            onNodeWithText(ZhStrings.editorQuickBarDialogEdit).assertIsDisplayed()
+            assertEquals(1, finished)
         }
 
     @Test

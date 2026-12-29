@@ -1,6 +1,6 @@
 # 编辑器 Pure Writer 风格 UX 改造计划
 
-> 状态：进行中。范围：Compose 原生文章编辑器（Android + Desktop，共用 `commonMain`），以及 Android 真机联调。
+> 状态：Android 触屏/IME 深度修复已完成并真机验证（2026-12-29）。范围：Compose 原生文章编辑器（Android + Desktop，共用 `commonMain`），以及 Android 真机联调。
 > 目标：对齐纯纯写作（`com.drakeet.purewriter` v34.3.1）的触屏/IME 双态极简体验，并保留本项目已有的协作、历史、提案、发布与自定义快捷栏能力。
 
 ## 1. 纯纯写作实测结论（2026-12-28 真机 1080x2460）
@@ -192,3 +192,72 @@
 - 不修改无关业务；不破坏现有历史/提案/只读/恢复逻辑。
 - 继续使用 `AppModalBottomSheet` / `AppTooltip` 等双主题组件；避免硬编码中文；新增字符串必须进 `strings.xml`。
 - 保留 `EditorVisibilityControlsTest` 对现有 `EditorVisibilityButtons` 的覆盖（组件继续存在并在显示设置面板中使用或保留）。
+
+## 6. 2026-12-29 Android 触屏 / IME 深度修复（真机实测）
+
+### 6.1 底部弹窗与 IME 协同
+- `AppModalBottomSheet`（`core/ui`）新增可选参数 `onDismissFinished` 与 IME 网关：
+  - 新增 `rememberImeSheetAnimation()` expect/actual（Android 读取 `WindowInsets.ime` / `imeAnimationTarget` / `isImeVisible`；JVM/Web 为 no-op）。
+  - 当 `show=true` 且 IME 活跃时：先 `clearFocus(force=true)` + `keyboardController.hide()`，等待当前/目标 IME inset 归零（600ms 超时兜底）后再挂载 M3 `ModalBottomSheet` / Miuix `WindowBottomSheet`，避免 Sheet 先弹出、键盘后落下的双模态叠加。
+  - M3 分支在 `sheetState.hide()` 完成且弹窗卸载后恰好触发一次 `onDismissFinished`；Miuix 分支透传 `WindowBottomSheet.onDismissFinished`；离开组合或从未显示不触发。
+- 快捷项编辑面板、编辑器菜单、显示设置 Sheet 均透传 `show` / `onDismissFinished`；Host 在面板真正退场后清理编辑项并恢复上一次输入框（标题/正文）的焦点与键盘（`withFrameNanos` 延后请求焦点，再 `keyboardController.show()`）。
+- 菜单项触发的「显示设置 / 版本历史 / 协作提案 / 返回」改为 `pendingMenuAction`，等待菜单 Sheet 完全退场后再串行打开目标，避免双层 Sheet/Dialog 重叠。
+- 从快捷栏主功能打开历史/提案时同样先等键盘收起再展示目标覆盖层，退场后恢复原焦点。
+- 过渡期间（`restoreEditorFocusAfterModal && 面板打开` 或等待覆盖层打开）隐藏左下/右下文档胶囊，消除键盘落下与 Sheet 出现之间闪现底栏的闪烁。
+- 真机帧序列验证：长按快捷项 → 键盘先收起（无底栏闪烁）→ 编辑 Sheet 出现；返回关闭 Sheet → 原正文焦点与 IME 自动恢复；从标题聚焦打开菜单/显示设置 → 关闭后标题焦点与 IME 恢复（键盘 Next 动作键保持）。
+
+### 6.2 移动光标（触摸板模型）
+- 快捷栏「移动光标」项：
+  - 拖动开始时以旧光标根坐标初始化虚拟指针（不再以手指位置为起点）；手指与光标保持距离。
+  - 拖动开始/触发长按归还 `HapticFeedbackType.LongPress` 触觉；`MOVE_CURSOR` 补齐无障碍 `onClick` 语义（点击恢复编辑焦点）。
+  - 选区非折叠时通过 `canStartCursorDrag` 禁止起拖（把横滑让给快捷栏），与纯纯写作一致。
+- 拖拽期间旧光标（蓝色 BasicTextField 光标）保留闪烁；新光标由 `TiptapNativeEditor` 绘制为不闪烁的深色粗竖条（`style.colors.content`，3dp），与旧光标明显区分；右上计数不再显示预览值，松手提交选区后才更新（修正原计划中「拖拽中实时显示预览位置」）。
+- 垂直移动按速度动态加速（`CursorDragMath.kt`）：
+  - `verticalGain = (0.2 + speedDpPerSec * 0.04).coerceIn(1, 2.5)`，速度用 0.65/0.35 EMA 平滑（与纯纯写作实测慢速约 1×、中速约 1.8–2.3×、快速上限约 2.5× 对齐）；水平 1:1 并夹在正文宽度内。
+  - 光标可被手指带到 IME 上方任意位置（拖拽流由快捷栏项持续捕获）；仅当虚拟光标越过顶部阈值（状态栏 + 108dp）或底部阈值（快捷栏顶部 − 16dp）时才通过 `dispatchRawDelta` 滚动页面，并在阈值处固定光标；未触边时页面不滚动。
+  - 松手时用最新布局解析虚拟光标根坐标为 raw offset 并 `setSelection`；帧循环在清理预览前检查 `cursorDragActive`，修复松手后预览竖条残影的竞态。
+- 真机验证：
+  - 慢/中速上滑：旧蓝色光标停在原处闪烁，深色粗竖条平滑移动，计数保持原值；松手变回蓝色光标并更新计数。
+  - 向下拖到 IME 区域：光标向下移动、接近底部阈值固定并滚动页面，松手落点正确。
+  - 向上拖到顶部阈值：页面反向滚动显示更早内容，松手选区和计数正确。
+  - 松手后无深色残影；IME 与快捷栏保持显示。
+
+### 6.3 输入法弹出后的光标抬升
+- Host 通过 `snapshotFlow` 监听 `imeInsets.getBottom`、`binding.snapshot.selection`、快捷栏顶部根坐标、Host 位置/高度；仅当 `usePureWriterChrome && keyboardVisible && bodyFocused` 时执行 `ensureCaretAboveQuickBar()`。
+- 目标：让光标行底部位于「快捷栏顶部 − 8dp − 2 × 行高（光标包围盒高度）」之上；低于该线则 `editorScrollState.scrollTo` 上滚，高于顶部安全线（状态栏 + 96dp）则下滚；最多两帧修正。
+- 快捷栏在 `onGloballyPositioned` 记录顶部根坐标，隐藏时清空；点击正文、点击底部行、换行输入、由无键盘变为有键盘时都会触发。
+- 真机验证：点击接近 IME/快捷栏的底部文字后，目标行停在快捷栏上方并额外露出约两行文本（光标行下方可见一整行 + 下一行的大部分），不再被快捷栏遮挡。
+
+### 6.4 滚动条与正文宽度
+- Android 触屏不再使用 10dp 全高可拖拽滚动条（避免误触与挤占宽度）；改为仅在滚动时出现的 4dp 宽、`alpha=0.35`、不可交互、无无障碍语义的自动淡出指示器（750ms 后消失）。
+- `EditorScrollbar` 新增 `interactive`、`thumbInset`、`minThumbHeight` 参数；桌面默认值不变、仍可拖拽。
+- `TiptapNativeEditor` 新增 `reserveTrailingGutter: Boolean = true`；Android 传 `false`，移除正文/代码块尾部永久 28dp gutter，正文与标题左右边距对称；桌面保持原有 gutter。
+
+### 6.5 其他一并修复的体验问题
+- **空白点击**：滚动容器空白区域点击用 `EditorTextGeometry.rawOffsetForRootPosition` 先移动光标到点击位置再聚焦；真机点击文末空白处，光标移到 302/302。
+- **系统返回键**：Android 纯写作分支接入 `NavigationBackHandler`：依次关闭链接浮层 → 主功能菜单 → 快捷项面板 → 编辑器菜单 → 显示设置 → 格式栏；否则提交标题与未提交预览后执行 `onBack`。真机验证返回两次：先收键盘，再回到作者预览且正文草稿完整。
+- **顶部遮罩不挡标题**：实测顶部覆盖层（房间横幅/格式工具栏）底部根坐标并动态提升正文 `topPadding`（至少 16dp 间距）；展开格式工具栏后标题自动下移，不再被工具栏遮挡；收起后恢复。
+- **主功能菜单小视口适配**：`BoxWithConstraints` 限制菜单最大高度（快捷栏上方可用空间），内部可滚动，极小高度/横屏不再裁切顶部。
+- **焦点与输入类型**：
+  - 标题 `BasicTextField` 接入 `FocusRequester`/`onFocusChanged`；正文与标题均关闭 `autoCorrectEnabled`（正文另设 `KeyboardCapitalization.None`）；标题 `ImeAction.Next`，键盘 Next 直接聚焦正文。
+  - Host 记录 `lastFocusedField`（标题/正文），Sheet 退场后按来源恢复实际输入框。
+- **快捷栏滚动状态**：`PureWriterQuickBar` 新增可注入 `scrollState`，由 Host 持有 `rememberScrollState()`，Sheet 开关或重组后不回到开头；`PointerEventType.Scroll` 滚轮横向滚动保留。
+- **底栏/提示安全区**：无键盘态底部提示 `noticeBottomPadding = navigationBarBottom + 96dp`；左下文档胶囊/右下 + 仍保留导航栏与手势条空间。
+- **链接编辑浮层**：宽度改为 `min(320dp, 宿主宽度 - 左右边距)`，并根据实测高度在锚点下方放不下时翻转到上方/夹紧在宿主内，避免靠底部链接被裁切。
+- **横屏挖孔安全区**：Host 根布局应用 `WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)` 内边距，横屏/挖孔屏内容与悬浮胶囊不贴入切口（竖屏无影响）。
+- **键盘可见性计算**：`keyboardVisible` 改为 `derivedStateOf` 并仅在 `usePureWriterChrome` 时读取 IME inset，避免每帧 IME 动画引发整棵重组；非纯写作（桌面）恒为 true，保持原界面行为。
+
+### 6.6 测试与验证记录
+- 新增/更新测试：
+  - `core/ui/.../AppModalBottomSheetTest.kt`（5 例：M3/Miuix 显示隐藏、`onDismissFinished` 单次触发、离开组合/未显示不触发）。
+  - `core/document-editor-ui/.../EditorTextGeometryTest.kt`（caret bounds 与编辑器根坐标 bounds）；新增 `EditorScrollbarPassiveTest.kt`（非交互滚动条不暴露语义）。
+  - `features/article-editor/.../CursorDragMathTest.kt`（4 例：速度增益与上限、EMA 平滑、水平夹紧、越界才滚动）；
+  - `PureWriterQuickBarLayoutTest.kt` 新增选区保护禁止起拖、无障碍点击、提升 `ScrollState` 持久化 3 例；`PureWriterQuickBarSheetTest.kt` 新增 `show/onDismissFinished` 透传 1 例。
+- 执行命令结果（全部通过）：
+  - `./gradlew.bat :core:ui:spotlessApply :core:document-editor-ui:spotlessApply :features:article-editor:spotlessApply :core:ui:spotlessCheck :core:document-editor-ui:spotlessCheck :features:article-editor:spotlessCheck :core:ui:jvmTest :core:document-editor-ui:jvmTest :features:article-editor:jvmTest :desktopApp:compileKotlin`
+  - JS/Wasm/Web 编译：`:core:document-editor-ui:compileKotlinJs/WasmJs`、`:features:article-editor:compileKotlinJs/WasmJs`、`:core:ui:compileKotlinJs/WasmJs`、`:composeApp:compileKotlinJs/WasmJs`、`:web:compileKotlinJs`
+  - `:androidApp:assembleDebug -PenableAndroid=true` + `adb install -r`（同 debug 签名，保留登录态）。
+- 真机（6T4TBID6EEQG7T5D，1080×2460，Android 16）：
+  - 本轮用 `我的 → Untitled 草稿 → 作者预览 → 编辑` 进入本地草稿做离线交互验证（当时远程 VPS 在设备端偶发超时）。
+  - 帧序列与截图素材存放于本地临时目录 `pw-exp` / `mc*-*.png`；未修改任何已发布文章。
+- 桌面端：`EditorQuickBar` / `EditorQuickBarItemDialog`、`Scaffold + ChatTopAppBar`、常驻格式栏、底部状态行与计数均未改动布局；桌面 Applicable 测试与 `:desktopApp:compileKotlin` 通过。

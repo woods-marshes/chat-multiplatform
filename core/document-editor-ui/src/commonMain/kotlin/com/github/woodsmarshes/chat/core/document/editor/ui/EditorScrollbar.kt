@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
@@ -47,70 +48,91 @@ internal fun editorScrollbarGeometry(
     )
 }
 
-/** Draggable vertical scrollbar bound to an editor viewport's [ScrollState]. */
+/**
+ * Vertical scrollbar bound to an editor viewport's [ScrollState].
+ *
+ * When [interactive] is false it acts as a passive overlay indication only and never consumes
+ * pointer input or exposes accessibility actions.
+ */
 @Composable
 fun EditorScrollbar(
     scrollState: ScrollState,
     viewportHeightPx: Int,
     thumbColor: Color,
     modifier: Modifier = Modifier,
+    interactive: Boolean = true,
+    thumbInset: Dp = 2.dp,
+    minThumbHeight: Dp = 28.dp,
 ) {
     val currentViewportHeight by rememberUpdatedState(viewportHeightPx)
+    val pointerModifier =
+        if (interactive) {
+            Modifier.pointerInput(scrollState) {
+                val minThumbPx = minThumbHeight.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val geometry =
+                        editorScrollbarGeometry(
+                            viewportHeightPx = currentViewportHeight,
+                            maxScroll = scrollState.maxValue,
+                            scrollValue = scrollState.value,
+                            minThumbPx = minThumbPx,
+                        ) ?: return@awaitEachGesture
+                    if (geometry.trackRangePx <= 0f) return@awaitEachGesture
+                    val onThumb =
+                        down.position.y in geometry.thumbTopPx..(geometry.thumbTopPx + geometry.thumbHeightPx)
+                    val grabOffset =
+                        if (onThumb) {
+                            down.position.y - geometry.thumbTopPx
+                        } else {
+                            geometry.thumbHeightPx / 2f
+                        }
+                    down.consume()
+                    if (!onThumb) {
+                        val targetTop = (down.position.y - grabOffset).coerceIn(0f, geometry.trackRangePx)
+                        val target = ((targetTop / geometry.trackRangePx) * geometry.maxScroll).roundToInt()
+                        scrollState.dispatchRawDelta((target - scrollState.value).toFloat())
+                    }
+                    drag(down.id) { change ->
+                        change.consume()
+                        val current = scrollState.maxValue
+                        val updated =
+                            editorScrollbarGeometry(
+                                viewportHeightPx = currentViewportHeight,
+                                maxScroll = current,
+                                scrollValue = scrollState.value,
+                                minThumbPx = minThumbPx,
+                            ) ?: return@drag
+                        if (updated.trackRangePx <= 0f) return@drag
+                        val newThumbTop = (change.position.y - grabOffset).coerceIn(0f, updated.trackRangePx)
+                        val target = ((newThumbTop / updated.trackRangePx) * updated.maxScroll).roundToInt()
+                        scrollState.dispatchRawDelta((target - scrollState.value).toFloat())
+                    }
+                }
+            }
+        } else {
+            Modifier
+        }
+    val semanticsModifier =
+        if (interactive) {
+            Modifier.semantics { contentDescription = "Editor scrollbar" }
+        } else {
+            Modifier
+        }
     Box(
         modifier =
             modifier
-                .semantics { contentDescription = "Editor scrollbar" }
-                .pointerInput(scrollState) {
-                    val minThumbPx = 28.dp.toPx()
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val geometry =
-                            editorScrollbarGeometry(
-                                viewportHeightPx = currentViewportHeight,
-                                maxScroll = scrollState.maxValue,
-                                scrollValue = scrollState.value,
-                                minThumbPx = minThumbPx,
-                            ) ?: return@awaitEachGesture
-                        if (geometry.trackRangePx <= 0f) return@awaitEachGesture
-                        val onThumb =
-                            down.position.y in geometry.thumbTopPx..(geometry.thumbTopPx + geometry.thumbHeightPx)
-                        val grabOffset =
-                            if (onThumb) {
-                                down.position.y - geometry.thumbTopPx
-                            } else {
-                                geometry.thumbHeightPx / 2f
-                            }
-                        down.consume()
-                        if (!onThumb) {
-                            val targetTop = (down.position.y - grabOffset).coerceIn(0f, geometry.trackRangePx)
-                            val target = ((targetTop / geometry.trackRangePx) * geometry.maxScroll).roundToInt()
-                            scrollState.dispatchRawDelta((target - scrollState.value).toFloat())
-                        }
-                        drag(down.id) { change ->
-                            change.consume()
-                            val current = scrollState.maxValue
-                            val updated =
-                                editorScrollbarGeometry(
-                                    viewportHeightPx = currentViewportHeight,
-                                    maxScroll = current,
-                                    scrollValue = scrollState.value,
-                                    minThumbPx = minThumbPx,
-                                ) ?: return@drag
-                            if (updated.trackRangePx <= 0f) return@drag
-                            val newThumbTop = (change.position.y - grabOffset).coerceIn(0f, updated.trackRangePx)
-                            val target = ((newThumbTop / updated.trackRangePx) * updated.maxScroll).roundToInt()
-                            scrollState.dispatchRawDelta((target - scrollState.value).toFloat())
-                        }
-                    }
-                }.drawBehind {
+                .then(semanticsModifier)
+                .then(pointerModifier)
+                .drawBehind {
                     val geometry =
                         editorScrollbarGeometry(
                             viewportHeightPx = viewportHeightPx,
                             maxScroll = scrollState.maxValue,
                             scrollValue = scrollState.value,
-                            minThumbPx = 28.dp.toPx(),
+                            minThumbPx = minThumbHeight.toPx(),
                         ) ?: return@drawBehind
-                    val inset = 2.dp.toPx()
+                    val inset = thumbInset.toPx()
                     val thumbWidth = (size.width - inset * 2f).coerceAtLeast(1f)
                     drawRoundRect(
                         color = thumbColor,

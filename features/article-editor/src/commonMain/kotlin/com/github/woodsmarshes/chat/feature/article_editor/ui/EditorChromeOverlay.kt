@@ -419,6 +419,7 @@ internal fun EditorActionMenuSheet(
     onProposals: () -> Unit,
     onDisplaySettings: () -> Unit,
     onBack: (() -> Unit)?,
+    onDismissFinished: () -> Unit = {},
 ) {
     val strings = LocalStrings.current
     val colors = MaterialTheme.colorScheme
@@ -426,6 +427,7 @@ internal fun EditorActionMenuSheet(
         show = show,
         onDismissRequest = onDismiss,
         title = strings.articleEditorChromeMenuTitle,
+        onDismissFinished = onDismissFinished,
     ) {
         Column(
             modifier =
@@ -608,6 +610,7 @@ internal fun EditorDisplaySettingsSheet(
     showFormatToggle: Boolean,
     onConfigChange: (EditorQuickBarConfig) -> Unit,
     onAfterAction: () -> Unit = {},
+    onDismissFinished: () -> Unit = {},
 ) {
     val strings = LocalStrings.current
     val colors = MaterialTheme.colorScheme
@@ -615,6 +618,7 @@ internal fun EditorDisplaySettingsSheet(
         show = show,
         onDismissRequest = onDismiss,
         title = strings.editorVisibilitySettings,
+        onDismissFinished = onDismissFinished,
     ) {
         Column(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
             Text(

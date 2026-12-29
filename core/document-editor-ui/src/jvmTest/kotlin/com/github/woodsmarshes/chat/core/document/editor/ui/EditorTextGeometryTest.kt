@@ -96,6 +96,19 @@ class EditorTextGeometryTest {
             val endOffset = assertNotNull(geometry.rawOffsetForRootPosition(rootPositionOfOffset(rawText.lastIndex)))
             assertTrue(endOffset >= rawText.length - 2, "Expected caret near end but was $endOffset")
 
+            val firstCaret = assertNotNull(geometry.caretBoundsForRawOffset(0))
+            val secondParagraphOffset = rawText.indexOf("Second")
+            val secondCaret = assertNotNull(geometry.caretBoundsForRawOffset(secondParagraphOffset))
+            assertTrue(firstCaret.bottom - firstCaret.top > 10f)
+            assertTrue(secondCaret.top > firstCaret.top)
+            assertEquals(secondParagraphOffset, geometry.rawOffsetForRootPosition(Offset(secondCaret.left, secondCaret.center.y)))
+            val bounds = assertNotNull(geometry.boundsInRoot())
+            assertTrue(bounds.width > 0f && bounds.height > 0f, "bounds=$bounds")
+            assertTrue(
+                bounds.top <= firstCaret.top + 2f && bounds.left <= firstCaret.left,
+                "bounds=$bounds firstCaret=$firstCaret",
+            )
+
             val selectionBefore = binding.snapshot.selection
             previewOffset = 5
             waitForIdle()

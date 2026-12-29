@@ -3,6 +3,7 @@ package com.github.woodsmarshes.chat.core.document.editor.ui
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.text.TextLayoutResult
 
@@ -49,5 +50,43 @@ class EditorTextGeometry {
             )
         val displayOffset = layout.getOffsetForPosition(clamped).coerceIn(0, textLength)
         return displayPlan.displayOffsetToRaw(displayOffset).coerceIn(0, displayPlan.rawText.length)
+    }
+
+    /**
+     * Returns the caret's vertical bar bounds in root coordinates for [rawOffset].
+     *
+     * Returns null until the editor has been placed and laid out.
+     */
+    fun caretBoundsForRawOffset(rawOffset: Int): Rect? {
+        val editor = editorCoordinates ?: return null
+        val inner = innerCoordinates ?: return null
+        val layout: TextLayoutResult = layoutHolder?.layout ?: return null
+        val displayPlan = plan ?: return null
+        if (!editor.isAttached || !inner.isAttached) return null
+        val textLength = layout.layoutInput.text.length
+        if (textLength == 0) return null
+        val displayOffset =
+            displayPlan
+                .rawOffsetToDisplay(rawOffset.coerceIn(0, displayPlan.rawText.length))
+                .coerceIn(0, textLength)
+        val line = layout.getLineForOffset(displayOffset)
+        val x = layout.getHorizontalPosition(displayOffset, usePrimaryDirection = true)
+        val top = inner.localToRoot(Offset(x, layout.getLineTop(line))).y
+        val bottom = inner.localToRoot(Offset(x, layout.getLineBottom(line))).y
+        val rootX = inner.localToRoot(Offset(x, 0f)).x
+        return Rect(left = rootX, top = minOf(top, bottom), right = rootX, bottom = maxOf(top, bottom))
+    }
+
+    /** Returns the editor box bounds in root coordinates. */
+    fun boundsInRoot(): Rect? {
+        val editor = editorCoordinates ?: return null
+        if (!editor.isAttached) return null
+        val origin = editor.localToRoot(Offset.Zero)
+        return Rect(
+            left = origin.x,
+            top = origin.y,
+            right = origin.x + editor.size.width,
+            bottom = origin.y + editor.size.height,
+        )
     }
 }
