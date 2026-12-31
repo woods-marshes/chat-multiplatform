@@ -1,5 +1,12 @@
 package com.github.woodsmarshes.chat.feature.article.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -241,11 +248,34 @@ internal fun NativeArticleDiscussion(
                         .padding(bottom = if (visible) 96.dp else 0.dp),
             ) { Text(strings.readerFailed) }
         }
-        if (visible && annotationsLoaded) {
+        AnimatedVisibility(
+            visible = visible && annotationsLoaded,
+            enter =
+                fadeIn(animationSpec = tween(durationMillis = 180)) +
+                    slideInVertically(
+                        animationSpec =
+                            tween(
+                                durationMillis = 220,
+                                easing = FastOutSlowInEasing,
+                            ),
+                    ) { height -> height },
+            exit =
+                fadeOut(animationSpec = tween(durationMillis = 120)) +
+                    slideOutVertically(
+                        animationSpec =
+                            tween(
+                                durationMillis = 170,
+                                easing = FastOutSlowInEasing,
+                            ),
+                    ) { height -> height },
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+        ) {
             Box(
                 modifier =
                     Modifier
-                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp)
