@@ -8,6 +8,7 @@ import com.github.woodsmarshes.chat.core.data.repository.ConversationRepository
 import com.github.woodsmarshes.chat.core.data.repository.MessageRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
 import com.github.woodsmarshes.chat.core.model.FileContent
+import com.github.woodsmarshes.chat.core.model.FileUploadLimits
 import com.github.woodsmarshes.chat.core.model.MessageCategory
 import com.github.woodsmarshes.chat.core.model.MessageContent
 import com.github.woodsmarshes.chat.core.model.MessageRenderType
@@ -41,6 +42,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -517,6 +519,157 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun oversizedMediaIsRejectedBeforeReading() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            var readCalls = 0
+            withViewModel { vm ->
+                vm.sendMediaFile("huge.mp4", FileUploadLimits.VIDEO_MAX_BYTES + 1) {
+                    readCalls++
+                    byteArrayOf(1)
+                }
+
+                assertEquals(0, readCalls, "the oversized file must not be read into memory")
+                assertTrue(vm.pendingMediaUploads.value.isEmpty())
+                assertFalse(vm.uiState.value.isSending)
+                assertNotNull(vm.uiState.value.error)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mediaReadFailureRemovesPlaceholderAndReportsError() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            withViewModel { vm ->
+                vm.sendMediaFile("unreadable.bin", 5L) { error("cannot read") }
+
+                assertTrue(vm.pendingMediaUploads.value.isEmpty())
+                assertTrue(vm.mediaUploadProgress.value.isEmpty())
+                assertFalse(vm.uiState.value.isSending)
+                assertNotNull(vm.uiState.value.error)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun secondMediaSelectionIsRejectedWhileFirstReadIsInFlight() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val readGate = CompletableDeferred<Unit>()
+            val fileApi = mockk<FileApi>()
+            coEvery { fileApi.uploadFile(any(), any(), any(), any()) } returns
+                FileContent(
+                    url = "/v1/files/content/first.txt",
+                    fileName = "first.txt",
+                    mimeType = "text/plain",
+                    size = 5,
+                )
+            withViewModel(fileApi = fileApi) { vm ->
+                vm.sendMediaFile("first.txt", 5L) {
+                    readGate.await()
+                    byteArrayOf(1, 2, 3, 4, 5)
+                }
+                val first = vm.pendingMediaUploads.value.single()
+                assertTrue(vm.uiState.value.isSending)
+                assertNull(vm.mediaUploadProgress.value[first.id], "the bubble is indeterminate while reading")
+
+                var secondRead = false
+                vm.sendMediaFile("second.txt", 5L) {
+                    secondRead = true
+                    byteArrayOf(6, 7, 8)
+                }
+
+                assertFalse(secondRead, "a second selection must not start a concurrent read")
+                assertEquals(listOf("first.txt"), vm.pendingMediaUploads.value.map { it.fileName })
+                assertNotNull(vm.uiState.value.error, "the rejected selection must surface feedback")
+
+                readGate.complete(Unit)
+                assertTrue(vm.pendingMediaUploads.value.isEmpty())
+                assertEquals(1, sentMessages.size)
+                assertFalse(vm.uiState.value.isSending)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun sendFailureKeepsPendingMediaAndRetrySkipsUpload() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val fileApi = mockk<FileApi>()
+            var uploadCalls = 0
+            coEvery { fileApi.uploadFile(any(), any(), any(), any()) } coAnswers {
+                uploadCalls++
+                FileContent(
+                    url = "/v1/files/content/report.txt",
+                    fileName = "report.txt",
+                    mimeType = "text/plain",
+                    size = 5,
+                )
+            }
+            sendError = MessageError.PermissionDenied
+            withViewModel(fileApi = fileApi) { vm ->
+                vm.sendMediaFile("report.txt", byteArrayOf(1, 2, 3, 4, 5))
+
+                val failed = vm.pendingMediaUploads.value.single()
+                assertTrue(failed.failed)
+                assertNotNull(failed.uploadedContent)
+                assertEquals(1, uploadCalls)
+                assertFalse(vm.uiState.value.isSending)
+                assertNotNull(vm.uiState.value.error)
+                assertTrue(sentMessages.isEmpty())
+
+                sendError = null
+                vm.retryMediaUpload(failed.id)
+
+                assertEquals(1, uploadCalls, "retrying the message must reuse the uploaded media")
+                assertTrue(vm.pendingMediaUploads.value.isEmpty())
+                assertTrue(vm.mediaUploadProgress.value.isEmpty())
+                assertEquals(1, sentMessages.size)
+                assertEquals("/v1/files/content/report.txt", (sentMessages.single().second as FileContent).url)
+                assertNull(vm.uiState.value.error)
+                assertFalse(vm.uiState.value.isSending)
+            }
+        } finally {
+            sendError = null
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun failedMediaUploadSurvivesAnUnrelatedTextSend() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val fileApi = mockk<FileApi>()
+            coEvery { fileApi.uploadFile(any(), any(), any(), any()) } throws IllegalStateException("offline")
+            withViewModel(fileApi = fileApi) { vm ->
+                vm.sendMediaFile("offline.txt", byteArrayOf(1, 2, 3))
+                val failed = vm.pendingMediaUploads.value.single()
+                assertTrue(failed.failed)
+
+                vm.onInputChanged(TextFieldValue("unrelated text"))
+                vm.sendMessage()
+
+                assertEquals(1, sentMessages.size)
+                assertEquals(listOf(failed.id), vm.pendingMediaUploads.value.map { it.id })
+                assertTrue(
+                    vm.pendingMediaUploads.value
+                        .single()
+                        .failed,
+                )
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun doubleTapSendsTheMessageOnlyOnce() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         try {
@@ -671,6 +824,7 @@ class ChatViewModelTest {
         readReceipts.clear()
         sendInvocations = 0
         sendGate = null
+        sendError = null
     }
 }
 

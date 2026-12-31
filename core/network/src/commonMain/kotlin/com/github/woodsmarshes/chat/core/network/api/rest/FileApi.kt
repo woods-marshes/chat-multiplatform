@@ -34,6 +34,8 @@ import io.ktor.http.quote
 import io.ktor.resources.href
 import io.ktor.resources.serialization.ResourcesFormat
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.io.Buffer
 import kotlinx.io.Source
 import kotlinx.io.buffered
@@ -112,12 +114,15 @@ class FileApi(
     private val tokens: AuthTokenDataSource,
 ) {
     suspend fun uploadFile(
-        source: Source,
+        bytes: ByteArray,
         fileName: String,
         fileType: FileType,
         onProgress: suspend (bytesSent: Long, total: Long?) -> Unit,
-    ): MediaContent =
-        client
+    ): MediaContent {
+        // Building the multipart source copies the whole file; keep that off the
+        // caller's main thread before entering the HTTP pipeline.
+        val source: Source = withContext(Dispatchers.Default) { Buffer().apply { write(bytes) } }
+        return client
             .post(V1.Files.Upload(type = fileType)) {
                 // Media files can be large and the server probes/transcodes them
                 // before responding; the default 10s request timeout is too short.
@@ -147,6 +152,7 @@ class FileApi(
                     onProgress(bytesSentTotal, contentLength)
                 }
             }.body()
+    }
 
     /**
      * Uploads a public article image to the Ktor server's shared image upload

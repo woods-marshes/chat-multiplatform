@@ -110,6 +110,7 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.name
 import io.github.vinceglb.filekit.readBytes
+import io.github.vinceglb.filekit.size
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -358,18 +359,21 @@ private fun ChatScreenContent(
             }
         }
 
-    // Media pickers: selection → bytes → ViewModel upload+send. Upload failures
-    // surface as a snackbar; send failures flow through uiState.error.
+    // Media pickers hand size validation and byte reading to the ViewModel so
+    // the sending lock is taken before any slow local I/O starts. Rejections and
+    // read failures surface through uiState.error; upload failures stay on the bubble.
     fun onPickedFile(file: PlatformFile?) {
         if (file == null) return
-        coroutineScope.launch {
-            runCatching { file.readBytes() }
-                .onSuccess { bytes -> viewModel.sendMediaFile(file.name, bytes) }
-                .onFailure {
-                    if (it is CancellationException) throw it
+        val fileSize =
+            try {
+                file.size()
+            } catch (_: Exception) {
+                coroutineScope.launch {
                     snackbarState.show(strings.mediaUploadFailed, SnackbarType.ERROR)
                 }
-        }
+                return
+            }
+        viewModel.sendMediaFile(file.name, fileSize) { file.readBytes() }
     }
 
     // Fullscreen media overlays: image zoom viewer and video player.

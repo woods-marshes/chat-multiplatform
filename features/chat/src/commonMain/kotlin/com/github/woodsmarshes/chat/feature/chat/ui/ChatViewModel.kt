@@ -14,7 +14,8 @@ import com.github.woodsmarshes.chat.core.data.repository.ConversationRepository
 import com.github.woodsmarshes.chat.core.data.repository.MessageRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
 import com.github.woodsmarshes.chat.core.model.FileContent
-import com.github.woodsmarshes.chat.core.model.FileType
+import com.github.woodsmarshes.chat.core.model.FileUploadLimits
+import com.github.woodsmarshes.chat.core.model.MediaContent
 import com.github.woodsmarshes.chat.core.model.TextContent
 import com.github.woodsmarshes.chat.core.model.presentation.ConversationHeader
 import com.github.woodsmarshes.chat.core.model.presentation.ConversationUiModel
@@ -25,6 +26,7 @@ import com.github.woodsmarshes.chat.core.network.api.rest.FileApi
 import com.github.woodsmarshes.chat.core.network.api.rest.MediaTicketResult
 import com.github.woodsmarshes.chat.core.network.ktor.StaleRequestGenerationException
 import com.github.woodsmarshes.chat.core.ui.resources.getLocaleStrings
+import com.github.woodsmarshes.chat.core.ui.utils.formatFileSize
 import com.github.woodsmarshes.chat.feature.chat.model.ChatUiState
 import com.github.woodsmarshes.chat.feature.chat.model.MediaFileTyper
 import com.github.woodsmarshes.chat.feature.chat.model.PendingMediaUpload
@@ -50,7 +52,6 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.io.Buffer
 import kotlin.math.abs
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -295,46 +296,133 @@ class ChatViewModel(
     }
 
     /**
-     * Uploads a picked media file and then sends the server-enriched content
-     * (dimensions, blurhash, waveform, ...) as a chat message. Upload requires
-     * connectivity; once it succeeds the message itself goes through the same
-     * outbox path as text, so it survives a dropped connection afterwards.
+     * Validates a picked file, reads it, uploads it and eventually sends the
+     * server-enriched content (dimensions, blurhash, waveform, ...) through the
+     * durable outbox. The sending flag covers the read too, so rapid picker
+     * results cannot silently race past each other.
      */
     fun sendMediaFile(
         fileName: String,
-        bytes: ByteArray,
+        fileSize: Long,
+        readBytes: suspend () -> ByteArray,
     ) {
-        if (isArchived || _uiState.value.isSending) return
+        if (isArchived) return
+        if (_uiState.value.isSending) {
+            _uiState.update { it.copy(error = strings.mediaUploadBusy) }
+            return
+        }
         val conversationId = conversationUuid ?: return
-        if (fileName.isBlank() || bytes.isEmpty()) return
-        discardFailedPendingMediaUploads()
+        if (fileName.isBlank() || fileSize <= 0L) {
+            _uiState.update { it.copy(error = strings.mediaUploadFailed) }
+            return
+        }
 
         val fileType = MediaFileTyper.infer(fileName)
+        val maxBytes = FileUploadLimits.maxBytes(fileType)
+        if (fileSize > maxBytes) {
+            _uiState.update {
+                it.copy(error = strings.mediaFileTooLargeFmt(formatFileSize(maxBytes)))
+            }
+            return
+        }
+
         val pending =
             PendingMediaUpload(
                 id = Uuid.generateV7(),
                 fileName = fileName,
                 fileType = fileType,
-                size = bytes.size.toLong(),
+                size = fileSize,
                 createdAt = Clock.System.now(),
                 replyToMessageId = _uiState.value.replyToMessage?.id,
             )
-        pendingMediaBytes[pending.id] = bytes
         _pendingMediaUploads.update { it + pending }
-        _mediaUploadProgress.update { it + (pending.id to 0f) }
+        // Indeterminate until the local read finishes and the HTTP upload starts.
+        _mediaUploadProgress.update { it + (pending.id to null) }
         _uiState.update { it.copy(isSending = true) }
         viewModelScope.launch {
-            uploadAndSendPendingMedia(pending, bytes, conversationId)
+            val bytes =
+                try {
+                    readBytes()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.warn(e) { "[ChatVM] media read failed for ${pending.fileName}" }
+                    null
+                }
+            if (isArchived) {
+                clearPendingMediaUploads()
+                _uiState.update { it.copy(isSending = false) }
+                return@launch
+            }
+            when {
+                bytes == null || bytes.isEmpty() -> {
+                    removePendingMediaUpload(pending.id)
+                    _uiState.update { it.copy(isSending = false, error = strings.mediaUploadFailed) }
+                }
+
+                bytes.size.toLong() > maxBytes -> {
+                    removePendingMediaUpload(pending.id)
+                    _uiState.update {
+                        it.copy(
+                            isSending = false,
+                            error = strings.mediaFileTooLargeFmt(formatFileSize(maxBytes)),
+                        )
+                    }
+                }
+
+                else -> {
+                    val ready = pending.copy(size = bytes.size.toLong())
+                    _pendingMediaUploads.update { list ->
+                        list.map { if (it.id == pending.id) ready else it }
+                    }
+                    pendingMediaBytes[pending.id] = bytes
+                    _mediaUploadProgress.update { it + (pending.id to 0f) }
+                    uploadAndSendPendingMedia(ready, bytes, conversationId)
+                }
+            }
         }
     }
 
-    /** Retries a failed media upload in place, preserving its bubble and bytes. */
+    /** Convenience entry point for bytes that were already read elsewhere. */
+    fun sendMediaFile(
+        fileName: String,
+        bytes: ByteArray,
+    ) {
+        sendMediaFile(fileName, bytes.size.toLong()) { bytes }
+    }
+
+    /**
+     * Retries a failed pending bubble in place. A failed upload reuses the kept
+     * bytes; a failed outbox send reuses the uploaded media without uploading
+     * the file a second time.
+     */
     fun retryMediaUpload(id: Uuid) {
-        if (isArchived || _uiState.value.isSending) return
+        if (isArchived) return
+        if (_uiState.value.isSending) {
+            _uiState.update { it.copy(error = strings.mediaUploadBusy) }
+            return
+        }
         val conversationId = conversationUuid ?: return
         val pending = _pendingMediaUploads.value.firstOrNull { it.id == id && it.failed } ?: return
-        val bytes = pendingMediaBytes[id] ?: return
         val retrying = pending.copy(failed = false)
+        val uploaded = pending.uploadedContent
+        if (uploaded != null) {
+            _pendingMediaUploads.update { list ->
+                list.map { if (it.id == id) retrying else it }
+            }
+            _mediaUploadProgress.update { it + (id to 1f) }
+            _uiState.update { it.copy(isSending = true) }
+            viewModelScope.launch {
+                sendUploadedMediaMessage(retrying, uploaded, conversationId)
+            }
+            return
+        }
+
+        val bytes = pendingMediaBytes[id]
+        if (bytes == null) {
+            _uiState.update { it.copy(error = strings.mediaUploadFailed) }
+            return
+        }
         _pendingMediaUploads.update { list ->
             list.map { if (it.id == id) retrying else it }
         }
@@ -350,11 +438,10 @@ class ChatViewModel(
         bytes: ByteArray,
         conversationId: Uuid,
     ) {
-        val source = Buffer().apply { write(bytes) }
         val uploaded =
             try {
                 fileApi.uploadFile(
-                    source = source,
+                    bytes = bytes,
                     fileName = pending.fileName,
                     fileType = pending.fileType,
                     onProgress = { bytesSent, total ->
@@ -389,19 +476,44 @@ class ChatViewModel(
             return
         }
 
-        // Upload success hands off to the durable repository row: drop the
-        // local placeholder before inserting so the list never shows both.
-        removePendingMediaUpload(pending.id)
+        // The server now owns the bytes; keep only the processed content so a
+        // later send failure can be retried without uploading the file again.
+        pendingMediaBytes.remove(pending.id)
+        val ready = pending.copy(failed = false, uploadedContent = uploaded)
+        _pendingMediaUploads.update { list ->
+            list.map { if (it.id == pending.id) ready else it }
+        }
+        sendUploadedMediaMessage(ready, uploaded, conversationId)
+    }
+
+    private suspend fun sendUploadedMediaMessage(
+        pending: PendingMediaUpload,
+        content: MediaContent,
+        conversationId: Uuid,
+    ) {
+        // Keep the placeholder and its uploaded content through the outbox
+        // handoff; a failure marks the same bubble retryable instead of losing it.
         messageRepository
             .sendMessage(
                 conversationId = conversationId,
-                content = uploaded,
+                content = content,
                 replyToMessageId = pending.replyToMessageId,
             ).onOk {
+                removePendingMediaUpload(pending.id)
                 if (_uiState.value.replyToMessage?.id == pending.replyToMessageId) clearReplyTo()
                 _uiState.update { it.copy(isSending = false, error = null) }
             }.onErr {
                 log.warn { "[ChatVM] media sendMessage failed: ${it.message}" }
+                _mediaUploadProgress.update { it - pending.id }
+                _pendingMediaUploads.update { list ->
+                    list.map {
+                        if (it.id == pending.id) {
+                            it.copy(failed = true, uploadedContent = content)
+                        } else {
+                            it
+                        }
+                    }
+                }
                 _uiState.update { it.copy(isSending = false, error = strings.sendFailed) }
             }
     }
@@ -430,18 +542,6 @@ class ChatViewModel(
         pendingMediaBytes.clear()
         _pendingMediaUploads.value = emptyList()
         _mediaUploadProgress.value = emptyMap()
-    }
-
-    private fun discardFailedPendingMediaUploads() {
-        val failedIds =
-            _pendingMediaUploads.value
-                .filter { it.failed }
-                .map { it.id }
-                .toSet()
-        if (failedIds.isEmpty()) return
-        failedIds.forEach(pendingMediaBytes::remove)
-        _pendingMediaUploads.update { list -> list.filterNot { it.failed } }
-        _mediaUploadProgress.update { it - failedIds }
     }
 
     internal suspend fun loadPrivateMedia(
@@ -480,7 +580,6 @@ class ChatViewModel(
         // request id per call, so the duplicate would be a real second bubble.
         if (isArchived || _uiState.value.isSending) return
         val conversationId = conversationUuid ?: return
-        discardFailedPendingMediaUploads()
 
         val submittedDraftRevision = draftRevision
         val submittedReplyRevision = replyRevision

@@ -15,6 +15,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.conversation.UpdateConvers
 import com.github.woodsmarshes.chat.core.contract.dto.user.UpdateProfileRequest
 import com.github.woodsmarshes.chat.core.model.FileContent
 import com.github.woodsmarshes.chat.core.model.FileType
+import com.github.woodsmarshes.chat.core.model.FileUploadLimits
 import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.model.MediaContent
 import com.github.woodsmarshes.chat.core.model.error.FileError
@@ -24,7 +25,6 @@ import com.github.woodsmarshes.chat.repository.AuthSessionRepository
 import com.github.woodsmarshes.chat.service.ConversationSettingsService
 import com.github.woodsmarshes.chat.service.FileService
 import com.github.woodsmarshes.chat.service.UserService
-import com.github.woodsmarshes.chat.utils.FileUploadConfig
 import com.github.woodsmarshes.chat.utils.extractSessionId
 import com.github.woodsmarshes.chat.utils.extractUserId
 import com.github.woodsmarshes.chat.utils.toHttpStatusCode
@@ -63,8 +63,8 @@ import io.ktor.server.routing.post as routingPost
 
 private val logger = LoggerFactory.getLogger("FileRoutes")
 
-/** Per-type cap from [FileUploadConfig]; falls back to 100MB for unknown types. */
-private fun maxBytesFor(type: FileType): Long = FileUploadConfig.maxFileSize[type.name.lowercase()] ?: 100L * 1024 * 1024
+/** Per-type cap from [FileUploadLimits]. */
+private fun maxBytesFor(type: FileType): Long = FileUploadLimits.maxBytes(type)
 
 private const val UPLOAD_CHUNK_BYTES = 64L * 1024
 
@@ -104,7 +104,7 @@ fun Route.fileRoutes() {
                 call.respond(HttpStatusCode.BadRequest, FileError.UnsupportedFormat)
                 return@post
             }
-            val maxBytes = maxBytesFor(type)
+            val maxBytes = FileUploadLimits.maxBytes(type)
             val multipartData = call.receiveMultipart()
             var result: MediaContent? = null
             var error: FileError? = null

@@ -15,6 +15,7 @@ import com.github.woodsmarshes.chat.core.model.FileType.AVATAR
 import com.github.woodsmarshes.chat.core.model.FileType.FILE
 import com.github.woodsmarshes.chat.core.model.FileType.IMAGE
 import com.github.woodsmarshes.chat.core.model.FileType.VIDEO
+import com.github.woodsmarshes.chat.core.model.FileUploadLimits
 import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.model.MediaContent
 import com.github.woodsmarshes.chat.core.model.VideoContent
@@ -28,7 +29,6 @@ import com.github.woodsmarshes.chat.storage.LocalAttachmentStorage
 import com.github.woodsmarshes.chat.utils.BlurHashEncoder
 import com.github.woodsmarshes.chat.utils.FfmpegExecutableResolver
 import com.github.woodsmarshes.chat.utils.FfmpegImageDecoder
-import com.github.woodsmarshes.chat.utils.FileUploadConfig
 import com.github.woodsmarshes.chat.utils.MediaProbe
 import com.github.woodsmarshes.chat.utils.PRIVATE_FILE_URL_PREFIX
 import com.github.woodsmarshes.chat.utils.PUBLIC_UPLOAD_URL_PREFIX
@@ -99,7 +99,7 @@ private fun stageTimeoutMs(
 
 class FileService(
     private val privateFileRepository: PrivateFileRepository,
-    private val maxImagePixels: Long = FileUploadConfig.MAX_IMAGE_PIXELS,
+    private val maxImagePixels: Long = FileUploadLimits.MAX_IMAGE_PIXELS,
     // Injectable so tests can isolate the filesystem instead of touching the
     // process working directory.
     private val uploadDir: String = "uploads",
