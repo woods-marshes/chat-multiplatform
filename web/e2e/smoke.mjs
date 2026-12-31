@@ -2,8 +2,9 @@
 //
 // This script starts nothing: CI builds the Ktor fat jar (which embeds the web bundle under
 // `static`) and runs it, so the SPA and the API share one origin. The flow covers the screens
-// that were rebuilt from scratch — the spaces home, the workspace with its publish pipeline,
-// the entry editor and the unsaved-changes badge — and fails on any uncaught page error.
+// that were rebuilt from scratch — the spaces home and its create-book prompt, the workspace
+// directory with its new-volume prompt, the unsaved-changes badge, saving, and the publish
+// stack — and fails on any uncaught page error.
 //
 // Selectors are structural (classes, input types, DOM order) because every label is localised.
 import { chromium } from 'playwright';
@@ -62,40 +63,56 @@ try {
     { timeout: 20000 },
   );
 
-  // 2. Create a space from the spaces home.
+  // 2. Create a book from the spaces home's empty-state action and modal prompt.
   await page.goto(`${BASE}/#/spaces`, { waitUntil: 'domcontentloaded' });
-  const createForm = page.locator('.space-inline-form').first();
-  await createForm.locator('input').waitFor({ timeout: 20000 });
-  await createForm.locator('input').fill(`Smoke ${suffix}`);
-  await createForm.locator('button').click();
+  const createBook = page.locator('.space-empty .btn-primary');
+  await createBook.waitFor({ timeout: 20000 });
+  await createBook.click();
+  const createDialog = page.locator('.space-modal');
+  await createDialog.waitFor({ timeout: 20000 });
+  const bookTitle = `Smoke ${suffix}`;
+  await createDialog.locator('.space-input').fill(bookTitle);
+  await createDialog.locator('.space-modal-actions .btn-primary').click();
   await page.waitForFunction(
     () => /^#\/spaces\/[0-9a-f-]{36}\/manage$/.test(window.location.hash),
     null,
     { timeout: 20000 },
   );
 
-  // 3. The rebuilt workspace must render the publish pipeline with no error banner.
-  await page.locator('.space-pipeline').waitFor({ timeout: 20000 });
-  check(await page.locator('.space-step').count() === 4, 'publish pipeline must show four stages');
-  check(await page.locator('.space-step.is-reached').count() >= 1, 'the draft stage must be reached');
-  check(await page.locator('.space-error').count() === 0, 'workspace must not render an error');
+  // 3. The rebuilt workspace must render its header and four owner tabs with no error banner.
+  await page.locator('.space-workspace-header').waitFor({ timeout: 20000 });
+  await page.waitForFunction(
+    expected => document.querySelector('.space-workspace-header h1')?.textContent?.trim() === expected,
+    bookTitle,
+    { timeout: 20000 },
+  );
+  check(await page.locator('.space-tabs .space-tab').count() === 4, 'owner workspace must show four tabs');
+  check(await page.locator('.space-toolbar').count() === 1, 'directory toolbar must render');
+  check(await page.locator('.space-notice.is-error').count() === 0, 'workspace must not render an error');
 
-  // 4. Add a group through the entry editor; the unsaved badge must appear.
-  const directory = page.locator('.space-collection').first();
-  await directory.locator('.space-inline-form').nth(0).locator('button').nth(0).click();
-  const editor = page.locator('.space-entry-editor');
-  await editor.waitFor({ timeout: 20000 });
-  await editor.locator('input').first().fill('Part one');
-  await editor.locator('button').first().click();
-  await page.locator('.space-directory-entry').first().waitFor({ timeout: 20000 });
-  check(await page.locator('.space-directory-entry').count() === 1, 'the new group must appear in the directory');
-  // The pipeline card and the directory header both flag the dirty state.
-  await page.locator('.space-badge.is-emphasis').first().waitFor({ timeout: 20000 });
+  // 4. Add a volume through the toolbar prompt; the unsaved-changes badge must appear.
+  await page.locator('.space-toolbar-actions button').last().click();
+  const volumeDialog = page.locator('.space-modal');
+  await volumeDialog.waitFor({ timeout: 20000 });
+  await volumeDialog.locator('.space-input').fill('Part one');
+  await volumeDialog.locator('.space-modal-actions .btn-primary').click();
+  const volumeRow = page.locator('.space-entry-row.space-volume-row');
+  await volumeRow.first().waitFor({ timeout: 20000 });
+  check(await volumeRow.count() === 1, 'the new volume must appear in the directory');
+  check((await volumeRow.first().innerText()).includes('Part one'), 'the new volume must keep its label');
+  await page.locator('.space-toolbar .space-badge.is-warning').waitFor({ timeout: 20000 });
 
-  // 5. Save the directory; the unsaved badge must clear while the entry stays.
-  await directory.locator('.space-inline-form').nth(1).locator('button').nth(0).click();
-  await page.locator('.space-badge.is-emphasis').first().waitFor({ state: 'detached', timeout: 20000 });
-  check(await page.locator('.space-directory-entry').count() === 1, 'the saved group must stay in the directory');
+  // 5. Save the directory; the unsaved badge must clear while the volume stays.
+  await page.locator('.space-toolbar-actions button').first().click();
+  await page.locator('.space-toolbar .space-badge.is-warning').waitFor({ state: 'detached', timeout: 20000 });
+  check(await volumeRow.count() === 1, 'the saved volume must stay in the directory');
+
+  // 6. The publish tab must render the rebuilt publish stack from the saved book data.
+  await page.locator('.space-tabs .space-tab').nth(2).click();
+  await page.locator('.space-publish-stack').waitFor({ timeout: 20000 });
+  check(await page.locator('.space-publish-stack .space-card').count() >= 2, 'publish stack must render its cards');
+  check(await page.locator('.space-book-info-form .space-input').inputValue() === bookTitle, 'publish tab must keep the book title');
+  check(await page.locator('.space-notice.is-error').count() === 0, 'publish tab must not render an error');
 
   check(pageErrors.length === 0, `uncaught page errors: ${pageErrors.join(' | ')}`);
   check(consoleErrors.length === 0, `console errors: ${consoleErrors.join(' | ')}`);
