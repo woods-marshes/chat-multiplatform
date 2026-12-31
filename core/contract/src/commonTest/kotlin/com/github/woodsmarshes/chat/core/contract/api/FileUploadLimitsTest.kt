@@ -1,5 +1,6 @@
-package com.github.woodsmarshes.chat.core.model
+package com.github.woodsmarshes.chat.core.contract.api
 
+import com.github.woodsmarshes.chat.core.model.FileType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

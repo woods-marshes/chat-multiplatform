@@ -10,12 +10,12 @@ import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.mapBoth
 import com.github.woodsmarshes.chat.base.ServerConfig
 import com.github.woodsmarshes.chat.base.UserAccessCache
+import com.github.woodsmarshes.chat.core.contract.api.FileUploadLimits
 import com.github.woodsmarshes.chat.core.contract.api.V1
 import com.github.woodsmarshes.chat.core.contract.dto.conversation.UpdateConversationSettingsRequest
 import com.github.woodsmarshes.chat.core.contract.dto.user.UpdateProfileRequest
 import com.github.woodsmarshes.chat.core.model.FileContent
 import com.github.woodsmarshes.chat.core.model.FileType
-import com.github.woodsmarshes.chat.core.model.FileUploadLimits
 import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.model.MediaContent
 import com.github.woodsmarshes.chat.core.model.error.FileError

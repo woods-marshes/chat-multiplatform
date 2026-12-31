@@ -4,11 +4,11 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.paging.PagingData
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
+import com.github.woodsmarshes.chat.core.contract.api.FileUploadLimits
 import com.github.woodsmarshes.chat.core.data.repository.ConversationRepository
 import com.github.woodsmarshes.chat.core.data.repository.MessageRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
 import com.github.woodsmarshes.chat.core.model.FileContent
-import com.github.woodsmarshes.chat.core.model.FileUploadLimits
 import com.github.woodsmarshes.chat.core.model.MessageCategory
 import com.github.woodsmarshes.chat.core.model.MessageContent
 import com.github.woodsmarshes.chat.core.model.MessageRenderType

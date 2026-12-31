@@ -10,11 +10,11 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.github.michaelbull.result.onErr
 import com.github.michaelbull.result.onOk
+import com.github.woodsmarshes.chat.core.contract.api.FileUploadLimits
 import com.github.woodsmarshes.chat.core.data.repository.ConversationRepository
 import com.github.woodsmarshes.chat.core.data.repository.MessageRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
 import com.github.woodsmarshes.chat.core.model.FileContent
-import com.github.woodsmarshes.chat.core.model.FileUploadLimits
 import com.github.woodsmarshes.chat.core.model.MediaContent
 import com.github.woodsmarshes.chat.core.model.TextContent
 import com.github.woodsmarshes.chat.core.model.presentation.ConversationHeader

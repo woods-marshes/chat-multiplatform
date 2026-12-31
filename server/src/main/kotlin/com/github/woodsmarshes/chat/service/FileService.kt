@@ -7,6 +7,7 @@ import com.github.michaelbull.result.coroutines.coroutineBinding
 import com.github.michaelbull.result.get
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.mapBoth
+import com.github.woodsmarshes.chat.core.contract.api.FileUploadLimits
 import com.github.woodsmarshes.chat.core.model.AudioContent
 import com.github.woodsmarshes.chat.core.model.FileContent
 import com.github.woodsmarshes.chat.core.model.FileType
@@ -15,7 +16,6 @@ import com.github.woodsmarshes.chat.core.model.FileType.AVATAR
 import com.github.woodsmarshes.chat.core.model.FileType.FILE
 import com.github.woodsmarshes.chat.core.model.FileType.IMAGE
 import com.github.woodsmarshes.chat.core.model.FileType.VIDEO
-import com.github.woodsmarshes.chat.core.model.FileUploadLimits
 import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.model.MediaContent
 import com.github.woodsmarshes.chat.core.model.VideoContent
@@ -76,6 +76,13 @@ private const val FFMPEG_COVER_TIMEOUT_MS = 10_000L
 private const val FFMPEG_IMAGE_PROBE_TIMEOUT_MS = 10_000L
 private const val FFMPEG_IMAGE_DECODE_TIMEOUT_MS = 30_000L
 
+/**
+ * Upper bound on DECODED image pixels. A small compressed file can still
+ * decode into a huge in-memory buffer, so the upload byte caps alone do not
+ * bound media processing cost.
+ */
+private const val MAX_IMAGE_PIXELS: Long = 20_000_000L
+
 /** Per-stage cap for the managed metadata probe. */
 private const val PROBE_STAGE_CAP_MS = 10_000L
 
@@ -99,7 +106,7 @@ private fun stageTimeoutMs(
 
 class FileService(
     private val privateFileRepository: PrivateFileRepository,
-    private val maxImagePixels: Long = FileUploadLimits.MAX_IMAGE_PIXELS,
+    private val maxImagePixels: Long = MAX_IMAGE_PIXELS,
     // Injectable so tests can isolate the filesystem instead of touching the
     // process working directory.
     private val uploadDir: String = "uploads",
