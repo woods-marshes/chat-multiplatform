@@ -2,6 +2,7 @@ package com.github.woodsmarshes.chat.feature.article.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +46,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,7 +54,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -1011,31 +1009,35 @@ private fun ReaderToolbarAction(
             selected -> colors.primary
             else -> LocalContentColor.current
         }
-    IconButton(
-        onClick = click,
-        enabled = enabled,
-        colors = IconButtonDefaults.iconButtonColors(contentColor = contentColor),
+    val containerColor = if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent
+    Row(
+        modifier =
+            Modifier
+                .height(48.dp)
+                .widthIn(min = 48.dp)
+                .clip(RoundedCornerShape(50))
+                .background(containerColor)
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = click,
+                ).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        BadgedBox(
-            badge = {
-                if (count != null) {
-                    Badge(
-                        containerColor = if (selected) colors.primary else colors.secondaryContainer,
-                        contentColor = if (selected) colors.onPrimary else colors.onSecondaryContainer,
-                    ) {
-                        Text(
-                            text = count,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            },
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                modifier = Modifier.size(22.dp),
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = contentColor,
+            modifier = Modifier.size(22.dp),
+        )
+        if (count != null) {
+            Text(
+                text = count,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor,
+                maxLines = 1,
             )
         }
     }
