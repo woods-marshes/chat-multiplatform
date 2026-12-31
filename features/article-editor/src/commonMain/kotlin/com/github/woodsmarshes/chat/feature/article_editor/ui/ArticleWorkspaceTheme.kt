@@ -53,7 +53,7 @@ internal data class WorkspaceDiffColors(
 )
 
 @Composable
-internal fun workspaceSheetColor(): Color = MaterialTheme.colorScheme.surface
+internal fun workspaceSheetColor(): Color = workspacePaperColor()
 
 @Composable
 internal fun workspacePaperColor(): Color = MaterialTheme.colorScheme.surfaceContainerLow

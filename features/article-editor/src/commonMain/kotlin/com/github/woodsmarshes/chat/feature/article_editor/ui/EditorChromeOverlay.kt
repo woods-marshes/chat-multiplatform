@@ -57,7 +57,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.github.woodsmarshes.chat.core.ui.components.AppModalBottomSheet
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorContentWidth
 import com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts.EditorQuickBarConfig
@@ -420,14 +419,18 @@ internal fun EditorActionMenuSheet(
     onDisplaySettings: () -> Unit,
     onBack: (() -> Unit)?,
     onDismissFinished: () -> Unit = {},
+    onMountedChanged: (Boolean) -> Unit = {},
+    panelHeightPx: Int = 0,
 ) {
     val strings = LocalStrings.current
     val colors = MaterialTheme.colorScheme
-    AppModalBottomSheet(
+    EditorInlineBottomSheet(
         show = show,
         onDismissRequest = onDismiss,
         title = strings.articleEditorChromeMenuTitle,
         onDismissFinished = onDismissFinished,
+        onMountedChanged = onMountedChanged,
+        panelHeightPx = panelHeightPx,
     ) {
         Column(
             modifier =
@@ -611,14 +614,18 @@ internal fun EditorDisplaySettingsSheet(
     onConfigChange: (EditorQuickBarConfig) -> Unit,
     onAfterAction: () -> Unit = {},
     onDismissFinished: () -> Unit = {},
+    onMountedChanged: (Boolean) -> Unit = {},
+    panelHeightPx: Int = 0,
 ) {
     val strings = LocalStrings.current
     val colors = MaterialTheme.colorScheme
-    AppModalBottomSheet(
+    EditorInlineBottomSheet(
         show = show,
         onDismissRequest = onDismiss,
         title = strings.editorVisibilitySettings,
         onDismissFinished = onDismissFinished,
+        onMountedChanged = onMountedChanged,
+        panelHeightPx = panelHeightPx,
     ) {
         Column(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
             Text(

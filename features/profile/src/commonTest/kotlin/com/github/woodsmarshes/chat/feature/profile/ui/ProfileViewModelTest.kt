@@ -24,6 +24,7 @@ import com.github.woodsmarshes.chat.core.model.error.ConversationError
 import com.github.woodsmarshes.chat.core.model.error.UserError
 import com.github.woodsmarshes.chat.core.model.presentation.ConversationHeader
 import com.github.woodsmarshes.chat.core.model.presentation.SenderUser
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +40,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -56,13 +58,17 @@ class ProfileViewModelTest {
     private var fetchResult: Result<User, UserError>? = null
     private val directChatCreated = MutableStateFlow<Conversation?>(null)
 
-    private fun buildViewModel(argUserId: String = userId.toString()): ProfileViewModel {
+    private fun buildViewModel(
+        argUserId: String = userId.toString(),
+        contactRepository: ContactRepository = FakeContactRepository(),
+        fetchGate: CompletableDeferred<Unit>? = null,
+    ): ProfileViewModel {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         return ProfileViewModel(
             userId = argUserId,
-            userRepository = FakeUserRepository(userFlow) { fetchResult },
+            userRepository = FakeUserRepository(userFlow, fetchGate) { fetchResult },
             conversationRepository = FakeConversationRepository(directChatCreated),
-            contactRepository = FakeContactRepository(),
+            contactRepository = contactRepository,
         )
     }
 
@@ -130,6 +136,43 @@ class ProfileViewModelTest {
         }
     }
 
+    @Test
+    fun loadingStaysVisibleUntilFirstRefreshFinishes() {
+        try {
+            val gate = CompletableDeferred<Unit>()
+            fetchResult = Err(UserError.Unknown("offline"))
+            val vm = buildViewModel(fetchGate = gate)
+            assertTrue(vm.uiState.value.isLoading)
+            assertTrue(vm.uiState.value.error == null)
+
+            gate.complete(Unit)
+            assertFalse(vm.uiState.value.isLoading)
+            assertNotNull(vm.uiState.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun failedRemarkSaveRestoresPreviousRemark() {
+        try {
+            userFlow.value = testUser()
+            fetchResult = Ok(testUser())
+            val contacts = FakeContactRepository(updateResult = Err(ContactError.OperationFailed))
+            val vm = buildViewModel(contactRepository = contacts)
+            assertTrue(vm.uiState.value.remark == null)
+
+            vm.showEditRemarkDialog()
+            vm.onEditRemarkChanged("New remark")
+            vm.saveRemark()
+
+            assertTrue(vm.uiState.value.remark == null)
+            assertNotNull(vm.uiState.value.actionError)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun testUser() =
         User(
             id = userId,
@@ -155,10 +198,18 @@ class ProfileViewModelTest {
         )
 }
 
-private class FakeContactRepository : ContactRepository {
+private class FakeContactRepository(
+    private val updateResult: Result<Unit, ContactError> = Err(ContactError.PermissionDenied),
+) : ContactRepository {
     override fun getFriendsFlow(): Flow<List<Pair<Contact, com.github.woodsmarshes.chat.core.model.User>>> = emptyFlow()
 
     override suspend fun syncFriends(): Result<Unit, ContactError> = Ok(Unit)
+
+    override suspend fun updateContactInfo(
+        userId: Uuid,
+        nickname: String?,
+        alias: String?,
+    ): Result<Unit, ContactError> = updateResult
 
     override suspend fun searchContacts(
         query: String,
@@ -188,6 +239,7 @@ private class FakeContactRepository : ContactRepository {
 
 private class FakeUserRepository(
     private val user: MutableStateFlow<User?>,
+    private val fetchGate: CompletableDeferred<Unit>? = null,
     private val fetch: () -> Result<User, UserError>?,
 ) : UserRepository {
     override fun getMeFlow(): Flow<User?> = user
@@ -213,6 +265,7 @@ private class FakeUserRepository(
     ) = error("not used")
 
     override suspend fun fetchUserDetail(userId: Uuid): Result<User, UserError> {
+        fetchGate?.await()
         val result = fetch() ?: return Err(UserError.Unknown("no stub"))
         result.fold(
             success = { user.value = it },

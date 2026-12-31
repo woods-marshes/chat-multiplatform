@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
@@ -34,8 +35,10 @@ fun MessageBubbleContent(
     onImageClick: ((ImageContent) -> Unit)?,
     onVideoPlayClick: ((VideoContent) -> Unit)?,
     onFileClick: ((FileContent) -> Unit)?,
+    interactive: Boolean = true,
 ) {
     val strings = LocalStrings.current
+    val effectiveFormatter = if (interactive) formatter else remember { MessageFormatter() }
     if (message.revokedAt != null) {
         BasicText(
             text = strings.messageRevoked,
@@ -63,8 +66,9 @@ fun MessageBubbleContent(
                     isOwnMessage = isOwnMessage,
                     sendStatus = message.sendStatus,
                     modifier = Modifier,
-                    formatter = formatter,
+                    formatter = effectiveFormatter,
                     onRetry = onRetry,
+                    interactive = interactive,
                 )
             }
 
@@ -73,7 +77,7 @@ fun MessageBubbleContent(
                     content = message.content as? ImageContent,
                     isOwnMessage = isOwnMessage,
                     modifier = Modifier,
-                    onImageClick = onImageClick,
+                    onImageClick = onImageClick.takeIf { interactive },
                 )
             }
 
@@ -82,7 +86,7 @@ fun MessageBubbleContent(
                     content = message.content as? VideoContent,
                     isOwnMessage = isOwnMessage,
                     modifier = Modifier,
-                    onPlayClick = onVideoPlayClick,
+                    onPlayClick = onVideoPlayClick.takeIf { interactive },
                 )
             }
 
@@ -91,6 +95,7 @@ fun MessageBubbleContent(
                     content = message.content as? AudioContent,
                     isOwnMessage = isOwnMessage,
                     modifier = Modifier,
+                    interactive = interactive,
                 )
             }
 
@@ -99,7 +104,7 @@ fun MessageBubbleContent(
                     content = message.content as? FileContent,
                     isOwnMessage = isOwnMessage,
                     modifier = Modifier,
-                    onFileClick = onFileClick,
+                    onFileClick = onFileClick.takeIf { interactive },
                 )
             }
 
@@ -109,7 +114,9 @@ fun MessageBubbleContent(
                     isOwnMessage = isOwnMessage,
                     sendStatus = message.sendStatus,
                     modifier = Modifier,
+                    formatter = effectiveFormatter,
                     onRetry = null,
+                    interactive = interactive,
                 )
             }
         }

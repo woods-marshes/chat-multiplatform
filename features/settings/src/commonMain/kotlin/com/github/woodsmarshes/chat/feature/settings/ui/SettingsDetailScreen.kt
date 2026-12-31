@@ -145,17 +145,16 @@ fun SettingsDetailScreen(
     val strings = LocalStrings.current
     val inMultiPane = isInListDetailScene()
     val snackbarState = rememberAppSnackbarState()
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(uiState.profileMessage, uiState.profileError) {
         val message = uiState.profileMessage
         val error = uiState.profileError
         val text = message ?: error
         if (text != null) {
-            snackbarState.show(
-                text,
-                if (message != null) SnackbarType.SUCCESS else SnackbarType.ERROR,
-            )
+            val type = if (message != null) SnackbarType.SUCCESS else SnackbarType.ERROR
             viewModel.clearProfileFeedback()
+            scope.launch { snackbarState.show(text, type) }
         }
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,6 +56,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -217,9 +219,11 @@ fun OwnMessageContainer(
                 if (selectionActive) {
                     Modifier
                         .pointerHoverIcon(PointerIcon.Hand)
-                        .clickable(
+                        .selectable(
+                            selected = selected,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
+                            role = Role.Checkbox,
                             onClick = { currentToggleSelection?.invoke() },
                         )
                 } else if (onReply != null) {
@@ -470,9 +474,11 @@ fun OtherMessageContainer(
                 if (selectionActive) {
                     Modifier
                         .pointerHoverIcon(PointerIcon.Hand)
-                        .clickable(
+                        .selectable(
+                            selected = selected,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
+                            role = Role.Checkbox,
                             onClick = { currentToggleSelection?.invoke() },
                         )
                 } else if (onReply != null) {

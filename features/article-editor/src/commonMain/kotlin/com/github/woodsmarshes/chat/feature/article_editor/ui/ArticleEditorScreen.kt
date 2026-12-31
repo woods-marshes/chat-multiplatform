@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.ui.components.ChatTopAppBar
 import com.github.woodsmarshes.chat.core.ui.components.state.ErrorContent
@@ -53,6 +54,7 @@ import kotlin.uuid.Uuid
 fun ArticleEditorScreen(
     onBack: () -> Unit,
     onPublished: (Uuid, Uuid) -> Unit,
+    onOpenSpace: (Uuid, SpaceMode) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     articleId: Uuid? = null,
     invitedRoom: String? = null,
@@ -154,6 +156,7 @@ fun ArticleEditorScreen(
                         canPublish = canPublish,
                         onSaveVersion = { viewModel.saveArticle(ArticleStatus.DRAFT) },
                         onPublish = { viewModel.saveArticle(ArticleStatus.PUBLISHED) },
+                        onOpenSpace = onOpenSpace,
                         usePureWriterChrome = true,
                     )
                 }

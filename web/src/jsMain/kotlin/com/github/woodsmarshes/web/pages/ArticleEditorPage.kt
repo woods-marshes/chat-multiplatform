@@ -36,7 +36,7 @@ import kotlin.uuid.Uuid
 
 val ArticleEditorPage =
     FC<Props> {
-        val path = Router.currentPath()
+        val path = Router.currentPath().substringBefore('?')
         val rawId = path.takeIf { it.endsWith("/edit") }?.removePrefix("/articles/")?.removeSuffix("/edit")
         val prefix = path.substringAfter("/articles/").substringBefore('/')
         val invitation = prefix.takeIf { it == "review" || it == "proposal" }

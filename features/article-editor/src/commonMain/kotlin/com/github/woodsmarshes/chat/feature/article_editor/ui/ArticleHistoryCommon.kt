@@ -80,7 +80,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.github.woodsmarshes.chat.core.document.ui.TiptapDocumentContent
 import com.github.woodsmarshes.chat.core.document.ui.rememberTiptapDocumentStyle
 import com.github.woodsmarshes.chat.core.ui.components.AppHorizontalDivider
@@ -120,13 +119,9 @@ internal fun ArticleWorkspaceShell(
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties =
-            DialogProperties(
-                dismissOnBackPress = true,
-                dismissOnClickOutside = false,
-                usePlatformDefaultWidth = false,
-            ),
+        properties = articleWorkspaceDialogProperties(),
     ) {
+        WorkspaceDialogSystemBars()
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val fullWindow = maxWidth <= WORKSPACE_SHEET_MAX_WIDTH
             val sheetWidth = if (fullWindow) maxWidth else WORKSPACE_SHEET_MAX_WIDTH

@@ -197,7 +197,12 @@ private fun ArticleHistoryWorkspace(
     suspend fun ensureSnapshotLoaded(revisionId: String?) {
         if (revisionId == null || snapshotLoads[revisionId] != null) return
         snapshotLoads[revisionId] = SnapshotLoad.Loading
-        snapshotLoads[revisionId] = fetchRevisionSnapshotLoad(session, revisionId, strings)
+        try {
+            snapshotLoads[revisionId] = fetchRevisionSnapshotLoad(session, revisionId, strings)
+        } catch (cancel: CancellationException) {
+            if (snapshotLoads[revisionId] is SnapshotLoad.Loading) snapshotLoads.remove(revisionId)
+            throw cancel
+        }
     }
 
     LaunchedEffect(session, selectedRevisionId, snapshotRetryToken) {

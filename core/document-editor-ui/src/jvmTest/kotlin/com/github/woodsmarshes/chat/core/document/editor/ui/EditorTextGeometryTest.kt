@@ -53,7 +53,6 @@ class EditorTextGeometryTest {
             val binding = TiptapEditorBinding(engine)
             val geometry = EditorTextGeometry()
             val scrollState = ScrollState(0)
-            var previewOffset by mutableStateOf<Int?>(null)
             var textLayout by mutableStateOf<TextLayoutResult?>(null)
             setContent {
                 MaterialTheme {
@@ -66,7 +65,6 @@ class EditorTextGeometryTest {
                                 modifier = Modifier.width(420.dp).padding(vertical = 10.dp),
                                 style = testEditorDocumentStyle(),
                                 geometry = geometry,
-                                previewCursorOffset = previewOffset,
                                 onTextLayout = { textLayout = it },
                             )
                         }
@@ -110,13 +108,8 @@ class EditorTextGeometryTest {
             )
 
             val selectionBefore = binding.snapshot.selection
-            previewOffset = 5
-            waitForIdle()
             assertEquals(rawText, binding.snapshot.document.text)
             assertEquals(selectionBefore, binding.snapshot.selection)
-            assertEquals(previewOffset, 5)
-            previewOffset = null
-            waitForIdle()
 
             scrollState.scrollTo(40)
             waitForIdle()

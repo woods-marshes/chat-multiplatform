@@ -2,7 +2,11 @@ package com.github.woodsmarshes.chat.core.ui.utils
 
 import android.os.Build
 import android.view.RoundedCorner
+import android.view.ViewTreeObserver
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -16,13 +20,24 @@ actual fun rememberScreenCornerRadius(): Dp {
 
     val view = LocalView.current
     val density = LocalDensity.current
-    val insets = view.rootWindowInsets ?: return 0.dp
-
-    // Read the physical top-left corner radius, if any.
-    val topLeftCorner = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
-    return if (topLeftCorner != null) {
-        with(density) { topLeftCorner.radius.toDp() }
-    } else {
-        0.dp // Square screens report no corner radius.
+    val cornerRadius = remember { mutableStateOf(0.dp) }
+    DisposableEffect(view, density) {
+        fun update() {
+            val topLeftCorner =
+                view.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
+            val radius =
+                if (topLeftCorner != null) {
+                    with(density) { topLeftCorner.radius.toDp() }
+                } else {
+                    // Insets may arrive after the first frame; square screens keep zero.
+                    0.dp
+                }
+            if (cornerRadius.value != radius) cornerRadius.value = radius
+        }
+        val listener = ViewTreeObserver.OnGlobalLayoutListener { update() }
+        view.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        update()
+        onDispose { view.viewTreeObserver.removeOnGlobalLayoutListener(listener) }
     }
+    return cornerRadius.value
 }

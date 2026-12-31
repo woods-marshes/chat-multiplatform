@@ -398,7 +398,7 @@ class ChatViewModel(
                 content = uploaded,
                 replyToMessageId = pending.replyToMessageId,
             ).onOk {
-                clearReplyTo()
+                if (_uiState.value.replyToMessage?.id == pending.replyToMessageId) clearReplyTo()
                 _uiState.update { it.copy(isSending = false, error = null) }
             }.onErr {
                 log.warn { "[ChatVM] media sendMessage failed: ${it.message}" }
@@ -515,7 +515,7 @@ class ChatViewModel(
     }
 
     fun setReplyTo(message: MessageUiModel) {
-        if (isArchived) return
+        if (isArchived || message.revokedAt != null) return
         if (_uiState.value.replyToMessage?.id != message.id) replyRevision++
         _uiState.update { it.copy(replyToMessage = message) }
     }
@@ -545,7 +545,7 @@ class ChatViewModel(
     // ---------------- Multi-select ----------------
 
     fun enterSelection(message: MessageUiModel) {
-        if (isArchived) return
+        if (isArchived || message.revokedAt != null) return
         _uiState.update {
             it.copy(
                 selectionMode = true,
@@ -555,7 +555,7 @@ class ChatViewModel(
     }
 
     fun toggleSelection(message: MessageUiModel) {
-        if (isArchived) return
+        if (isArchived || message.revokedAt != null) return
         if (!_uiState.value.selectionMode) {
             enterSelection(message)
             return
@@ -587,8 +587,10 @@ class ChatViewModel(
     // ---------------- Forward ----------------
 
     fun startForward(messages: List<MessageUiModel>) {
-        if (isArchived || messages.isEmpty()) return
-        _uiState.update { it.copy(forwardingMessages = messages) }
+        if (isArchived) return
+        val forwardable = messages.filter { it.revokedAt == null }
+        if (forwardable.isEmpty()) return
+        _uiState.update { it.copy(forwardingMessages = forwardable) }
     }
 
     fun dismissForward() {
@@ -602,8 +604,12 @@ class ChatViewModel(
      * sequentially, preserving order.
      */
     fun forwardMessages(targetConversationId: Uuid) {
-        val messages = _uiState.value.forwardingMessages
-        if (isArchived || messages.isEmpty()) return
+        if (isArchived) return
+        val messages = _uiState.value.forwardingMessages.filter { it.revokedAt == null }
+        if (messages.isEmpty()) {
+            _uiState.update { it.copy(forwardingMessages = emptyList()) }
+            return
+        }
         // A second tap on the target dialog would cancel the running job after it already
         // sent part of the batch and resend everything, duplicating the forwarded messages.
         if (_uiState.value.isForwarding) return

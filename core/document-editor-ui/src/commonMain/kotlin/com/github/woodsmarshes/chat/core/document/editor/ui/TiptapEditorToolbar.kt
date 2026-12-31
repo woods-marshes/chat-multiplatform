@@ -79,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 import com.github.woodsmarshes.chat.core.document.TiptapMark
 import com.github.woodsmarshes.chat.core.document.TiptapTextAlign
 import com.github.woodsmarshes.chat.core.document.editor.EditorLineType
@@ -129,6 +130,10 @@ fun TiptapEditorToolbar(
     onRequestImage: (() -> Unit)? = null,
     onLinkEditorToggle: ((href: String) -> Unit)? = null,
     onLinkEditorAnchorChanged: ((Rect) -> Unit)? = null,
+    backgroundColor: Color = MaterialTheme.colorScheme.surface,
+    horizontalPadding: Dp = TOOLBAR_HORIZONTAL_PADDING,
+    itemSpacing: Dp = TOOLBAR_ITEM_SPACING,
+    showBottomDivider: Boolean = true,
 ) {
     val engine = binding.engine
     val editorState by remember(binding) {
@@ -491,10 +496,16 @@ fun TiptapEditorToolbar(
         modifier =
             modifier
                 .fillMaxWidth()
-                .background(colors.surface),
+                .background(backgroundColor),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val layout = computeToolbarLayout(entries = entries, maxWidth = maxWidth)
+            val layout =
+                computeToolbarLayout(
+                    entries = entries,
+                    maxWidth = maxWidth,
+                    horizontalPadding = horizontalPadding,
+                    itemSpacing = itemSpacing,
+                )
             val linkActionInOverflow = layout.overflowActions.any { it.key == "link" }
             LaunchedEffect(layout.overflowActions.isEmpty()) {
                 if (layout.overflowActions.isEmpty()) overflowMenuOpen = false
@@ -504,9 +515,9 @@ fun TiptapEditorToolbar(
                     Modifier
                         .fillMaxWidth()
                         .height(TOOLBAR_HEIGHT)
-                        .padding(horizontal = TOOLBAR_HORIZONTAL_PADDING),
+                        .padding(horizontal = horizontalPadding),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(TOOLBAR_ITEM_SPACING),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
             ) {
                 var lastGroup: Int? = null
                 layout.visibleEntries.forEach { entry ->
@@ -576,6 +587,7 @@ fun TiptapEditorToolbar(
                                 overflowMenuOpen = false
                                 restoreFocus()
                             },
+                            properties = PopupProperties(focusable = false),
                             modifier = Modifier.widthIn(min = TOOLBAR_MENU_MIN_WIDTH),
                         ) {
                             val groupedActions = layout.overflowActions.groupBy { it.group }
@@ -645,7 +657,9 @@ fun TiptapEditorToolbar(
                 }
             }
         }
-        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+        if (showBottomDivider) {
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+        }
     }
 }
 
@@ -747,8 +761,16 @@ private fun buildToolbarEntries(
 private fun computeToolbarLayout(
     entries: List<ToolbarEntry>,
     maxWidth: Dp,
+    horizontalPadding: Dp,
+    itemSpacing: Dp,
 ): ToolbarLayout {
-    if (entries.toolbarWidth(includeOverflowButton = false) <= maxWidth) {
+    if (
+        entries.toolbarWidth(
+            includeOverflowButton = false,
+            horizontalPadding = horizontalPadding,
+            itemSpacing = itemSpacing,
+        ) <= maxWidth
+    ) {
         return ToolbarLayout(visibleEntries = entries, overflowActions = emptyList())
     }
     val visible = entries.toMutableList()
@@ -761,7 +783,15 @@ private fun computeToolbarLayout(
                     .thenByDescending { it.index },
             )
     for ((_, entry) in hideOrder) {
-        if (visible.toolbarWidth(includeOverflowButton = true) <= maxWidth) break
+        if (
+            visible.toolbarWidth(
+                includeOverflowButton = true,
+                horizontalPadding = horizontalPadding,
+                itemSpacing = itemSpacing,
+            ) <= maxWidth
+        ) {
+            break
+        }
         visible.remove(entry)
     }
     val visibleKeys =
@@ -777,8 +807,12 @@ private fun computeToolbarLayout(
     return ToolbarLayout(visibleEntries = visible, overflowActions = overflowActions)
 }
 
-private fun List<ToolbarEntry>.toolbarWidth(includeOverflowButton: Boolean): Dp {
-    var width = TOOLBAR_HORIZONTAL_PADDING * 2
+private fun List<ToolbarEntry>.toolbarWidth(
+    includeOverflowButton: Boolean,
+    horizontalPadding: Dp,
+    itemSpacing: Dp,
+): Dp {
+    var width = horizontalPadding * 2
     var children = 0
     var lastGroup: Int? = null
     for (entry in this) {
@@ -795,7 +829,7 @@ private fun List<ToolbarEntry>.toolbarWidth(includeOverflowButton: Boolean): Dp 
         children += 2
     }
     if (children > 1) {
-        width += TOOLBAR_ITEM_SPACING * (children - 1)
+        width += itemSpacing * (children - 1)
     }
     return width
 }
@@ -823,6 +857,7 @@ private fun HeadingMenu(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = onDismiss,
+            properties = PopupProperties(focusable = false),
             modifier = Modifier.widthIn(min = TOOLBAR_MENU_MIN_WIDTH),
         ) {
             DropdownMenuItem(

@@ -120,7 +120,8 @@ internal fun EditorQuickBar(
     writable: Boolean = true,
     onRestoreEditorFocus: () -> Unit = {},
 ) {
-    val visibleItems = items.filterNot { it.function == EditorQuickBarFunction.MOVE_CURSOR }
+    val visibleItems =
+        items.withIndex().filterNot { (_, item) -> item.function == EditorQuickBarFunction.MOVE_CURSOR }
     val scrollState = rememberScrollState()
     val surfaceColor = MaterialTheme.colorScheme.surface
     val strings = LocalStrings.current
@@ -171,19 +172,19 @@ internal fun EditorQuickBar(
                 modifier = constrainedItemModifier.padding(horizontal = 4.dp, vertical = 6.dp),
             )
         }
-        visibleItems.forEachIndexed { index, item ->
+        visibleItems.forEachIndexed { visibleIndex, (originalIndex, item) ->
             Box(modifier = constrainedItemModifier) {
                 EditorQuickBarChip(
                     item = item,
-                    shortcut = quickBarShortcutLabel(index),
+                    shortcut = quickBarShortcutLabel(originalIndex),
                     canExecute =
                         writable ||
                             (
                                 item.kind == EditorQuickBarItemKind.FUNCTION &&
                                     item.function?.requiresWritableEditor == false
                             ),
-                    canMoveLeft = index > 0,
-                    canMoveRight = index < visibleItems.lastIndex,
+                    canMoveLeft = visibleIndex > 0,
+                    canMoveRight = visibleIndex < visibleItems.lastIndex,
                     onExecute = { onExecute(item) },
                     onEdit = { onEdit(item) },
                     onMoveLeft = { onMove(item, -1) },
@@ -259,15 +260,8 @@ private fun EditorQuickBarChip(
     val function = item.function
     val icon = if (item.kind == EditorQuickBarItemKind.FUNCTION) quickBarFunctionIcon(function) else null
     val showLabel = item.kind == EditorQuickBarItemKind.TEXT || !item.iconOnly
-    val label =
-        item.displayTitle(strings).ifBlank {
-            item.content
-                .lineSequence()
-                .map { it.trim() }
-                .firstOrNull { it.isNotEmpty() }
-                .orEmpty()
-        }
-    val itemLabel = label.ifBlank { strings.editorQuickBarItemFallback }
+    val label = item.displayTitle(strings)
+    val itemLabel = item.semanticTitle(strings).ifBlank { strings.editorQuickBarItemFallback }
     val tooltipLabel =
         if (canExecute) {
             itemLabel
@@ -299,14 +293,12 @@ private fun EditorQuickBarChip(
                             onClick = { if (canExecute) onExecute() },
                             onLongClick = { menuExpanded = true },
                         ).semantics(mergeDescendants = true) {
-                            if (!showLabel) {
-                                contentDescription =
-                                    buildString {
-                                        append(itemLabel)
-                                        if (!canExecute) append(strings.editorQuickBarReadonlySuffix)
-                                        if (shortcut != null) append(", $shortcut")
-                                    }
-                            }
+                            contentDescription =
+                                buildString {
+                                    append(itemLabel)
+                                    if (!canExecute) append(strings.editorQuickBarReadonlySuffix)
+                                    if (shortcut != null) append(", $shortcut")
+                                }
                             if (!canExecute) {
                                 stateDescription = strings.editorQuickBarStateReadonly
                             }

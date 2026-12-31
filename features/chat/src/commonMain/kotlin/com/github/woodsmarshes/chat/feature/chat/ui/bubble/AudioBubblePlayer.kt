@@ -32,6 +32,7 @@ fun AudioBubblePlayer(
     content: AudioContent?,
     isOwnMessage: Boolean,
     modifier: Modifier = Modifier,
+    interactive: Boolean = true,
 ) {
     if (content == null) return
 
@@ -123,7 +124,7 @@ fun AudioBubblePlayer(
                 else -> null
             },
         onPlayPauseToggle =
-            if (command != null || unavailable) {
+            if (!interactive || command != null || unavailable) {
                 null
             } else {
                 {
@@ -142,7 +143,7 @@ fun AudioBubblePlayer(
                 }
             },
         onSeek =
-            if (command != null || unavailable || failedCommand != null) {
+            if (!interactive || command != null || unavailable || failedCommand != null) {
                 null
             } else {
                 { fraction ->

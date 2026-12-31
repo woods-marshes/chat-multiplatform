@@ -62,6 +62,27 @@ fun resolveMediaUrl(
     }
 }
 
+/** First two code points of a display name, avoiding split surrogate pairs. */
+internal fun avatarInitials(name: String?): String {
+    val trimmed = name?.trim().orEmpty()
+    if (trimmed.isEmpty()) return "?"
+    val builder = StringBuilder()
+    var index = 0
+    var count = 0
+    while (index < trimmed.length && count < 2) {
+        val high = trimmed[index]
+        val pair =
+            high.isHighSurrogate() &&
+                index + 1 < trimmed.length &&
+                trimmed[index + 1].isLowSurrogate()
+        val next = index + if (pair) 2 else 1
+        builder.append(trimmed, index, next)
+        index = next
+        count++
+    }
+    return builder.toString().uppercase()
+}
+
 @Composable
 fun UserAvatar(
     name: String?,
@@ -75,12 +96,7 @@ fun UserAvatar(
     decorative: Boolean = false,
     onlineStatusDescription: String? = null,
 ) {
-    val initials =
-        name
-            ?.trim()
-            ?.take(2)
-            ?.uppercase()
-            ?.ifEmpty { null } ?: "?"
+    val initials = avatarInitials(name)
     val bgColor = avatarColor(name)
     val contentColor = avatarContentColor(bgColor)
     val bubbleColors = LocalBubbleColors.current

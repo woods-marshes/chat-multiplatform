@@ -8,3 +8,6 @@ package com.github.woodsmarshes.chat.feature.articleeditor.ui
  * toolbars, quick bar and status row.
  */
 internal expect fun isImeDrivenEditorPlatform(): Boolean
+
+/** Android's IME-driven chrome keeps the optional format toolbar off until the user enables it. */
+internal fun defaultFormatToolbarVisible(imeDrivenPlatform: Boolean): Boolean = !imeDrivenPlatform

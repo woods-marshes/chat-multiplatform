@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -46,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -80,6 +83,7 @@ import com.github.woodsmarshes.chat.core.ui.utils.rememberScreenCornerRadius
 import com.github.woodsmarshes.chat.feature.auth.model.AuthMode
 import com.github.woodsmarshes.chat.feature.auth.model.AuthScreenState
 import com.github.woodsmarshes.chat.feature.auth.model.AuthUiState
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
@@ -121,6 +125,7 @@ fun AuthScreen(
         )
     }
     val snackbarState = rememberAppSnackbarState()
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(uiState.screenState) {
         when (val state = uiState.screenState) {
@@ -128,8 +133,8 @@ fun AuthScreen(
             // token flips the app-level session flow, which swaps this screen
             // out for the authenticated content.
             is AuthScreenState.Error -> {
-                snackbarState.show(state.message, SnackbarType.ERROR)
                 viewModel.dismissError(state)
+                scope.launch { snackbarState.show(state.message, SnackbarType.ERROR) }
             }
 
             else -> {}
@@ -602,8 +607,15 @@ private fun OidcControls(
 ) {
     val strings = LocalStrings.current
     var code by rememberSaveable(pending) { mutableStateOf("") }
+    val codeInputTransformation = remember { InputTransformation.maxLength(64) }
     if (pending) {
-        AppTextField(value = code, onValueChange = { code = it.take(64) }, label = strings.oidcCompletionCode, enabled = !busy)
+        AppTextField(
+            value = code,
+            onValueChange = { code = it },
+            label = strings.oidcCompletionCode,
+            enabled = !busy,
+            inputTransformation = codeInputTransformation,
+        )
         TextButton(onClick = { onRedeem(code) }, enabled = !busy && isOidcCompletionCode(code.trim())) { Text(strings.oidcComplete) }
         TextButton(onClick = onCancel) { Text(strings.cancel) }
     } else {

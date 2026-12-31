@@ -7,7 +7,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -50,14 +53,14 @@ class EditorQuickBarLayoutTest {
             val barBounds = onNodeWithTag("quick-bar").getUnclippedBoundsInRoot()
             val labels =
                 listOf(
-                    ZhStrings.editorQuickBarDefaultDash,
-                    ZhStrings.editorQuickBarDefaultIndent,
-                    ZhStrings.editorQuickBarDefaultQuotes,
-                    ZhStrings.editorQuickBarDefaultCornerQuotes,
-                    ZhStrings.editorQuickBarDefaultParens,
+                    "——",
+                    "⇥",
+                    "“”",
+                    "「」",
+                    "（）",
                     ZhStrings.copy,
-                    ZhStrings.editorQuickBarDefaultTop,
-                    ZhStrings.editorQuickBarDefaultBottom,
+                    ZhStrings.editorQuickBarScrollTop,
+                    ZhStrings.editorQuickBarScrollBottom,
                     ZhStrings.editorToolbarUndo,
                     ZhStrings.editorToolbarRedo,
                 )
@@ -72,6 +75,22 @@ class EditorQuickBarLayoutTest {
                         bounds.right <= barBounds.right,
                     "$label falls outside the quick bar: $bounds vs $barBounds",
                 )
+            }
+            val semanticLabels =
+                listOf(
+                    ZhStrings.editorQuickBarDefaultDash,
+                    ZhStrings.editorQuickBarDefaultIndent,
+                    ZhStrings.editorQuickBarDefaultQuotes,
+                    ZhStrings.editorQuickBarDefaultCornerQuotes,
+                    ZhStrings.editorQuickBarDefaultParens,
+                    ZhStrings.copy,
+                    ZhStrings.editorQuickBarDefaultTop,
+                    ZhStrings.editorQuickBarDefaultBottom,
+                    ZhStrings.editorToolbarUndo,
+                    ZhStrings.editorToolbarRedo,
+                )
+            semanticLabels.forEach { label ->
+                onNodeWithContentDescription(label, substring = true).assertIsDisplayed()
             }
 
             val addButton = onNodeWithContentDescription(ZhStrings.editorQuickBarAdd)
@@ -164,14 +183,14 @@ class EditorQuickBarLayoutTest {
             val barBounds = onNodeWithTag("quick-bar").getUnclippedBoundsInRoot()
             val labels =
                 listOf(
-                    ZhStrings.editorQuickBarDefaultDash,
-                    ZhStrings.editorQuickBarDefaultIndent,
-                    ZhStrings.editorQuickBarDefaultQuotes,
-                    ZhStrings.editorQuickBarDefaultCornerQuotes,
-                    ZhStrings.editorQuickBarDefaultParens,
+                    "——",
+                    "⇥",
+                    "“”",
+                    "「」",
+                    "（）",
                     ZhStrings.copy,
-                    ZhStrings.editorQuickBarDefaultTop,
-                    ZhStrings.editorQuickBarDefaultBottom,
+                    ZhStrings.editorQuickBarScrollTop,
+                    ZhStrings.editorQuickBarScrollBottom,
                     ZhStrings.editorToolbarUndo,
                     ZhStrings.editorToolbarRedo,
                 )
@@ -184,6 +203,9 @@ class EditorQuickBarLayoutTest {
                     "$label is clipped at fontScale 1.3: $bounds vs $barBounds",
                 )
             }
+            onNodeWithContentDescription(ZhStrings.editorQuickBarDefaultDash, substring = true)
+                .performScrollTo()
+                .assertIsDisplayed()
             onNodeWithContentDescription(ZhStrings.editorQuickBarAdd).performScrollTo().assertIsDisplayed()
         }
 
@@ -241,10 +263,17 @@ class EditorQuickBarLayoutTest {
             }
             waitForIdle()
 
-            onNodeWithText(ZhStrings.editorQuickBarDefaultDash, substring = true).performClick()
+            val readonlyItem = onNodeWithContentDescription(ZhStrings.editorQuickBarDefaultDash, substring = true)
+            readonlyItem.assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    ZhStrings.editorQuickBarStateReadonly,
+                ),
+            )
+            readonlyItem.performClick()
             waitForIdle()
             assertTrue(executed.isEmpty())
-            onNodeWithText(ZhStrings.copy, substring = true).performClick()
+            onNodeWithContentDescription(ZhStrings.copy, substring = true).performClick()
             waitForIdle()
             assertEquals(listOf("copy"), executed)
         }
@@ -295,6 +324,8 @@ class EditorQuickBarLayoutTest {
             }
             waitForIdle()
             onNodeWithText(ZhStrings.editorQuickBarMoveCursor, substring = true).assertDoesNotExist()
-            onNodeWithText(ZhStrings.copy, substring = true).assertIsDisplayed()
+            onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor, substring = true).assertDoesNotExist()
+            onNodeWithText("——", substring = true).assertIsDisplayed()
+            onNodeWithContentDescription(ZhStrings.editorQuickBarDefaultDash, substring = true).assertIsDisplayed()
         }
 }

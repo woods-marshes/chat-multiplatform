@@ -203,6 +203,7 @@ internal fun NativeArticleDiscussion(
     ) {
         if (tab != next || focus != id || quote != passage) textState.clearText()
         if (passage == null && id == null) filter = null
+        if (passage == null) selection = null
         tab = next
         focus = id
         quote = passage
@@ -519,9 +520,14 @@ internal fun NativeArticleDiscussion(
                             modifier = Modifier.padding(horizontal = 12.dp),
                         ) { Text(strings.readerFailed) }
                     }
-                    LaunchedEffect(focus, tab) {
+                    LaunchedEffect(focus, tab, filter, annotationsLoaded, threads) {
+                        val threadIndex = threads.indexOfFirst { it.id.toString() == focus }
                         val target =
-                            shown.indexOfFirst { it.id.toString() == focus }.coerceAtLeast(0)
+                            if (threadIndex >= 0) {
+                                highlightGroups.size + threadIndex
+                            } else {
+                                0
+                            }
                         commentListState.scrollToItem(target)
                     }
                     LazyColumn(

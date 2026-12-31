@@ -35,6 +35,7 @@ fun TextBubble(
     modifier: Modifier = Modifier,
     formatter: MessageFormatter = rememberFormatter(),
     onRetry: (() -> Unit)? = null,
+    interactive: Boolean = true,
 ) {
     val bubbleColors = LocalBubbleColors.current
     val bubbleShapes = LocalBubbleShapes.current
@@ -49,7 +50,7 @@ fun TextBubble(
             content.text == "Shared article\n$url" && (url.startsWith("https://") || url.startsWith("http://")) &&
                 articleShareFragment.matches(url.substringAfter('#', ""))
         }
-    if (articleUrl != null && formatter.onUrlClicked != null) {
+    if (interactive && articleUrl != null && formatter.onUrlClicked != null) {
         Column(
             modifier
                 .clip(shape)
@@ -80,13 +81,13 @@ fun TextBubble(
             .clip(shape)
             .background(bgColor)
             .then(
-                if (sendStatus is MessageState.SendFailed && onRetry != null) {
+                if (interactive && sendStatus is MessageState.SendFailed && onRetry != null) {
                     Modifier.clickable { onRetry() }
                 } else {
                     Modifier
                 },
             ).then(
-                if (needsClickHandling(annotatedText)) {
+                if (interactive && needsClickHandling(annotatedText)) {
                     Modifier.pointerInput(formatter) {
                         detectTapGestures { tapOffset ->
                             val layout = textLayoutResult ?: return@detectTapGestures

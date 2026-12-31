@@ -390,9 +390,15 @@ class ContactsViewModel(
             return
         }
         lastSearchQuery = query
+        _uiState.update {
+            it.copy(
+                searchResults = emptyList(),
+                isSearching = true,
+                searchError = null,
+            )
+        }
         searchJob =
             viewModelScope.launch {
-                _uiState.update { it.copy(isSearching = true, searchError = null) }
                 userRepository
                     .searchUsers(query)
                     .onOk { users ->

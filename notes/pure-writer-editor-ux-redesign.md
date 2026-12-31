@@ -50,7 +50,7 @@
 - 左下书籍/文档胶囊：
   - 大字：当前文章标题（空时显示「未命名文章」占位）。
   - 小字：保存状态/字数（如「字数 1283」或「草稿已保存」）。
-  - 点击打开「编辑器菜单」底部面板（承载保存/发布/历史/提案/返回）。
+  - 点击打开「我的书」底部面板（书籍列表、进入书籍工作区、新建书）；编辑器菜单（保存/发布/历史/提案/返回）继续由右上 `•••` 与右下 `+` 打开。
 - 右下圆形 `+`：弹出小菜单（保存版本、发布、显示设置、编辑器菜单；根据可编辑/只读状态裁剪）。
 - 有 IME / 有键盘时隐藏左下书籍胶囊与右下 `+`，仅保留顶部悬浮控件 + 字数定位小窗 + 输入法上方悬浮快捷栏。
 
@@ -68,7 +68,7 @@
   - 文字项：内容（必填）、简短描述、日期变量示例与帮助（保留现有能力）；内容内光标位置/选区机制保留。
   - 功能项：只显示图标开关；`MOVE_CURSOR` 显示拖拽说明。
   - 保存、删除、移动都即时回写 `EditorQuickBarConfig` 并持久化；关闭后恢复编辑器焦点。
-- 悬浮格式工具栏：仅在「有键盘/IME 且主功能为格式化选项并已点击展开」时显示在顶部控件下方，圆角浮层包裹现有 `TiptapEditorToolbar`；隐藏持久标签栏。切换主功能、点击遮罩/再次点击主按钮可收起；超链接点击时自动展开以保证链接编辑浮层可用。
+- 顶栏格式栏：Android 默认关闭，由显示设置「格式栏」开关控制；开启且键盘/IME 可见时显示在顶栏，与返回按钮同排并替换「正文」胶囊（收起键盘恢复），采用透明玻璃胶囊包裹现有 `TiptapEditorToolbar`，与「正文」胶囊做淡入缩放和轻微上下滑动的 `AnimatedContent` 切换；光标/字数计数胶囊保留在下方，顶栏高度与正文起始位置不因格式栏显隐变化。关闭开关即隐藏，持久化。主功能为格式化选项时左按钮仍可临时收起/展开；超链接点击时自动展开以保证链接编辑浮层可用。标题/更多格式弹出菜单使用非聚焦 Popup，避免抢占 IME 焦点导致格式栏被卸载、菜单点击无效。
 
 ### 移动光标拖拽
 - 在 `core:document-editor-ui` 新增 `EditorTextGeometry`：
@@ -211,9 +211,9 @@
   - 拖动开始时以旧光标根坐标初始化虚拟指针（不再以手指位置为起点）；手指与光标保持距离。
   - 拖动开始/触发长按归还 `HapticFeedbackType.LongPress` 触觉；`MOVE_CURSOR` 补齐无障碍 `onClick` 语义（点击恢复编辑焦点）。
   - 选区非折叠时通过 `canStartCursorDrag` 禁止起拖（把横滑让给快捷栏），与纯纯写作一致。
-- 拖拽期间旧光标（蓝色 BasicTextField 光标）保留闪烁；新光标由 `TiptapNativeEditor` 绘制为不闪烁的深色粗竖条（`style.colors.content`，3dp），与旧光标明显区分；右上计数不再显示预览值，松手提交选区后才更新（修正原计划中「拖拽中实时显示预览位置」）。
-- 垂直移动按速度动态加速（`CursorDragMath.kt`）：
-  - `verticalGain = (0.2 + speedDpPerSec * 0.04).coerceIn(1, 2.5)`，速度用 0.65/0.35 EMA 平滑（与纯纯写作实测慢速约 1×、中速约 1.8–2.3×、快速上限约 2.5× 对齐）；水平 1:1 并夹在正文宽度内。
+- 拖拽期间旧光标（蓝色 BasicTextField 光标）保留闪烁；新光标由 Host 在正文上层用 `drawBehind` 绘制为不闪烁的深色粗竖条（`style.colors.content`，3dp，高度取起拖时旧光标行高），按根坐标 `Offset` 自由悬浮在文字/行间空白上，不吸附字符或行边界；右上计数不显示预览值，松手才解析最近 raw offset、提交选区并更新计数（2026-12-30 由字符偏移吸附预览改为自由浮层）。
+- 移动按速度动态加速（`CursorDragMath.kt`）：
+  - `gain = (0.2 + speedDpPerSec * 0.04).coerceIn(1, 2.5)`，速度按指针位移距离用 0.65/0.35 EMA 平滑（与纯纯写作实测慢速约 1×、中速约 1.8–2.3×、快速上限约 2.5× 对齐）；水平与垂直同样乘增益并夹在正文宽度内。
   - 光标可被手指带到 IME 上方任意位置（拖拽流由快捷栏项持续捕获）；仅当虚拟光标越过顶部阈值（状态栏 + 108dp）或底部阈值（快捷栏顶部 − 16dp）时才通过 `dispatchRawDelta` 滚动页面，并在阈值处固定光标；未触边时页面不滚动。
   - 松手时用最新布局解析虚拟光标根坐标为 raw offset 并 `setSelection`；帧循环在清理预览前检查 `cursorDragActive`，修复松手后预览竖条残影的竞态。
 - 真机验证：
@@ -261,3 +261,23 @@
   - 本轮用 `我的 → Untitled 草稿 → 作者预览 → 编辑` 进入本地草稿做离线交互验证（当时远程 VPS 在设备端偶发超时）。
   - 帧序列与截图素材存放于本地临时目录 `pw-exp` / `mc*-*.png`；未修改任何已发布文章。
 - 桌面端：`EditorQuickBar` / `EditorQuickBarItemDialog`、`Scaffold + ChatTopAppBar`、常驻格式栏、底部状态行与计数均未改动布局；桌面 Applicable 测试与 `:desktopApp:compileKotlin` 通过。
+
+## 7. 2026-12-30 快捷栏符号化与编辑器 Sheet/IME 体验优化
+- **快捷栏符号标签（Android + 桌面共用）**：`EditorQuickBarItem.displayTitle` 对无自定义 title 的 TEXT 项显示内容符号（`——`、`⇥`、`“”`、`「」`、`（）`），新增 `semanticTitle` 保留“破折号/段首缩进/双引号/直角引号/圆括号”等中文语义标签，供 tooltip 与无障碍 contentDescription 使用。
+- **Android 快捷栏（仅右侧固定移动光标）**：`PureWriterQuickBar` 为主功能 + 快捷项 + 添加钮横向滚动，右侧固定移动光标圆钮；中间列表只过滤 MOVE_CURSOR；固定光标钮复用共享拖拽手势并支持 `canStartCursorDrag` 选区保护。粘贴是普通功能项，默认位于重做之后（不抢占原有 Alt 快捷键），旧版默认配置通过 `EDITOR_QUICK_BAR_CONFIG_VERSION = 2` 自动补入一次。
+- **方向性光标速度差**：`moveCursorDragVirtualRoot` 对向右水平位移额外乘 `CURSOR_DRAG_RIGHT_GAIN_MULTIPLIER = 1.2f`（定性还原纯纯写作“向右更快”，官方未公开曲线）；垂直不变，仍自由浮层连续移动。
+- **编辑器内嵌 Sheet（键盘同高面板）**：新增 `EditorInlineBottomSheet`（同窗口覆盖层，非 Dialog）；打开时立即清焦点并触发 IME 收起，同时开始 sheet 渐显/上滑，不再等待 IME 完全落下再弹 sheet。快速项编辑、编辑器菜单、显示设置三处均改用它。Sheet 高度固定为当前/最近一次 IME 高度（无记录时 280dp 兜底），内容内部滚动；Host 以 `max(ime, panelHeight)` 的 WindowInsets 保持正文抬升位置不变，并在 Sheet 打开/退出期间继续显示悬在面板上方的快捷栏。
+- **IME 交接**：新增 `rememberEditorImeHandoffState`（Android 读取 `imeAnimationTarget`/`isImeVisible`）；初始 handoff 期间不应用 `imePadding`，IME 落下后解除；sheet 内输入框重新唤起键盘时立即启用 `imePadding` 抬起 sheet 并自适应最大高度。
+- **Sheet 可上拉展开**：面板模式顶部提供拖动把手，可向上拖动把手把面板拉高到接近全屏（最高 `maxHeight - 24dp`），向下拖回键盘高度；每次打开重置为键盘高度。
+- **焦点/IME 恢复（返回手势无回弹）**：Host 拆分 `restoreEditorFocusAfterModal`（打开前编辑器是否有焦点）与 `restoreImeAfterModal`（打开前 IME 是否可见）；Sheet 打开仅隐藏 IME、不清编辑器焦点，避免关闭时 `requestFocus` 触发 Compose bringIntoView 滚动正文；若 Sheet 内输入框抢走焦点，关闭时恢复焦点并把 `editorScrollState` 还原到打开前位置。所有 sheet 关闭且无 pending 动作时恢复 IME，重试 `show()` 并等待键盘高度达到面板占位高度后才释放 `sheetPanelHeightPx`（避免先把面板占位清掉、文字/快捷栏下落、随后键盘又把文字顶回去）；打开新 sheet 时取消重试；Back/Publish 显式清恢复标志。
+- **Chrome 过渡**：快捷栏与默认底栏（文档胶囊/+）使用 `AnimatedVisibility` 淡入淡出+位移交叉过渡，且快捷栏要求编辑区有焦点、无 sheet 打开/动画中，避免收起 IME 或 Sheet 内键盘关闭时闪回底栏；sheet 退出动画期间吞掉重复返回键。
+- **验证**：`core:document-editor-ui:jvmTest`、`features:article-editor:jvmTest`（含新增 `EditorBottomSheetTest`）、spotlessCheck、JS/Wasm 编译、`:androidApp:assembleDebug` 全部通过；真机录屏确认快捷栏符号/固定钮显示、向右自由光标拖拽、显示设置/快捷项编辑 Sheet 与 IME 同步过渡及关闭后焦点/键盘恢复。
+- **2026-12-30 补充：修复 Android 长按删除只删一个字（共享桌面/Android）**：`EditorOutputTransformation` 改为按 `binding` 稳定实例化并内部通过 `rememberUpdatedState` 读取最新 plan/style/density；此前 `remember(binding, plan, ...)` 每次编辑重建实例，`BasicTextField` 以 `(state, codepointTransformation, outputTransformation)` 缓存 `TransformedTextFieldState`，重建后被 `TextFieldDecoratorModifier` 判定状态变化并重启输入会话，打断 Gboard 长按重复 KeyDown 以及 IME 连续输入/组合。修复后长按 Backspace/Delete 连续删除（真机 1.5s 删除 23 字）、Enter/方向键等重复按键与桌面按键重复同链路受益；新增 `EditorOutputTransformationStabilityTest` 与 `EditorKeyboardBehaviorTest.repeatedBackspaceAndDeleteApplyEveryKeyDown` 回归测试。
+- **2026-12-31 补充：修复编辑器菜单/设置 Sheet 在键盘收起后高度退化为 1px 或几十 dp**：`lastImeHeightPx` 原先记录任何 `> 0` 的 IME 高度，键盘收起动画末尾的 1–2px 或中间帧会覆盖完整键盘高度；下次 `openEditorMenu()` 选中该残留值，Sheet 只占 1px 或几十 dp，内容被裁掉、遮罩仍拦截点击，同时 `showQuickBar` 让快捷栏出现在底部，表现为“点击左下角按钮什么都没出现，只切换成快捷栏”。现在只记录不小于 80dp 且比历史更高的 IME 高度（`updatedLastImeHeightPx`），并把面板高度选择抽为 `resolveEditorSheetPanelHeight` 忽略过渡态小值、回退 280dp；新增 `EditorSheetPanelHeightTest` 覆盖过渡小值、当前/最近完整高度与连续收缩序列。真机 1080×2460 Android 16 验证：键盘打开→收起后点击左下角文档胶囊，编辑器菜单完整显示；连续两轮仍正常；键盘可见时通过右上角省略号打开菜单同样完整显示。
+- **2026-12-31 补充：左下角书籍胶囊恢复为「我的书」面板并修复打开跳变**：原先把左下角胶囊接到编辑器菜单，点开时又会立即清掉底栏、显示快捷栏并瞬时预留整块 Sheet 高度，导致按钮先跳到快捷栏上方再消失。现将左下角文档胶囊改为打开「我的书」底部面板（读取 `ArticleSpaceRepository.list(mine = true)`，展示个人书籍列表与卷/章统计，点击进入现有书籍工作区，支持新建书并刷新列表；编辑器菜单仍从右上 `•••` 与右下 `+` 进入）。同时仅在 IME 交接期间（键盘可见/正在恢复）才显示快捷栏并预留 Sheet 高度，键盘隐藏时从底栏打开面板不再触发快捷栏闪现或正文整体跳变。新增 `EditorSheetPanelHeightTest` 覆盖无键盘开面板时快捷栏隐藏与 inset 不预留；真机验证打开/关闭面板、书籍列表、新建书对话框、新建书取消、点击书籍进入工作区并返回编辑器，以及键盘态快捷栏与右上角菜单均正常。
+- **2026-12-31 补充：修复快捷栏最左按钮打开/关闭编辑器菜单时正文偶发向上跳动**：根因是 `ensureCaretAboveQuickBar()` 在 Sheet 打开、关闭动画和 IME 交接期间仍会响应 `quickBarTopInRoot`/选区/IME 变化并执行 `scrollTo`（日志确认打开菜单后瞬间从 scroll=571 跳到 837）；同时 `suppressCaretEnsureAfterRestore` 只跳过一次快照过于脆弱，且 `prepareSheetPanel()` 在面板高度尚未重置时会跳过刷新 `sheetScrollAnchorPx`。现在仅在 `keyboardVisible && bodyFocused && !sheetActive && !imeHandoffActive` 时允许自动滚动；Sheet 开关、挂载卸载和 IME 恢复期间 effect 重新挂起；恢复后按选区绑定抑制，只有用户真正改变选区才清除；每次打开新 Sheet 都刷新滚动锚点。新增 `editorCaretEnsureAllowed` 单测；真机在键盘态把光标放到靠近快捷栏处，录屏逐帧检测菜单开关全程正文无位移，且快捷栏/菜单/键盘恢复正常。
+- **2026-12-31 再补充：修复关闭编辑器菜单时菜单文字瞬时上跳**：除光标自动滚动外，退出中的 Sheet 仍受 `Modifier.imePadding()` 影响；点击按钮关闭菜单后键盘立刻开始回升，尚未淡出的菜单被 IME padding 整体顶向上方，逐帧对比旧包第 50 帧菜单文字相对基准上移约 25px（360px 宽录屏），表现为“有时一瞬间文字往上跳”。现在仅当 `show && !handoffImeHiding` 时才应用 Sheet 的 IME padding，退出动画中的 Sheet 保持自身位置只做下滑淡出，不再跟随键盘上移；新增 `shouldApplyEditorSheetImePadding` 单测。真机复测同路径：关闭阶段菜单文字逐帧仅向下位移（+2/+14/+22/+25px）并淡出，无向上跳帧，键盘/快捷栏正常恢复。
+- **2026-12-31 补充：修复显示设置「格式栏」开关开启后不显示格式栏**：原实现仅在快捷栏主功能为 `FORMAT_OPTIONS` 且手动展开时才显示格式工具栏；主功能切为 `TOOL_PANEL` 后，显示设置里的「格式栏」开关虽然为开，却永远无法触发展开。现在 `formatToolbarExpanded` 随 `keyboardVisible && showFormatToolbar` 自动联动：键盘弹出且开关开启即显示悬浮格式栏，关闭开关即隐藏，再次开启恢复显示；主功能为 `FORMAT_OPTIONS` 时左按钮仍可临时收起/展开。新增 `editorFormatToolbarAutoExpand` 单测；真机验证键盘打开自动出现格式栏、关闭开关隐藏、重新开启恢复。
+- **2026-12-31 补充：格式栏改为顶部不透明停靠栏并修复标题/更多格式菜单点击无反应**：格式栏之前使用半透明玻璃浮层压在正文上，观感杂乱；现在改为不透明圆角停靠栏，并在内容层之后绘制同高度的不透明顶栏背景（高度取 `topOverlayBottomPx`），避免滚动文字透出或覆盖格式栏。曾尝试给正文滚动视口加 `formatToolbarDockTopPadding`，但格式栏显示/隐藏会改变视口高度、导致顶部正文点击时滚动位置跳动，因此已改回不给视口加 padding。标题 H1 与最右「更多格式」菜单原使用默认聚焦 DropdownMenu，弹出时会抢走窗口焦点导致 IME 收起；Host 因 `keyboardVisible=false` 卸载格式栏，菜单状态随之丢失，表现为点击无反应。两处菜单改为 `PopupProperties(focusable = false)`，键盘与格式栏保持；真机验证 H1、更多格式菜单均可正常弹出并可用外部点击关闭，键盘保持显示，格式栏位置不再遮挡正文。该方案随后改为顶栏内联透明胶囊，见下条。
+- **2026-12-31 补充：修复点击标题或顶部正文行时整页乱跳**：根因有两个。其一，父级“点击空白聚焦正文”兜底手势会接住标题和标题上方留白的点击，把选区放到正文起点并触发滚动；现在 `bodyTapTargetsEditor` 仅在点击位于正文编辑区下方空白时生效。其二，点击顶部带链接的正文行或正文开头几行时，`BasicTextField` 选区变化会触发 Compose `TextFieldCoreModifier` 自动 `bringIntoView`，外层滚动容器动画滚动约 243px 把标题滚出视野；现在移动端编辑器子树通过 `LocalBringIntoViewSpec` 提供 `EditorNoopBringIntoViewSpec`（滚动距离恒为 0），禁用 Compose 自带的光标自动滚屏，光标可见性统一交给已有的 `ensureCaretAboveQuickBar`。真机验证：点击标题、标题上方留白、顶部带链接正文行均不再滚动，链接编辑浮层仍正常弹出；点选下方正文后键盘弹出，光标仍会被滚到快捷栏上方。
+- **2026-12-31 补充：Android 默认关闭格式栏、格式栏并入顶栏并改为平滑光标跟随**：Android IME 驱动界面默认 `showFormatToolbar=false`（`defaultFormatToolbarVisible(isImeDrivenEditorPlatform())`，旧版持久化配置仍以保存值为准）；打开显示设置「格式栏」后，键盘弹出时格式栏不再占用正文上方的独立行，而是变成透明、无分隔线的玻璃胶囊并入返回按钮所在顶栏，与右侧「正文」胶囊做淡入/缩放/轻微滑入切换，计数胶囊留在下方，正文起始位置不再因格式栏显隐跳动。为保留链接按钮，移动端格式栏使用 4dp 水平内边距与 1dp 项间距。光标跟随去掉顶部 `topLimit` 校正；仅当光标行底部越过快捷栏顶部时，用 `editorCaretBottomScrollTarget` 计算遮挡量加 6dp 余量的最小滚动量，并通过 190ms `FastOutSlowInEasing` 的 `animateScrollTo` 平滑上移，不再固定移到快捷栏上方两行；`CaretVisibilityInput` 去掉 IME 像素高度，避免键盘动画每帧触发滚动。新增 `defaultFormatToolbarVisible`、`editorCaretBottomScrollTarget` 单测。真机验证：默认关闭时顶栏正常；开启后键盘弹出格式栏平滑替换「正文」胶囊，H1/更多格式菜单与顶栏链接按钮可用、链接浮层锚定正常、键盘保持；点击标题、上方留白和首行链接不滚动；点击被快捷栏半遮挡的正文行后，录屏逐帧位移约 27→24→24→9px 并停在快捷栏上方 6dp，点击完全可见正文行 0px 位移。

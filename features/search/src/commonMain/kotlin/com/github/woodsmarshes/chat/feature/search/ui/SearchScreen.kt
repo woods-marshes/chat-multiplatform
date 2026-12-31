@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,6 +48,11 @@ fun SearchScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val strings = LocalStrings.current
     val resultsListState = rememberLazyListState()
+    LaunchedEffect(uiState.query, uiState.results) {
+        if (uiState.results.isNotEmpty() && resultsListState.firstVisibleItemIndex != 0) {
+            resultsListState.scrollToItem(0)
+        }
+    }
 
     Scaffold(
         modifier = modifier,

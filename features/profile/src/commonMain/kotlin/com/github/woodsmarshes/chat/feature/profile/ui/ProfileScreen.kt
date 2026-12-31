@@ -90,11 +90,9 @@ fun ProfileScreen(
         val error = uiState.actionError
         val text = message ?: error
         if (text != null) {
-            snackbarState.show(
-                text,
-                if (message != null) SnackbarType.SUCCESS else SnackbarType.ERROR,
-            )
+            val type = if (message != null) SnackbarType.SUCCESS else SnackbarType.ERROR
             viewModel.clearFeedback()
+            scope.launch { snackbarState.show(text, type) }
         }
     }
 

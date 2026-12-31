@@ -30,7 +30,7 @@ import kotlin.uuid.Uuid
 
 val ArticleViewPage =
     FC<Props> {
-        val path = Router.currentPath()
+        val path = Router.currentPath().substringBefore('?')
         val authorPreview = path.endsWith("/preview")
         val idPart = path.removePrefix("/articles/").removeSuffix("/preview")
         val articleId = idPart.ifBlank { null }

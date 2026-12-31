@@ -70,6 +70,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,9 +102,9 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.github.woodsmarshes.chat.core.ui.components.AppModalBottomSheet
 import com.github.woodsmarshes.chat.core.ui.components.AppTooltip
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.EditorInlineBottomSheet
 import com.github.woodsmarshes.chat.lyricist.Strings
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -139,6 +140,10 @@ internal fun PureWriterQuickBar(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val wheelStepPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val visibleItems =
+        items.withIndex().filterNot { (_, item) ->
+            item.function == EditorQuickBarFunction.MOVE_CURSOR
+        }
     Row(
         modifier =
             modifier
@@ -162,42 +167,57 @@ internal fun PureWriterQuickBar(
                             }
                         }
                     }
-                }.horizontalScroll(scrollState)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                }.padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        PureWriterQuickBarPrimaryButton(
-            primaryFunction = primaryFunction,
-            onPrimaryExecute = onPrimaryExecute,
-            onPrimaryLongClick = onPrimaryLongClick,
-        )
-        if (items.isEmpty()) {
-            PureWriterQuickBarEmptyHint()
-        } else {
-            items.forEachIndexed { index, item ->
-                PureWriterQuickBarChip(
-                    item = item,
-                    shortcut = quickBarShortcutLabel(index),
-                    canExecute =
-                        writable ||
-                            (
-                                item.kind == EditorQuickBarItemKind.FUNCTION &&
-                                    item.function?.requiresWritableEditor == false
-                            ),
-                    onExecute = { onExecute(item) },
-                    onEdit = { onEdit(item) },
-                    onRestoreEditorFocus = onRestoreEditorFocus,
-                    onCursorDragStart = onCursorDragStart,
-                    onCursorDragMove = onCursorDragMove,
-                    onCursorDragEnd = onCursorDragEnd,
-                    canStartCursorDrag = canStartCursorDrag,
-                )
+        Row(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .horizontalScroll(scrollState),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PureWriterQuickBarPrimaryButton(
+                primaryFunction = primaryFunction,
+                onPrimaryExecute = onPrimaryExecute,
+                onPrimaryLongClick = onPrimaryLongClick,
+            )
+            if (visibleItems.isEmpty()) {
+                PureWriterQuickBarEmptyHint()
+            } else {
+                visibleItems.forEach { (index, item) ->
+                    PureWriterQuickBarChip(
+                        item = item,
+                        shortcut = quickBarShortcutLabel(index),
+                        canExecute =
+                            writable ||
+                                (
+                                    item.kind == EditorQuickBarItemKind.FUNCTION &&
+                                        item.function?.requiresWritableEditor == false
+                                ),
+                        onExecute = { onExecute(item) },
+                        onEdit = { onEdit(item) },
+                        onRestoreEditorFocus = onRestoreEditorFocus,
+                        onCursorDragStart = onCursorDragStart,
+                        onCursorDragMove = onCursorDragMove,
+                        onCursorDragEnd = onCursorDragEnd,
+                        canStartCursorDrag = canStartCursorDrag,
+                    )
+                }
             }
+            PureWriterQuickBarAddButton(
+                enabled = items.size < MAX_EDITOR_QUICK_BAR_ITEMS,
+                onAdd = onAdd,
+            )
         }
-        PureWriterQuickBarAddButton(
-            enabled = items.size < MAX_EDITOR_QUICK_BAR_ITEMS,
-            onAdd = onAdd,
+        PureWriterQuickBarMoveCursorButton(
+            onCursorDragStart = onCursorDragStart,
+            onCursorDragMove = onCursorDragMove,
+            onCursorDragEnd = onCursorDragEnd,
+            onRestoreEditorFocus = onRestoreEditorFocus,
+            canStartCursorDrag = canStartCursorDrag,
         )
     }
 }
@@ -314,6 +334,172 @@ private fun PureWriterQuickBarAddButton(
 }
 
 @Composable
+private fun PureWriterQuickBarMoveCursorButton(
+    onCursorDragStart: (Offset) -> Unit,
+    onCursorDragMove: (Offset) -> Unit,
+    onCursorDragEnd: () -> Unit,
+    onRestoreEditorFocus: () -> Unit,
+    canStartCursorDrag: () -> Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    val strings = LocalStrings.current
+    val description = strings.editorQuickBarMoveCursor
+    val coordinatesHolder = remember { LayoutCoordinatesHolder() }
+    val currentOnRestoreFocus by rememberUpdatedState(onRestoreEditorFocus)
+    val gestureModifier =
+        rememberMoveCursorDragModifier(
+            key = "fixed-move-cursor",
+            coordinatesHolder = coordinatesHolder,
+            canStartCursorDrag = canStartCursorDrag,
+            onEdit = {},
+            onRestoreEditorFocus = onRestoreEditorFocus,
+            onCursorDragStart = onCursorDragStart,
+            onCursorDragMove = onCursorDragMove,
+            onCursorDragEnd = onCursorDragEnd,
+        )
+    QuickBarGlassSurface(shape = CircleShape) {
+        Box(
+            modifier =
+                Modifier
+                    .size(QUICK_BAR_ITEM_SIZE)
+                    .then(gestureModifier)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = description
+                        onClick(label = description) {
+                            currentOnRestoreFocus()
+                            true
+                        }
+                    },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.OpenWith,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colors.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberMoveCursorDragModifier(
+    key: Any?,
+    coordinatesHolder: LayoutCoordinatesHolder,
+    canStartCursorDrag: () -> Boolean,
+    onEdit: () -> Unit,
+    onRestoreEditorFocus: () -> Unit,
+    onCursorDragStart: (Offset) -> Unit,
+    onCursorDragMove: (Offset) -> Unit,
+    onCursorDragEnd: () -> Unit,
+): Modifier {
+    val currentCanStartCursorDrag by rememberUpdatedState(canStartCursorDrag)
+    val currentOnEdit by rememberUpdatedState(onEdit)
+    val currentOnRestoreFocus by rememberUpdatedState(onRestoreEditorFocus)
+    val currentOnCursorDragStart by rememberUpdatedState(onCursorDragStart)
+    val currentOnCursorDragMove by rememberUpdatedState(onCursorDragMove)
+    val currentOnCursorDragEnd by rememberUpdatedState(onCursorDragEnd)
+    val hapticFeedback = LocalHapticFeedback.current
+    return Modifier
+        .onGloballyPositioned { coordinatesHolder.value = it }
+        .pointerInput(key) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (!currentCanStartCursorDrag()) {
+                    return@awaitEachGesture
+                }
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (currentEvent.buttons.isSecondaryPressed) {
+                    currentEvent.changes.forEach { it.consume() }
+                    currentOnEdit()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        event.changes.forEach { it.consume() }
+                        if (event.changes.none { it.pressed }) break
+                    }
+                    return@awaitEachGesture
+                }
+
+                fun rootPosition(position: Offset): Offset {
+                    val coordinates = coordinatesHolder.value
+                    return if (coordinates != null && coordinates.isAttached) {
+                        coordinates.localToRoot(position)
+                    } else {
+                        position
+                    }
+                }
+
+                val downPosition = down.position
+                val touchSlop = viewConfiguration.touchSlop
+                val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+                var lastEventUptime = down.uptimeMillis
+                var dragStarted = false
+                var longPressHandled = false
+                try {
+                    while (true) {
+                        val elapsed = (lastEventUptime - down.uptimeMillis).coerceAtLeast(0L)
+                        val remaining =
+                            if (!dragStarted && !longPressHandled) {
+                                (longPressTimeout - elapsed).coerceAtLeast(0L)
+                            } else {
+                                null
+                            }
+                        val event =
+                            if (remaining != null) {
+                                withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                            } else {
+                                awaitPointerEvent()
+                            }
+                        if (event == null) {
+                            longPressHandled = true
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                            currentOnEdit()
+                            continue
+                        }
+                        val change =
+                            event.changes.firstOrNull { it.id == down.id }
+                                ?: event.changes.firstOrNull()
+                                ?: break
+                        lastEventUptime = maxOf(lastEventUptime, change.uptimeMillis)
+                        if (!change.pressed) {
+                            if (dragStarted) {
+                                dragStarted = false
+                                currentOnCursorDragEnd()
+                            } else if (!longPressHandled) {
+                                currentOnRestoreFocus()
+                            }
+                            break
+                        }
+                        if (longPressHandled) {
+                            change.consume()
+                            continue
+                        }
+                        val delta = change.position - downPosition
+                        if (!dragStarted) {
+                            if (delta.getDistance() > touchSlop) {
+                                dragStarted = true
+                                change.consume()
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val root = rootPosition(change.position)
+                                currentOnCursorDragStart(root)
+                                currentOnCursorDragMove(root)
+                            }
+                        } else {
+                            change.consume()
+                            currentOnCursorDragMove(rootPosition(change.position))
+                        }
+                    }
+                } finally {
+                    if (dragStarted) {
+                        currentOnCursorDragEnd()
+                    }
+                }
+            }
+        }
+}
+
+@Composable
 private fun PureWriterQuickBarChip(
     item: EditorQuickBarItem,
     shortcut: String?,
@@ -333,15 +519,8 @@ private fun PureWriterQuickBarChip(
         item.kind == EditorQuickBarItemKind.FUNCTION && function == EditorQuickBarFunction.MOVE_CURSOR
     val icon = if (item.kind == EditorQuickBarItemKind.FUNCTION) quickBarFunctionIcon(function) else null
     val showLabel = item.kind == EditorQuickBarItemKind.TEXT || !item.iconOnly
-    val label =
-        item.displayTitle(strings).ifBlank {
-            item.content
-                .lineSequence()
-                .map { it.trim() }
-                .firstOrNull { it.isNotEmpty() }
-                .orEmpty()
-        }
-    val itemLabel = label.ifBlank { strings.editorQuickBarItemFallback }
+    val label = item.displayTitle(strings)
+    val itemLabel = item.semanticTitle(strings).ifBlank { strings.editorQuickBarItemFallback }
     val tooltipLabel =
         if (canExecute) {
             itemLabel
@@ -352,109 +531,20 @@ private fun PureWriterQuickBarChip(
     val currentOnExecute by rememberUpdatedState(onExecute)
     val currentOnEdit by rememberUpdatedState(onEdit)
     val currentOnRestoreFocus by rememberUpdatedState(onRestoreEditorFocus)
-    val currentOnCursorDragStart by rememberUpdatedState(onCursorDragStart)
-    val currentOnCursorDragMove by rememberUpdatedState(onCursorDragMove)
-    val currentOnCursorDragEnd by rememberUpdatedState(onCursorDragEnd)
-    val currentCanStartCursorDrag by rememberUpdatedState(canStartCursorDrag)
-    val hapticFeedback = LocalHapticFeedback.current
     val coordinatesHolder = remember(item.id) { LayoutCoordinatesHolder() }
 
     val gestureModifier =
         if (isMoveCursor) {
-            Modifier
-                .onGloballyPositioned { coordinatesHolder.value = it }
-                .pointerInput(item.id) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        if (!currentCanStartCursorDrag()) {
-                            return@awaitEachGesture
-                        }
-                        if (currentEvent.buttons.isSecondaryPressed) {
-                            currentEvent.changes.forEach { it.consume() }
-                            currentOnEdit()
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                event.changes.forEach { it.consume() }
-                                if (event.changes.none { it.pressed }) break
-                            }
-                            return@awaitEachGesture
-                        }
-
-                        fun rootPosition(position: Offset): Offset {
-                            val coordinates = coordinatesHolder.value
-                            return if (coordinates != null && coordinates.isAttached) {
-                                coordinates.localToRoot(position)
-                            } else {
-                                position
-                            }
-                        }
-                        val downPosition = down.position
-                        val touchSlop = viewConfiguration.touchSlop
-                        val longPressTimeout = viewConfiguration.longPressTimeoutMillis
-                        var lastEventUptime = down.uptimeMillis
-                        var dragStarted = false
-                        var longPressHandled = false
-                        try {
-                            while (true) {
-                                val elapsed = (lastEventUptime - down.uptimeMillis).coerceAtLeast(0L)
-                                val remaining =
-                                    if (!dragStarted && !longPressHandled) {
-                                        (longPressTimeout - elapsed).coerceAtLeast(0L)
-                                    } else {
-                                        null
-                                    }
-                                val event =
-                                    if (remaining != null) {
-                                        withTimeoutOrNull(remaining) { awaitPointerEvent() }
-                                    } else {
-                                        awaitPointerEvent()
-                                    }
-                                if (event == null) {
-                                    longPressHandled = true
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentOnEdit()
-                                    continue
-                                }
-                                val change =
-                                    event.changes.firstOrNull { it.id == down.id }
-                                        ?: event.changes.firstOrNull()
-                                        ?: break
-                                lastEventUptime = maxOf(lastEventUptime, change.uptimeMillis)
-                                if (!change.pressed) {
-                                    if (dragStarted) {
-                                        dragStarted = false
-                                        currentOnCursorDragEnd()
-                                    } else if (!longPressHandled) {
-                                        currentOnRestoreFocus()
-                                    }
-                                    break
-                                }
-                                if (longPressHandled) {
-                                    change.consume()
-                                    continue
-                                }
-                                val delta = change.position - downPosition
-                                if (!dragStarted) {
-                                    if (delta.getDistance() > touchSlop) {
-                                        dragStarted = true
-                                        change.consume()
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        val root = rootPosition(change.position)
-                                        currentOnCursorDragStart(root)
-                                        currentOnCursorDragMove(root)
-                                    }
-                                } else {
-                                    change.consume()
-                                    currentOnCursorDragMove(rootPosition(change.position))
-                                }
-                            }
-                        } finally {
-                            if (dragStarted) {
-                                currentOnCursorDragEnd()
-                            }
-                        }
-                    }
-                }
+            rememberMoveCursorDragModifier(
+                key = item.id,
+                coordinatesHolder = coordinatesHolder,
+                canStartCursorDrag = canStartCursorDrag,
+                onEdit = onEdit,
+                onRestoreEditorFocus = onRestoreEditorFocus,
+                onCursorDragStart = onCursorDragStart,
+                onCursorDragMove = onCursorDragMove,
+                onCursorDragEnd = onCursorDragEnd,
+            )
         } else {
             Modifier.pointerInput(item.id) {
                 awaitPointerEventScope {
@@ -472,14 +562,12 @@ private fun PureWriterQuickBarChip(
     val semanticsModifier =
         Modifier.semantics(mergeDescendants = true) {
             role = Role.Button
-            if (!showLabel || isMoveCursor) {
-                contentDescription =
-                    buildString {
-                        append(itemLabel)
-                        if (!canExecute) append(strings.editorQuickBarReadonlySuffix)
-                        if (shortcut != null) append(", $shortcut")
-                    }
-            }
+            contentDescription =
+                buildString {
+                    append(itemLabel)
+                    if (!canExecute) append(strings.editorQuickBarReadonlySuffix)
+                    if (shortcut != null) append(", $shortcut")
+                }
             if (!canExecute) {
                 stateDescription = strings.editorQuickBarStateReadonly
             }
@@ -643,8 +731,10 @@ internal fun PureWriterQuickBarItemDialog(
     onDelete: () -> Unit = {},
     show: Boolean = true,
     onDismissFinished: () -> Unit = {},
+    onMountedChanged: (Boolean) -> Unit = {},
+    panelHeightPx: Int = 0,
 ) {
-    val now = remember { Clock.System.now() }
+    var now by remember { mutableStateOf(Clock.System.now()) }
     val timeZone = remember { TimeZone.currentSystemDefault() }
     val strings = LocalStrings.current
     val tokenHelp = remember(strings) { dateTokenHelp(strings) }
@@ -685,6 +775,24 @@ internal fun PureWriterQuickBarItemDialog(
     }
     var iconOnly by remember(initial) { mutableStateOf(initial?.iconOnly ?: false) }
     var dateHelpExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(show, initial) {
+        if (!show) return@LaunchedEffect
+        now = Clock.System.now()
+        kind = initial?.kind ?: EditorQuickBarItemKind.TEXT
+        val initialContent = initialText?.content.orEmpty()
+        contentState.edit {
+            replace(0, length, initialContent)
+            selection = initialSelection
+        }
+        val initialTitle = initial?.title.orEmpty()
+        descriptionState.edit {
+            replace(0, length, initialTitle)
+            selection = TextRange(initialTitle.length)
+        }
+        selectedFunction = initial?.function ?: EditorQuickBarFunction.UNDO
+        iconOnly = initial?.iconOnly ?: false
+        dateHelpExpanded = false
+    }
 
     fun insertTextToken(token: String) {
         val currentSelection = contentState.selection
@@ -736,10 +844,12 @@ internal fun PureWriterQuickBarItemDialog(
         }
     }
 
-    AppModalBottomSheet(
+    EditorInlineBottomSheet(
         show = show,
         onDismissRequest = onDismiss,
         onDismissFinished = onDismissFinished,
+        onMountedChanged = onMountedChanged,
+        panelHeightPx = panelHeightPx,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(

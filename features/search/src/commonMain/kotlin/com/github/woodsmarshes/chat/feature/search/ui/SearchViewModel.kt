@@ -86,7 +86,12 @@ class SearchViewModel(
         searchJob?.cancel()
         searchJob =
             viewModelScope.launch {
-                _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+                _uiState.value =
+                    _uiState.value.copy(
+                        results = emptyList(),
+                        isLoading = true,
+                        error = null,
+                    )
                 when (searchType) {
                     SearchType.CONTACT -> runContactSearch(query)
                     SearchType.CONVERSATION -> runConversationSearch(query)

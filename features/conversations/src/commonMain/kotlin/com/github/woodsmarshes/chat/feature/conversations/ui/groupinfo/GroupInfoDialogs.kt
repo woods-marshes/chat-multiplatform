@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +36,7 @@ import com.github.woodsmarshes.chat.core.ui.components.avatar.UserAvatar
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import com.github.woodsmarshes.chat.feature.conversations.model.GroupInfoUiState
 import com.github.woodsmarshes.chat.feature.conversations.ui.GroupInfoViewModel
+import com.github.woodsmarshes.chat.feature.conversations.ui.groupHandleInputTransformation
 
 /**
  * The eight overlay surfaces GroupInfoScreen layers on top of its content.
@@ -61,6 +65,7 @@ internal fun JoinMessageDialog(
             label = strings.groupApplyMessageLabel,
             placeholder = strings.groupApplyMessagePlaceholder,
             maxLines = 3,
+            inputTransformation = remember { InputTransformation.maxLength(100) },
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
@@ -138,6 +143,7 @@ internal fun EditGroupDialog(
             singleLine = true,
             isError = uiState.isHandleAvailable == false,
             errorText = if (uiState.isHandleAvailable == false) strings.groupHandleTaken else null,
+            inputTransformation = remember { groupHandleInputTransformation() },
             modifier = Modifier.fillMaxWidth(),
         )
         if (uiState.editGroupHandle.isNotBlank() && uiState.editGroupHandle != uiState.handle.orEmpty()) {

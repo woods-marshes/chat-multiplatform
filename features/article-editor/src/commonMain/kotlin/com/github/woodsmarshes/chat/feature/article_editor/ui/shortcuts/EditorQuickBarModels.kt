@@ -1,6 +1,8 @@
 package com.github.woodsmarshes.chat.feature.articleeditor.ui.shortcuts
 
 import androidx.compose.runtime.Immutable
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.defaultFormatToolbarVisible
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.isImeDrivenEditorPlatform
 import com.github.woodsmarshes.chat.lyricist.Strings
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -174,7 +176,23 @@ data class EditorQuickBarItem(
     val placeholderEnd: Int? = null,
     val iconOnly: Boolean = false,
 ) {
+    /** Compact label for the chip; text items show a symbol derived from their content. */
     fun displayTitle(strings: Strings): String =
+        title.ifBlank {
+            when (kind) {
+                EditorQuickBarItemKind.TEXT -> {
+                    val firstLine = content.lineSequence().firstOrNull().orEmpty()
+                    firstLine.trim().ifBlank { if (firstLine.isNotEmpty()) "⇥" else "" }
+                }
+
+                EditorQuickBarItemKind.FUNCTION -> {
+                    function?.label(strings).orEmpty()
+                }
+            }
+        }
+
+    /** Descriptive localized name for tooltips and accessibility services. */
+    fun semanticTitle(strings: Strings): String =
         title.ifBlank {
             defaultQuickBarLabel(id, strings)
                 ?: when (kind) {
@@ -236,7 +254,7 @@ enum class EditorContentWidth {
 @Immutable
 @Serializable
 data class EditorQuickBarConfig(
-    val version: Int = 1,
+    val version: Int = EDITOR_QUICK_BAR_CONFIG_VERSION,
     val items: List<EditorQuickBarItem> = defaultEditorQuickBarItems(),
     val showQuickBar: Boolean = true,
     val showFormatToolbar: Boolean = true,
@@ -246,9 +264,33 @@ data class EditorQuickBarConfig(
 
 fun newEditorQuickBarItemId(): String = Uuid.random().toString()
 
+/** Moves [itemId] one visible slot, skipping hidden desktop-only quick bar entries. */
+internal fun moveEditorQuickBarItem(
+    items: List<EditorQuickBarItem>,
+    itemId: String,
+    delta: Int,
+): List<EditorQuickBarItem> {
+    val visibleIndices =
+        items
+            .withIndex()
+            .filterNot { (_, item) -> item.function == EditorQuickBarFunction.MOVE_CURSOR }
+            .map { it.index }
+    val visiblePosition = visibleIndices.indexOfFirst { items[it].id == itemId }
+    if (visiblePosition < 0) return items
+    val targetPosition = (visiblePosition + delta).coerceIn(0, visibleIndices.lastIndex)
+    if (targetPosition == visiblePosition) return items
+    val from = visibleIndices[visiblePosition]
+    val to = visibleIndices[targetPosition]
+    return items.toMutableList().apply {
+        val moved = removeAt(from)
+        add(to, moved)
+    }
+}
+
 internal const val MAX_EDITOR_QUICK_BAR_ITEMS: Int = 40
 internal const val MAX_EDITOR_QUICK_BAR_TEXT_LENGTH: Int = 2_000
 internal const val MAX_EDITOR_QUICK_BAR_TITLE_LENGTH: Int = 60
+internal const val EDITOR_QUICK_BAR_CONFIG_VERSION: Int = 2
 
 fun defaultEditorQuickBarItems(): List<EditorQuickBarItem> =
     listOf(
@@ -262,10 +304,14 @@ fun defaultEditorQuickBarItems(): List<EditorQuickBarItem> =
         quickBarFunction("default-scroll-bottom", EditorQuickBarFunction.SCROLL_BOTTOM),
         quickBarFunction("default-undo", EditorQuickBarFunction.UNDO),
         quickBarFunction("default-redo", EditorQuickBarFunction.REDO),
+        quickBarFunction("default-paste", EditorQuickBarFunction.PASTE),
         quickBarFunction("default-move-cursor", EditorQuickBarFunction.MOVE_CURSOR, iconOnly = true),
     )
 
-fun defaultEditorQuickBarConfig(): EditorQuickBarConfig = EditorQuickBarConfig()
+fun defaultEditorQuickBarConfig(): EditorQuickBarConfig =
+    EditorQuickBarConfig(
+        showFormatToolbar = defaultFormatToolbarVisible(isImeDrivenEditorPlatform()),
+    )
 
 fun quickBarText(
     id: String,
@@ -323,13 +369,31 @@ fun normalizeEditorQuickBarConfig(config: EditorQuickBarConfig): EditorQuickBarC
             }
         }
     return EditorQuickBarConfig(
-        version = 1,
-        items = items,
+        version = EDITOR_QUICK_BAR_CONFIG_VERSION,
+        items = migrateLegacyPasteItem(config.version, items),
         showQuickBar = config.showQuickBar,
         showFormatToolbar = config.showFormatToolbar,
         contentWidth = config.contentWidth,
         primaryFunction = config.primaryFunction,
     )
+}
+
+private fun migrateLegacyPasteItem(
+    version: Int,
+    items: List<EditorQuickBarItem>,
+): List<EditorQuickBarItem> {
+    if (version >= EDITOR_QUICK_BAR_CONFIG_VERSION) return items
+    if (items.size >= MAX_EDITOR_QUICK_BAR_ITEMS) return items
+    if (items.any { it.function == EditorQuickBarFunction.PASTE }) return items
+    val anchorIndex =
+        items.indexOfFirst { it.id == "default-redo" }.takeIf { it >= 0 }
+            ?: items.indexOfFirst { it.id == "default-copy" }
+    if (anchorIndex < 0) return items
+    val pasteId =
+        if (items.any { it.id == "default-paste" }) newEditorQuickBarItemId() else "default-paste"
+    return items.toMutableList().apply {
+        add(anchorIndex + 1, quickBarFunction(pasteId, EditorQuickBarFunction.PASTE))
+    }
 }
 
 private fun normalizeEditorQuickBarItem(item: EditorQuickBarItem): EditorQuickBarItem? {

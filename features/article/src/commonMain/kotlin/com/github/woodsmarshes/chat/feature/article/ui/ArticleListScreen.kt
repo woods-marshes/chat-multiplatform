@@ -40,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -80,6 +81,7 @@ import com.github.woodsmarshes.chat.core.ui.components.state.LoadingContent
 import com.github.woodsmarshes.chat.core.ui.resources.LocalStrings
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.uuid.Uuid
 
@@ -105,6 +107,7 @@ fun ArticleListScreen(
     val inMultiPane = isInListDetailScene()
     val strings = LocalStrings.current
     val snackbarState = rememberAppSnackbarState()
+    val scope = rememberCoroutineScope()
     val navigationEventState = rememberNavigationEventState(NavigationEventInfo.None)
 
     NavigationBackHandler(
@@ -115,11 +118,9 @@ fun ArticleListScreen(
 
     LaunchedEffect(uiState.notice) {
         val notice = uiState.notice ?: return@LaunchedEffect
-        snackbarState.show(
-            message = notice.message,
-            type = if (notice.isError) SnackbarType.ERROR else SnackbarType.SUCCESS,
-        )
+        val type = if (notice.isError) SnackbarType.ERROR else SnackbarType.SUCCESS
         viewModel.consumeNotice()
+        scope.launch { snackbarState.show(message = notice.message, type = type) }
     }
 
     // Sync tab -> pager

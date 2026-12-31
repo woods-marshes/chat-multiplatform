@@ -135,7 +135,6 @@ fun TiptapNativeEditor(
     onFocusChanged: ((Boolean) -> Unit)? = null,
     onLinkClick: ((TiptapMark.Link) -> Unit)? = null,
     geometry: EditorTextGeometry? = null,
-    previewCursorOffset: Int? = null,
     reserveTrailingGutter: Boolean = true,
 ) {
     val currentShortcutKeyEvent = rememberUpdatedState(onShortcutKeyEvent)
@@ -596,37 +595,23 @@ fun TiptapNativeEditor(
                         layoutHolder.version
                         val textLength = layout.layoutInput.text.length
                         val cursors = remoteCursorsProvider?.invoke() ?: remoteCursors
-                        val previewOffset = previewCursorOffset
-                        if (textLength == 0 || (cursors.isEmpty() && previewOffset == null)) {
+                        if (textLength == 0 || cursors.isEmpty()) {
                             return@drawWithContent
                         }
                         val scroll = scrollState.value.toFloat()
                         clipRect {
                             translate(top = -scroll) {
-                                if (cursors.isNotEmpty()) {
-                                    drawRemoteCursors(
-                                        plan = plan,
-                                        layout = layout,
-                                        cursors = cursors,
-                                        textMeasurer = textMeasurer,
-                                        density = density,
-                                        labelCache = remoteCursorLabelCache,
-                                        anonymousLabel = strings.anonymousUser,
-                                        visibleTopPx = scroll,
-                                        visibleBottomPx = scroll + size.height,
-                                    )
-                                }
-                                if (previewOffset != null) {
-                                    drawEditorPreviewCursor(
-                                        plan = plan,
-                                        layout = layout,
-                                        rawOffset = previewOffset,
-                                        color = style.colors.content,
-                                        density = density,
-                                        visibleTopPx = scroll,
-                                        visibleBottomPx = scroll + size.height,
-                                    )
-                                }
+                                drawRemoteCursors(
+                                    plan = plan,
+                                    layout = layout,
+                                    cursors = cursors,
+                                    textMeasurer = textMeasurer,
+                                    density = density,
+                                    labelCache = remoteCursorLabelCache,
+                                    anonymousLabel = strings.anonymousUser,
+                                    visibleTopPx = scroll,
+                                    visibleBottomPx = scroll + size.height,
+                                )
                             }
                         }
                     }.drawBehind {

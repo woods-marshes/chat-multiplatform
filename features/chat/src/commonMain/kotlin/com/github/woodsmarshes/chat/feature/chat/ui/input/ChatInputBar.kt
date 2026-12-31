@@ -315,7 +315,7 @@ fun ChatInputBar(
                         openPanel(InputSelector.IMAGE)
                     }
                 },
-                enabled = enabled,
+                enabled = enabled && !isSending,
             ) {
                 val attachmentTint =
                     if (currentSelector == InputSelector.IMAGE) {
@@ -348,7 +348,7 @@ fun ChatInputBar(
                         openPanel(InputSelector.EMOJI)
                     }
                 },
-                enabled = enabled,
+                enabled = enabled && !isSending,
             ) {
                 Icon(
                     imageVector = Icons.Default.SentimentSatisfiedAlt,

@@ -17,13 +17,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -420,16 +420,9 @@ fun AppModalBottomSheet(
 
         if (isMounted) {
             ModalBottomSheet(
-                onDismissRequest = {
-                    if (isMounted) {
-                        isMounted = false
-                        if (hasShown) {
-                            finishPending = true
-                            hasShown = false
-                        }
-                    }
-                    currentOnDismissRequest()
-                },
+                // Only forward the request; the parent owns `show`. Unmounting here would
+                // fake a dismissal when the parent defers or rejects it.
+                onDismissRequest = { currentOnDismissRequest() },
                 modifier = modifier,
                 sheetState = sheetState,
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
@@ -581,10 +574,43 @@ fun AppAlertDialog(
     }
 }
 
-private class TextFieldSyncState(
+/** Tracks local edits so delayed parent emissions cannot roll back newer typing. */
+internal class TextFieldSyncTracker(
     initialText: String,
 ) {
-    var lastInternalText: String = initialText
+    private var appliedParentText: String = initialText
+    private var lastObservedText: String = initialText
+    private val recentInternalTexts = ArrayDeque<String>()
+
+    /** Records a state observation and returns whether it is a new local edit. */
+    fun onInternalTextChanged(text: String): Boolean {
+        if (text == lastObservedText) return false
+        lastObservedText = text
+        if (text == appliedParentText) return false
+        if (recentInternalTexts.lastOrNull() != text) {
+            if (recentInternalTexts.size >= MAX_RECENT_INTERNAL_TEXTS) recentInternalTexts.removeFirst()
+            recentInternalTexts.addLast(text)
+        }
+        return true
+    }
+
+    /** Returns whether a parent value should be written into the field state. */
+    fun shouldApplyParentText(
+        value: String,
+        currentText: String,
+    ): Boolean {
+        if (value == currentText) {
+            appliedParentText = value
+            return false
+        }
+        if (value != appliedParentText && value in recentInternalTexts) return false
+        appliedParentText = value
+        return true
+    }
+
+    private companion object {
+        const val MAX_RECENT_INTERNAL_TEXTS = 16
+    }
 }
 
 /**
@@ -609,27 +635,22 @@ private fun rememberSyncedTextFieldState(
     value: String,
     onValueChange: (String) -> Unit,
 ): TextFieldState {
-    val state = rememberTextFieldState(initialText = value)
+    // The parent stays authoritative across recreation: a saveable TextFieldState would
+    // restore old text and push it into the parent before the current value applies.
+    val state = remember { TextFieldState(initialText = value) }
     val latestValue = rememberUpdatedState(value)
     val latestOnValueChange = rememberUpdatedState(onValueChange)
-    val sync = remember(state) { TextFieldSyncState(initialText = value) }
+    val sync = remember(state) { TextFieldSyncTracker(initialText = value) }
 
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }.collect { text ->
-            sync.lastInternalText = text
+            if (!sync.onInternalTextChanged(text)) return@collect
             if (text != latestValue.value) latestOnValueChange.value(text)
         }
     }
     LaunchedEffect(state, value) {
         val currentText = state.text.toString()
-        if (currentText == value) {
-            sync.lastInternalText = value
-            return@LaunchedEffect
-        }
-        // Ignore the parent echoing a value that just came from this field; only pull in
-        // genuine external updates such as normalization or asynchronous write-back.
-        if (value == sync.lastInternalText) return@LaunchedEffect
-        sync.lastInternalText = value
+        if (!sync.shouldApplyParentText(value, currentText)) return@LaunchedEffect
         val targetSelection = selectionForExternalText(currentText, state.selection, value)
         state.edit {
             replace(0, length, value)
@@ -669,6 +690,7 @@ private fun MiuixTextFieldBlock(
     onKeyboardAction: KeyboardActionHandler?,
     lineLimits: TextFieldLineLimits,
     outputTransformation: OutputTransformation? = null,
+    inputTransformation: InputTransformation? = null,
 ) {
     Column(modifier = modifier) {
         val borderColor =
@@ -725,6 +747,7 @@ private fun MiuixTextFieldBlock(
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onKeyboardAction,
             lineLimits = lineLimits,
+            inputTransformation = inputTransformation,
             outputTransformation = outputTransformation,
         )
         if (isError && !errorText.isNullOrBlank()) {
@@ -760,6 +783,7 @@ fun AppTextField(
     trailingIcon: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onKeyboardAction: KeyboardActionHandler? = null,
+    inputTransformation: InputTransformation? = null,
 ) {
     val state = rememberSyncedTextFieldState(value, onValueChange)
     val hint = placeholder?.takeIf { it.isNotEmpty() }
@@ -787,6 +811,7 @@ fun AppTextField(
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onKeyboardAction,
             lineLimits = lineLimits,
+            inputTransformation = inputTransformation,
         )
     } else {
         OutlinedTextField(
@@ -807,6 +832,7 @@ fun AppTextField(
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onKeyboardAction,
             lineLimits = lineLimits,
+            inputTransformation = inputTransformation,
         )
     }
 }
@@ -838,6 +864,7 @@ fun AppPasswordField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     onKeyboardAction: KeyboardActionHandler? = null,
     placeholder: String? = null,
+    inputTransformation: InputTransformation? = null,
 ) {
     val state = rememberSyncedTextFieldState(value, onValueChange)
     val hint = placeholder?.takeIf { it.isNotEmpty() }
@@ -858,6 +885,7 @@ fun AppPasswordField(
             onKeyboardAction = onKeyboardAction,
             lineLimits = TextFieldLineLimits.SingleLine,
             outputTransformation = outputTransformation,
+            inputTransformation = inputTransformation,
         )
     } else {
         OutlinedSecureTextField(
@@ -878,6 +906,7 @@ fun AppPasswordField(
             textObfuscationMode = if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onKeyboardAction,
+            inputTransformation = inputTransformation,
         )
     }
 }

@@ -13,7 +13,7 @@ data class ProfileUiState(
     val contactStatus: ContactStatus? = null,
     val remark: String? = null,
     // True until the first emission arrives (cached row or refresh result).
-    val isLoading: Boolean = false,
+    val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     // Refresh failed and nothing is cached to fall back to.
     val error: String? = null,

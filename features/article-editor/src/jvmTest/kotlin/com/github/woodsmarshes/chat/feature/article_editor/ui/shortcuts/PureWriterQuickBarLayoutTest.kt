@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -80,15 +82,17 @@ class PureWriterQuickBarLayoutTest {
     }
 
     @Test
-    fun defaultItemsStayInSingleScrollableRowAt360dp() =
+    fun defaultItemsShowSymbolsWithFixedMoveCursorInSingleRowAt360dp() =
         runComposeUiTest {
             var addCount = 0
+            val executed = mutableListOf<String>()
             setContent {
                 MaterialTheme {
                     Box(modifier = Modifier.width(360.dp)) {
                         TestQuickBar(
                             items = defaultEditorQuickBarItems(),
                             onAdd = { addCount++ },
+                            onExecute = { executed += it.id },
                             modifier = Modifier.testTag("quick-bar"),
                         )
                     }
@@ -100,18 +104,23 @@ class PureWriterQuickBarLayoutTest {
             val barHeight = barBounds.bottom - barBounds.top
             assertTrue(barHeight <= 56.dp, "quick bar should stay a single compact row, was $barHeight")
 
+            val moveCursorButton = onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor)
+            moveCursorButton.assertIsDisplayed()
+            val moveCursorBounds = moveCursorButton.getUnclippedBoundsInRoot()
+
             val labels =
                 listOf(
-                    ZhStrings.editorQuickBarDefaultDash,
-                    ZhStrings.editorQuickBarDefaultIndent,
-                    ZhStrings.editorQuickBarDefaultQuotes,
-                    ZhStrings.editorQuickBarDefaultCornerQuotes,
-                    ZhStrings.editorQuickBarDefaultParens,
+                    "——",
+                    "⇥",
+                    "“”",
+                    "「」",
+                    "（）",
                     ZhStrings.copy,
-                    ZhStrings.editorQuickBarDefaultTop,
-                    ZhStrings.editorQuickBarDefaultBottom,
+                    ZhStrings.editorQuickBarScrollTop,
+                    ZhStrings.editorQuickBarScrollBottom,
                     ZhStrings.editorToolbarUndo,
                     ZhStrings.editorToolbarRedo,
+                    ZhStrings.editorQuickBarPaste,
                 )
             labels.forEach { label ->
                 val node = onNodeWithText(label, substring = true).performScrollTo().assertIsDisplayed()
@@ -123,9 +132,23 @@ class PureWriterQuickBarLayoutTest {
                 )
             }
 
-            onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor, substring = true)
-                .performScrollTo()
-                .assertIsDisplayed()
+            val semanticLabels =
+                listOf(
+                    ZhStrings.editorQuickBarDefaultDash,
+                    ZhStrings.editorQuickBarDefaultIndent,
+                    ZhStrings.editorQuickBarDefaultQuotes,
+                    ZhStrings.editorQuickBarDefaultCornerQuotes,
+                    ZhStrings.editorQuickBarDefaultParens,
+                    ZhStrings.copy,
+                    ZhStrings.editorQuickBarDefaultTop,
+                    ZhStrings.editorQuickBarDefaultBottom,
+                    ZhStrings.editorToolbarUndo,
+                    ZhStrings.editorToolbarRedo,
+                    ZhStrings.editorQuickBarPaste,
+                )
+            semanticLabels.forEach { label ->
+                onNodeWithContentDescription(label, substring = true).performScrollTo().assertIsDisplayed()
+            }
 
             val addButton = onNodeWithContentDescription(ZhStrings.editorQuickBarAdd).performScrollTo().assertIsDisplayed()
             val addBounds = addButton.getUnclippedBoundsInRoot()
@@ -136,6 +159,46 @@ class PureWriterQuickBarLayoutTest {
             )
             addButton.performClick()
             assertEquals(1, addCount)
+
+            assertEquals(moveCursorBounds, moveCursorButton.getUnclippedBoundsInRoot())
+            onNodeWithContentDescription(ZhStrings.editorQuickBarPaste, substring = true)
+                .performScrollTo()
+                .performClick()
+            waitForIdle()
+            assertEquals(listOf("default-paste"), executed)
+        }
+
+    @Test
+    fun moveCursorIsFilteredFromMiddleAndKeepsOriginalShortcutSlots() =
+        runComposeUiTest {
+            val executed = mutableListOf<String>()
+            setContent {
+                MaterialTheme {
+                    Box(modifier = Modifier.width(360.dp)) {
+                        TestQuickBar(
+                            items =
+                                listOf(
+                                    quickBarFunction("paste", EditorQuickBarFunction.PASTE),
+                                    quickBarText("default-dash", "——"),
+                                    quickBarFunction("move", EditorQuickBarFunction.MOVE_CURSOR, iconOnly = true),
+                                ),
+                            onExecute = { executed += it.id },
+                            modifier = Modifier.testTag("quick-bar"),
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+
+            onNodeWithContentDescription("${ZhStrings.editorQuickBarPaste}, Alt+1")
+                .assertIsDisplayed()
+                .performClick()
+            waitForIdle()
+            assertEquals(listOf("paste"), executed)
+            onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor).assertIsDisplayed()
+            onNodeWithContentDescription("${ZhStrings.editorQuickBarDefaultDash}, Alt+2").assertIsDisplayed()
+            onAllNodesWithContentDescription(ZhStrings.editorQuickBarPaste, substring = true).assertCountEquals(1)
+            onAllNodesWithContentDescription(ZhStrings.editorQuickBarMoveCursor, substring = true).assertCountEquals(1)
         }
 
     @Test
@@ -274,18 +337,23 @@ class PureWriterQuickBarLayoutTest {
             val barBounds = onNodeWithTag("quick-bar").getUnclippedBoundsInRoot()
             val barHeight = barBounds.bottom - barBounds.top
             assertTrue(barHeight <= 56.dp, "large font scale should not wrap or grow the row, was $barHeight")
+            onNodeWithContentDescription(ZhStrings.editorQuickBarPaste, substring = true)
+                .performScrollTo()
+                .assertIsDisplayed()
+            onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor).assertIsDisplayed()
             val labels =
                 listOf(
-                    ZhStrings.editorQuickBarDefaultDash,
-                    ZhStrings.editorQuickBarDefaultIndent,
-                    ZhStrings.editorQuickBarDefaultQuotes,
-                    ZhStrings.editorQuickBarDefaultCornerQuotes,
-                    ZhStrings.editorQuickBarDefaultParens,
+                    "——",
+                    "⇥",
+                    "“”",
+                    "「」",
+                    "（）",
                     ZhStrings.copy,
-                    ZhStrings.editorQuickBarDefaultTop,
-                    ZhStrings.editorQuickBarDefaultBottom,
+                    ZhStrings.editorQuickBarScrollTop,
+                    ZhStrings.editorQuickBarScrollBottom,
                     ZhStrings.editorToolbarUndo,
                     ZhStrings.editorToolbarRedo,
+                    ZhStrings.editorQuickBarPaste,
                 )
             labels.forEach { label ->
                 val bounds = onNodeWithText(label, substring = true).performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -295,6 +363,9 @@ class PureWriterQuickBarLayoutTest {
                     "$label is clipped at fontScale 1.3: $bounds vs $barBounds",
                 )
             }
+            onNodeWithContentDescription(ZhStrings.editorQuickBarDefaultDash, substring = true)
+                .performScrollTo()
+                .assertIsDisplayed()
             onNodeWithContentDescription(ZhStrings.editorQuickBarAdd).performScrollTo().assertIsDisplayed()
         }
 
@@ -318,7 +389,8 @@ class PureWriterQuickBarLayoutTest {
             val barHeight = barBounds.bottom - barBounds.top
             assertTrue(barHeight <= 56.dp, "long title should not grow the row, was $barHeight")
 
-            val chipBounds = onNodeWithText(longTitle, substring = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+            val chipBounds =
+                onNodeWithText(longTitle, substring = true).performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
             val chipWidth = chipBounds.right - chipBounds.left
             assertTrue(chipWidth <= 216.dp, "long title chip should be width-bounded, was $chipWidth")
             assertTrue(chipBounds.right <= barBounds.right + 0.5.dp, "bounded chip should fit inside the bar")
@@ -331,28 +403,39 @@ class PureWriterQuickBarLayoutTest {
     fun readOnlyModeBlocksWritableItemsOnly() =
         runComposeUiTest {
             val executed = mutableListOf<String>()
+            var restoredFocus = 0
             setContent {
                 MaterialTheme {
                     Box(modifier = Modifier.width(360.dp)) {
                         TestQuickBar(
                             items =
                                 listOf(
-                                    quickBarText("text", "——", ZhStrings.editorQuickBarDefaultDash),
+                                    quickBarText("default-dash", "——"),
                                     quickBarFunction("copy", EditorQuickBarFunction.COPY, ZhStrings.copy),
                                 ),
                             onExecute = { executed += it.id },
                             writable = false,
+                            onRestoreEditorFocus = { restoredFocus++ },
                         )
                     }
                 }
             }
             waitForIdle()
 
-            val readonlyItem = onNodeWithText(ZhStrings.editorQuickBarDefaultDash, substring = true)
+            val moveCursorButton = onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor)
+            moveCursorButton.assertIsDisplayed()
+
+            val readonlyItem = onNodeWithText("——", substring = true)
             readonlyItem.assert(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
                     ZhStrings.editorQuickBarStateReadonly,
+                ),
+            )
+            readonlyItem.assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.ContentDescription,
+                    listOf("${ZhStrings.editorQuickBarDefaultDash}${ZhStrings.editorQuickBarReadonlySuffix}, Alt+1"),
                 ),
             )
             readonlyItem.performClick()
@@ -364,6 +447,10 @@ class PureWriterQuickBarLayoutTest {
             copyItem.performClick()
             waitForIdle()
             assertEquals(listOf("copy"), executed)
+
+            moveCursorButton.performSemanticsAction(SemanticsActions.OnClick)
+            waitForIdle()
+            assertEquals(1, restoredFocus)
         }
 
     @Test
@@ -385,16 +472,20 @@ class PureWriterQuickBarLayoutTest {
 
             val barBounds = onNodeWithTag("quick-bar").getUnclippedBoundsInRoot()
             assertTrue(barBounds.bottom - barBounds.top <= 56.dp)
+            onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor).assertIsDisplayed()
             onNodeWithContentDescription(
                 ZhStrings.editorPrimaryFunctionCd(ZhStrings.editorPrimaryFunctionFormatOptions),
             ).assertIsDisplayed()
-            onNodeWithText(ZhStrings.editorQuickBarEmpty, substring = true).assertIsDisplayed()
-            onNodeWithContentDescription(ZhStrings.editorQuickBarAdd).assertIsDisplayed().performClick()
+            onNodeWithText(ZhStrings.editorQuickBarEmpty, substring = true).performScrollTo().assertIsDisplayed()
+            onNodeWithContentDescription(ZhStrings.editorQuickBarAdd)
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
             assertEquals(1, addCount)
         }
 
     @Test
-    fun moveCursorItemDragsCursorAndLongPressEditsAndTapRestoresFocus() =
+    fun fixedMoveCursorButtonDragsCursorAndLongPressDoesNotEditAndTapRestoresFocus() =
         runComposeUiTest {
             val dragStarts = mutableListOf<Offset>()
             val dragMoves = mutableListOf<Offset>()
@@ -419,7 +510,7 @@ class PureWriterQuickBarLayoutTest {
             }
             waitForIdle()
 
-            val moveNode = onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor, substring = true)
+            val moveNode = onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor)
             moveNode.assertIsDisplayed()
 
             moveNode.performTouchInput {
@@ -441,7 +532,7 @@ class PureWriterQuickBarLayoutTest {
 
             moveNode.performTouchInput { longClick() }
             waitForIdle()
-            assertEquals(listOf("move"), edited)
+            assertTrue(edited.isEmpty())
             assertEquals(1, dragStarts.size)
             assertEquals(1, dragEnds)
             assertEquals(0, restoredFocus)
@@ -451,7 +542,7 @@ class PureWriterQuickBarLayoutTest {
             waitForIdle()
             assertEquals(1, restoredFocus)
             assertTrue(executed.isEmpty())
-            assertEquals(listOf("move"), edited)
+            assertTrue(edited.isEmpty())
             assertEquals(1, dragStarts.size)
             assertEquals(1, dragEnds)
         }
@@ -471,6 +562,7 @@ class PureWriterQuickBarLayoutTest {
                             onCursorDragStart = { dragStarts += it },
                             onCursorDragEnd = { dragEnds++ },
                             onRestoreEditorFocus = { restoredFocus++ },
+                            writable = false,
                             canStartCursorDrag = { allowDrag },
                         )
                     }
@@ -478,7 +570,7 @@ class PureWriterQuickBarLayoutTest {
             }
             waitForIdle()
 
-            val moveNode = onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor, substring = true)
+            val moveNode = onNodeWithContentDescription(ZhStrings.editorQuickBarMoveCursor)
             moveNode.performTouchInput {
                 down(center)
                 moveBy(Offset(0f, 80f))

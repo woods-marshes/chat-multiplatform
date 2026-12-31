@@ -240,6 +240,7 @@ class ProfileViewModel(
 
     fun saveRemark() {
         val userId = parsedId ?: return
+        val previousRemark = _uiState.value.remark
         val newRemark = _uiState.value.editRemarkValue.trim()
         _uiState.update { it.copy(showEditRemarkDialog = false, remark = newRemark.ifEmpty { null }) }
         viewModelScope.launch {
@@ -251,7 +252,12 @@ class ProfileViewModel(
                 .onOk {
                     _uiState.update { it.copy(actionMessage = strings.profileSaved) }
                 }.onErr {
-                    _uiState.update { it.copy(actionError = strings.profileSaveFailed) }
+                    _uiState.update {
+                        it.copy(
+                            remark = previousRemark,
+                            actionError = strings.profileSaveFailed,
+                        )
+                    }
                 }
         }
     }

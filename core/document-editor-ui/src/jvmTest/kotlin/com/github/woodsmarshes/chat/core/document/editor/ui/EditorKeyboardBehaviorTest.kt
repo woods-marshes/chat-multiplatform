@@ -301,4 +301,52 @@ class EditorKeyboardBehaviorTest {
             waitForIdle()
             assertEquals("a  bc", engine.text)
         }
+
+    @Test
+    fun repeatedBackspaceAndDeleteApplyEveryKeyDown() =
+        runComposeUiTest {
+            val engine =
+                TiptapEditorState(
+                    TiptapDocument(
+                        listOf(TiptapParagraph(blockId = "p", content = listOf(TiptapText("abcdef")))),
+                    ),
+                )
+            val binding = TiptapEditorBinding(engine)
+            setContent {
+                MaterialTheme {
+                    LaunchedEffect(binding) { binding.observeStateChanges() }
+                    TiptapNativeEditor(
+                        binding = binding,
+                        modifier = Modifier.width(420.dp),
+                        style = testEditorDocumentStyle(),
+                    )
+                }
+            }
+            waitForIdle()
+            val field = onNode(hasSetTextAction())
+            field.performClick()
+            binding.performCommand { setSelection(6, 6) }
+            waitForIdle()
+
+            field.performKeyInput {
+                pressKey(Key.Backspace)
+                pressKey(Key.Backspace)
+                pressKey(Key.Backspace)
+            }
+            waitForIdle()
+            assertEquals("abc", engine.text)
+            assertEquals("abc", binding.state.text.toString())
+            assertEquals(TextRange(3, 3), binding.state.selection)
+
+            binding.performCommand { setSelection(0, 0) }
+            waitForIdle()
+            field.performKeyInput {
+                pressKey(Key.Delete)
+                pressKey(Key.Delete)
+            }
+            waitForIdle()
+            assertEquals("c", engine.text)
+            assertEquals("c", binding.state.text.toString())
+            assertEquals(TextRange(0, 0), binding.state.selection)
+        }
 }

@@ -89,6 +89,7 @@ fun ContactsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    val searchListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val searchBarState = rememberFreshSearchBarState()
     val snackbarState = rememberAppSnackbarState()
@@ -99,8 +100,13 @@ fun ContactsScreen(
     LaunchedEffect(uiState.actionMessage) {
         val msg = uiState.actionMessage
         if (msg != null) {
-            snackbarState.show(msg, SnackbarType.ERROR)
             viewModel.clearFeedback()
+            scope.launch { snackbarState.show(msg, SnackbarType.ERROR) }
+        }
+    }
+    LaunchedEffect(searchQuery, uiState.searchResults) {
+        if (uiState.searchResults.isNotEmpty() && searchListState.firstVisibleItemIndex != 0) {
+            searchListState.scrollToItem(0)
         }
     }
 
@@ -141,7 +147,10 @@ fun ContactsScreen(
                         }
 
                         else -> {
-                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                state = searchListState,
+                            ) {
                                 items(
                                     items = uiState.searchResults,
                                     key = { it.id },
@@ -149,10 +158,8 @@ fun ContactsScreen(
                                     ContactItem(
                                         contact = contact,
                                         onClick = {
-                                            scope.launch {
-                                                searchBarState.animateToCollapsed()
-                                                onContactClick(contact.id.toString())
-                                            }
+                                            onContactClick(contact.id.toString())
+                                            scope.launch { searchBarState.animateToCollapsed() }
                                         },
                                     )
                                 }

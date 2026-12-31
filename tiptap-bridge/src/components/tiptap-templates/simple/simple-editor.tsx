@@ -266,6 +266,8 @@ function RoomEditor({
   )
   const latestToken = useRef(token)
   latestToken.current = token
+  const latestImageUploadUrl = useRef(imageUploadUrl)
+  latestImageUploadUrl.current = imageUploadUrl
 
   const titleInput = useRef<HTMLInputElement>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -459,8 +461,8 @@ function RoomEditor({
         limit: 3,
         upload: (file, onProgress, abortSignal) =>
           uploadArticleImage(file, {
-            uploadUrl: imageUploadUrl,
-            token,
+            uploadUrl: latestImageUploadUrl.current,
+            token: latestToken.current,
             onProgress,
             signal: abortSignal,
           }),
@@ -481,14 +483,14 @@ function RoomEditor({
       ] : [])
     ],
     content: !isCollabActive ? (initialContent !== undefined ? initialContent : { type: "doc", content: [] }) : undefined,
-    onUpdate: () => {
-      markEdited()
+    onUpdate: ({ editor: updatedEditor, transaction }) => {
+      if (transaction.docChanged && updatedEditor.isEditable) markEdited()
     },
   }, [provider])
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return
-    if (editor.isEditable !== writable) editor.setEditable(writable)
+    if (editor.isEditable !== writable) editor.setEditable(writable, false)
     if (writable) measure("input-ready")
   }, [editor, writable])
 

@@ -45,31 +45,6 @@ private val EditorRemoteCursorLabelStyle =
 
 private const val MAX_CURSOR_LABEL_CACHE_SIZE = 64
 
-internal fun DrawScope.drawEditorPreviewCursor(
-    plan: EditorDisplayPlan,
-    layout: TextLayoutResult,
-    rawOffset: Int,
-    color: Color,
-    density: Density,
-    visibleTopPx: Float = 0f,
-    visibleBottomPx: Float = Float.MAX_VALUE,
-) {
-    val textLength = layout.layoutInput.text.length
-    if (textLength == 0) return
-    val displayOffset = plan.rawOffsetToDisplay(rawOffset).coerceIn(0, textLength)
-    val line = layout.getLineForOffset(displayOffset)
-    val lineTop = layout.getLineTop(line)
-    val lineBottom = layout.getLineBottom(line)
-    if (lineBottom < visibleTopPx || lineTop > visibleBottomPx) return
-    val x = layout.getHorizontalPosition(displayOffset, usePrimaryDirection = true)
-    drawLine(
-        color = color,
-        start = Offset(x, lineTop),
-        end = Offset(x, lineBottom),
-        strokeWidth = with(density) { 3.dp.toPx() },
-    )
-}
-
 internal fun DrawScope.drawRemoteCursors(
     plan: EditorDisplayPlan,
     layout: TextLayoutResult,

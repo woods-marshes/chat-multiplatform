@@ -129,9 +129,10 @@ fun ChatAppButton(
             colors = miuixColors,
         ) {
             Box(contentAlignment = Alignment.Center) {
+                val labelColor = if (isLoading) textColor else top.yukonga.miuix.kmp.theme.LocalContentColor.current
                 MiuixText(
                     text = label,
-                    color = textColor,
+                    color = labelColor,
                     fontSize = size.fontSize.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.alpha(if (isLoading) 0f else 1f),

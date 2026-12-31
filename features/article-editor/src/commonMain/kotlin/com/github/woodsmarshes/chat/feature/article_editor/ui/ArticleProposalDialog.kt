@@ -336,7 +336,12 @@ private fun ArticleProposalWorkspace(
             val existing = snapshotLoads[id]
             if (existing is SnapshotLoad.Loaded || existing is SnapshotLoad.Error) continue
             snapshotLoads[id] = SnapshotLoad.Loading
-            snapshotLoads[id] = fetchRevisionSnapshotLoad(session, id, strings)
+            try {
+                snapshotLoads[id] = fetchRevisionSnapshotLoad(session, id, strings)
+            } catch (cancel: CancellationException) {
+                if (snapshotLoads[id] is SnapshotLoad.Loading) snapshotLoads.remove(id)
+                throw cancel
+            }
         }
     }
 

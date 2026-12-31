@@ -371,6 +371,9 @@ private fun MainContent(
                 metadata = detailPaneMeta,
             )
             editorEntry(
+                onOpenSpace = { id, mode ->
+                    navigator.navigate(ArticleSpaceNavKey(id = id, mode = mode))
+                },
                 onPublished = { id, author ->
                     navigator.goBack()
                     navigator.navigate(ArticleDetailNavKey(id, author))

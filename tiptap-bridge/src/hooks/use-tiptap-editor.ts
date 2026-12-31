@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/react"
-import { useCurrentEditor, useEditorState } from "@tiptap/react"
+import { useCurrentEditor } from "@tiptap/react"
 import { useEffect, useState } from "react"
 
 function getActivePageEditor(editor: Editor): Editor | null {
@@ -11,8 +11,6 @@ function getActivePageEditor(editor: Editor): Editor | null {
 
 export function useTiptapEditor(providedEditor?: Editor | null): {
   editor: Editor | null
-  editorState?: Editor["state"]
-  canCommand?: Editor["can"]
 } {
   const { editor: coreEditor } = useCurrentEditor()
   const mainEditor = providedEditor ?? coreEditor
@@ -50,20 +48,5 @@ export function useTiptapEditor(providedEditor?: Editor | null): {
     }
   }, [storageEditor])
 
-  const editorState = useEditorState({
-    editor: storageEditor ?? mainEditor,
-    selector(context) {
-      if (!context.editor) {
-        return { editor: null, editorState: undefined, canCommand: undefined }
-      }
-
-      return {
-        editor: context.editor,
-        editorState: context.editor.state,
-        canCommand: context.editor.can,
-      }
-    },
-  })
-
-  return editorState ?? { editor: null }
+  return { editor: storageEditor ?? mainEditor ?? null }
 }

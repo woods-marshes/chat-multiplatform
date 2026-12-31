@@ -59,7 +59,12 @@ fun LazyListScope.messageItems(
         val message = itemProvider(index) ?: return@items
         val isOwn = ownUserId != null && message.sender?.id == ownUserId
         val selected = selectionActive && message.id in selectedIds
-        val availableMenu = menuContent.takeUnless { isArchived && message.content !is TextContent }
+        val isRevoked = message.revokedAt != null
+        val availableMenu =
+            menuContent.takeUnless {
+                isRevoked || (isArchived && message.content !is TextContent)
+            }
+        val replyCallback = onReply.takeUnless { isRevoked }
 
         val content: @Composable () -> Unit = {
             MessageBubbleContent(
@@ -67,7 +72,7 @@ fun LazyListScope.messageItems(
                 isOwnMessage = isOwn,
                 formatter = formatter,
                 onRetry =
-                    if (message.sendStatus is MessageState.SendFailed && onRetry != null) {
+                    if (!selectionActive && message.sendStatus is MessageState.SendFailed && onRetry != null) {
                         { onRetry(message) }
                     } else {
                         null
@@ -75,6 +80,7 @@ fun LazyListScope.messageItems(
                 onImageClick = onImageClick,
                 onVideoPlayClick = onVideoPlayClick,
                 onFileClick = onFileClick,
+                interactive = !selectionActive,
             )
         }
 
@@ -82,7 +88,7 @@ fun LazyListScope.messageItems(
             if (isOwn) {
                 OwnMessageContainer(
                     message = message,
-                    onReply = onReply?.let { { onReply(message) } },
+                    onReply = replyCallback?.let { callback -> { callback(message) } },
                     selectionActive = selectionActive,
                     selected = selected,
                     onToggleSelection = onToggleSelection?.let { { it(message) } },
@@ -97,7 +103,7 @@ fun LazyListScope.messageItems(
                     message = message,
                     showAvatar = true,
                     showSenderName = true,
-                    onReply = onReply?.let { { onReply(message) } },
+                    onReply = replyCallback?.let { callback -> { callback(message) } },
                     onAvatarClick = onAvatarClick?.let { click -> { click(message) } },
                     selectionActive = selectionActive,
                     selected = selected,

@@ -82,6 +82,26 @@ fun rememberFreshSearchBarState(): SearchBarState =
         )
     }
 
+/** Trims [query] and reports an empty query while it is below [minQueryLength]. */
+internal fun normalizeSearchQuery(
+    query: String,
+    minQueryLength: Int,
+): String {
+    val trimmed = query.trim()
+    return if (trimmed.length >= minQueryLength) trimmed else ""
+}
+
+/** Drops duplicate reports shared by debounce and explicit submit paths. */
+internal class SearchQueryDispatcher {
+    private var lastQuery: String? = null
+
+    fun markEmitted(query: String): Boolean {
+        if (query == lastQuery) return false
+        lastQuery = query
+        return true
+    }
+}
+
 /**
  * Material 3 adaptive search bar following the official composition: a
  * collapsed [SearchBar] plus an expanded search view sharing one
@@ -153,6 +173,11 @@ fun AdaptiveSearchBar(
     val currentOnQueryChange by rememberUpdatedState(onQueryChange)
     val currentOnSearchQuery by rememberUpdatedState(onSearchQuery)
     val currentOnExpandedChange by rememberUpdatedState(onExpandedChange)
+    val searchDispatcher = remember { SearchQueryDispatcher() }
+    val dispatchSearchQuery: (String) -> Unit = { query ->
+        val normalized = normalizeSearchQuery(query, minQueryLength)
+        if (searchDispatcher.markEmitted(normalized)) currentOnSearchQuery(normalized)
+    }
     val latestSearchViewContent = rememberUpdatedState(searchViewContent)
     val movableSearchViewContent =
         remember {
@@ -180,9 +205,7 @@ fun AdaptiveSearchBar(
         snapshotFlow { textFieldState.text.toString().trim() }
             .debounce(debounceMillis.milliseconds)
             .distinctUntilChanged()
-            .collect { query ->
-                currentOnSearchQuery(if (query.length >= minQueryLength) query else "")
-            }
+            .collect { query -> dispatchSearchQuery(query) }
     }
 
     LaunchedEffect(state) {
@@ -195,8 +218,7 @@ fun AdaptiveSearchBar(
             textFieldState = textFieldState,
             searchBarState = state,
             onSearch = { query ->
-                val trimmed = query.trim()
-                currentOnSearchQuery(if (trimmed.length >= minQueryLength) trimmed else "")
+                dispatchSearchQuery(query)
             },
             // Only focusable once expanded: on Compose Desktop LocalInputModeManager
             // defaults to InputMode.Touch, and M3's InputField expands unconditionally

@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.github.woodsmarshes.chat.core.common.AppDispatchers
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.defaultFormatToolbarVisible
+import com.github.woodsmarshes.chat.feature.articleeditor.ui.isImeDrivenEditorPlatform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -113,7 +115,9 @@ class EditorQuickBarDataSource(
             }
         val version = (config["version"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 1
         val showQuickBar = (config["showQuickBar"] as? JsonPrimitive)?.booleanOrNull ?: true
-        val showFormatToolbar = (config["showFormatToolbar"] as? JsonPrimitive)?.booleanOrNull ?: true
+        val showFormatToolbar =
+            (config["showFormatToolbar"] as? JsonPrimitive)?.booleanOrNull
+                ?: defaultFormatToolbarVisible(isImeDrivenEditorPlatform())
         val contentWidth =
             when ((config["contentWidth"] as? JsonPrimitive)?.contentOrNull) {
                 "wide" -> EditorContentWidth.WIDE

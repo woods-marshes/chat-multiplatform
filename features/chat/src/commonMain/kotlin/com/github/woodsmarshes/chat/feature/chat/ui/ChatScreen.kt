@@ -181,24 +181,26 @@ private fun ChatScreenContent(
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState = lifecycleOwner.lifecycle.currentStateAsState().value
 
-    // Send/forward failures surface once as a snackbar; the ViewModel clears
-    // the state after display so a rotation does not replay the toast.
+    // Send/forward failures surface once as a snackbar. Clear the one-shot state
+    // before showing so an identical failure right after the first is not swallowed.
     LaunchedEffect(uiState.error) {
         uiState.error?.let { message ->
-            snackbarState.show(message, SnackbarType.ERROR)
             viewModel.consumeError()
+            coroutineScope.launch { snackbarState.show(message, SnackbarType.ERROR) }
         }
     }
 
-    LaunchedEffect(listState, lazyMessages, lifecycleState, viewModel) {
+    LaunchedEffect(listState, lazyMessages, lifecycleState, pendingMediaUploads.size, viewModel) {
         snapshotFlow {
             if (lifecycleState != Lifecycle.State.RESUMED) {
                 emptyList()
             } else {
                 listState.layoutInfo.visibleItemsInfo.mapNotNull { itemInfo ->
-                    if (itemInfo.index !in 0 until lazyMessages.itemCount) return@mapNotNull null
+                    val messageIndex =
+                        pagingIndexForVisibleMessage(itemInfo.index, pendingMediaUploads.size)
+                    if (messageIndex !in 0 until lazyMessages.itemCount) return@mapNotNull null
                     lazyMessages
-                        .peek(itemInfo.index)
+                        .peek(messageIndex)
                         ?.takeIf {
                             it.revokedAt == null &&
                                 it.sendStatus == MessageState.Completed
@@ -308,10 +310,10 @@ private fun ChatScreenContent(
             { message: MessageUiModel -> viewModel.toggleReplyTo(message) }
         }
     val onAvatarClickCallback: (MessageUiModel) -> Unit =
-        remember(onProfileClick) {
+        remember {
             { message: MessageUiModel ->
                 message.sender?.id?.let { senderId ->
-                    onProfileClick(senderId.toString())
+                    currentOnProfileClick(senderId.toString())
                 }
             }
         }
@@ -324,7 +326,7 @@ private fun ChatScreenContent(
                     dismiss = dismiss,
                     onReply = { viewModel.setReplyTo(message) },
                     onCopy = {
-                        (message.content as? TextContent)?.let { content ->
+                        (message.content as? TextContent)?.takeIf { message.revokedAt == null }?.let { content ->
                             coroutineScope.launch {
                                 try {
                                     clipboard.setPlainText(content.text)
@@ -534,18 +536,21 @@ private fun ChatScreenContent(
                 if (isArchived) {
                     Text(strings.archivedConversationReadOnly, modifier = Modifier.padding(16.dp))
                 } else if (uiState.selectionMode) {
+                    val selectedMessages = uiState.selectedMessages
+                    val actionableSelected = selectedMessages.filter { it.revokedAt == null }
                     SelectionActionBar(
-                        selectedCount = uiState.selectedMessages.size,
-                        canReply = uiState.selectedMessages.size == 1,
-                        canCopy = uiState.selectedMessages.any { it.content is TextContent },
+                        selectedCount = selectedMessages.size,
+                        canReply = selectedMessages.size == actionableSelected.size && actionableSelected.size == 1,
+                        canCopy = actionableSelected.any { it.content is TextContent },
+                        canForward = actionableSelected.isNotEmpty(),
                         onReply = {
-                            uiState.selectedMessages.firstOrNull()?.let(
+                            actionableSelected.firstOrNull()?.let(
                                 viewModel::setReplyToAndClearSelection,
                             )
                         },
                         onCopy = {
                             val text =
-                                uiState.selectedMessages
+                                actionableSelected
                                     .mapNotNull { (it.content as? TextContent)?.text }
                                     .joinToString("\n")
                             viewModel.clearSelection()
@@ -560,7 +565,7 @@ private fun ChatScreenContent(
                                 snackbarState.show(strings.copied, SnackbarType.SUCCESS)
                             }
                         },
-                        onForward = { viewModel.startForward(uiState.selectedMessages) },
+                        onForward = { viewModel.startForward(actionableSelected) },
                     )
                 } else {
                     val draftInput by viewModel.input.collectAsStateWithLifecycle()
@@ -790,6 +795,7 @@ private fun SelectionActionBar(
     selectedCount: Int,
     canReply: Boolean,
     canCopy: Boolean,
+    canForward: Boolean,
     onReply: () -> Unit,
     onCopy: () -> Unit,
     onForward: () -> Unit,
@@ -825,7 +831,7 @@ private fun SelectionActionBar(
             SelectionAction(
                 icon = Icons.AutoMirrored.Filled.Forward,
                 label = strings.forward,
-                enabled = true,
+                enabled = canForward,
                 onClick = onForward,
                 modifier = Modifier.weight(1f),
             )
@@ -971,3 +977,9 @@ internal fun shouldFollowChatArrival(
     firstVisibleItemIndex: Int,
     firstVisibleItemScrollOffset: Int,
 ): Boolean = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
+
+/** Maps a visible LazyColumn item index to the paging index after pending upload placeholders. */
+internal fun pagingIndexForVisibleMessage(
+    itemIndex: Int,
+    pendingUploadCount: Int,
+): Int = itemIndex - pendingUploadCount
