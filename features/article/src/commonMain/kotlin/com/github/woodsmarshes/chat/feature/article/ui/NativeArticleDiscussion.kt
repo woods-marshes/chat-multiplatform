@@ -35,20 +35,27 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -233,74 +240,77 @@ internal fun NativeArticleDiscussion(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = if (visible) 48.dp else 0.dp),
+                        .padding(bottom = if (visible) 96.dp else 0.dp),
             ) { Text(strings.readerFailed) }
         }
         if (visible && annotationsLoaded) {
-            Surface(
+            Box(
                 modifier =
                     Modifier
-                        .fillMaxWidth()
                         .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 12.dp)
                         .onGloballyPositioned(onReadingBarPositioned),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 3.dp,
+                contentAlignment = Alignment.Center,
             ) {
-                Column {
-                    HorizontalDivider()
-                    Row(
-                        Modifier.fillMaxWidth().navigationBarsPadding(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (view.shareUrl !=
-                            null
+                HorizontalFloatingToolbar(
+                    expanded = true,
+                    colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
+                    expandedShadowElevation = 6.dp,
+                ) {
+                    if (view.shareUrl != null) {
+                        ReaderToolbarAction(
+                            icon = if (view.liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
+                            label = strings.readerLike,
+                            count = view.likes.toString(),
+                            selected = view.liked,
+                            enabled = !busy && view.canWrite,
                         ) {
-                            ReaderAction(
-                                Icons.Outlined.ThumbUp,
-                                strings.readerLike,
-                                view.likes.toString(),
-                                view.liked,
-                                !busy && view.canWrite,
-                            ) {
-                                send(AnnotationCommand(Uuid.random(), if (view.liked) AnnotationAction.UNLIKE else AnnotationAction.LIKE))
-                            }
+                            send(AnnotationCommand(Uuid.random(), if (view.liked) AnnotationAction.UNLIKE else AnnotationAction.LIKE))
                         }
-                        ReaderAction(Icons.Outlined.ChatBubbleOutline, strings.readerComments, count) { show(0) }
-                        if (view.shareUrl != null) {
-                            ReaderAction(
-                                Icons.Outlined.BookmarkBorder,
-                                strings.readerBookmark,
-                                view.saves.toString(),
-                                view.saved,
-                                !busy && view.canWrite,
+                    }
+                    ReaderToolbarAction(
+                        icon = Icons.Outlined.ChatBubbleOutline,
+                        label = strings.readerComments,
+                        count = count,
+                    ) { show(0) }
+                    if (view.shareUrl != null) {
+                        ReaderToolbarAction(
+                            icon = if (view.saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            label = strings.readerBookmark,
+                            count = view.saves.toString(),
+                            selected = view.saved,
+                            enabled = !busy && view.canWrite,
+                        ) {
+                            send(AnnotationCommand(Uuid.random(), if (view.saved) AnnotationAction.UNSAVE else AnnotationAction.SAVE))
+                        }
+                        Box {
+                            ReaderToolbarAction(
+                                icon = Icons.Outlined.Share,
+                                label = strings.readerShare,
                             ) {
-                                send(AnnotationCommand(Uuid.random(), if (view.saved) AnnotationAction.UNSAVE else AnnotationAction.SAVE))
+                                toolState.value = null
+                                shareMenu = true
                             }
-                            Box {
-                                ReaderAction(Icons.Outlined.Share, strings.readerShare, "") {
-                                    toolState.value = null
-                                    shareMenu = true
-                                }
-                                DropdownMenu(shareMenu, { shareMenu = false }) {
-                                    DropdownMenuItem({ Text(strings.copy) }, {
+                            DropdownMenu(shareMenu, { shareMenu = false }) {
+                                DropdownMenuItem({ Text(strings.copy) }, {
+                                    shareMenu = false
+                                    run("copy-link")
+                                })
+                                DropdownMenuItem({ Text(strings.readerShare) }, {
+                                    shareMenu = false
+                                    run("system-share")
+                                })
+                                if (view.canWrite) {
+                                    DropdownMenuItem({ Text(strings.forward) }, {
                                         shareMenu = false
-                                        run("copy-link")
+                                        run("conversations") {
+                                            forward = true
+                                            open = true
+                                        }
                                     })
-                                    DropdownMenuItem({ Text(strings.readerShare) }, {
-                                        shareMenu = false
-                                        run("system-share")
-                                    })
-                                    if (view.canWrite) {
-                                        DropdownMenuItem({ Text(strings.forward) }, {
-                                            shareMenu = false
-                                            run("conversations") {
-                                                forward =
-                                                    true
-                                                ; open = true
-                                            }
-                                        })
-                                    }
                                 }
                             }
                         }
@@ -986,17 +996,48 @@ private fun ReaderSheetEmptyState(text: String) {
 }
 
 @Composable
-private fun ReaderAction(
+private fun ReaderToolbarAction(
     icon: ImageVector,
     label: String,
-    count: String,
+    count: String? = null,
     selected: Boolean = false,
     enabled: Boolean = true,
     click: () -> Unit,
 ) {
-    TextButton(onClick = click, enabled = enabled) {
-        Icon(icon, label, tint = if (selected) MaterialTheme.colorScheme.primary else LocalContentColor.current)
-        if (count.isNotEmpty()) Text(count, Modifier.padding(start = 4.dp))
+    val colors = MaterialTheme.colorScheme
+    val contentColor =
+        when {
+            !enabled -> colors.onSurface.copy(alpha = 0.38f)
+            selected -> colors.primary
+            else -> LocalContentColor.current
+        }
+    IconButton(
+        onClick = click,
+        enabled = enabled,
+        colors = IconButtonDefaults.iconButtonColors(contentColor = contentColor),
+    ) {
+        BadgedBox(
+            badge = {
+                if (count != null) {
+                    Badge(
+                        containerColor = if (selected) colors.primary else colors.secondaryContainer,
+                        contentColor = if (selected) colors.onPrimary else colors.onSecondaryContainer,
+                    ) {
+                        Text(
+                            text = count,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            },
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 

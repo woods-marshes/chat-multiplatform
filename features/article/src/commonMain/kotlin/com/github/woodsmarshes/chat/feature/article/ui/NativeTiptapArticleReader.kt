@@ -608,7 +608,7 @@ internal fun NativeTiptapArticleReader(
                                     Modifier
                                         .fillMaxWidth()
                                         .navigationBarsPadding()
-                                        .height(84.dp),
+                                        .height(96.dp),
                             )
                         }
                     }
