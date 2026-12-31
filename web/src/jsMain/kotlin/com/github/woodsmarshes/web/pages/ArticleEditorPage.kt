@@ -8,6 +8,7 @@ import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
 import com.github.woodsmarshes.chat.core.network.api.rest.isRetryableArticleRead
 import com.github.woodsmarshes.chat.core.network.ktor.NetworkConfig
 import com.github.woodsmarshes.web.Router
+import com.github.woodsmarshes.web.i18n.trashText
 import com.github.woodsmarshes.web.koinInject
 import com.github.woodsmarshes.web.state.useCurrentContext
 import com.github.woodsmarshes.web.storage.ArticleRepository
@@ -21,10 +22,13 @@ import kotlinx.coroutines.launch
 import react.FC
 import react.Key
 import react.Props
+import react.dom.aria.AriaLive
+import react.dom.aria.AriaRole
 import react.dom.html.ReactHTML.a
 import react.dom.html.ReactHTML.button
 import react.dom.html.ReactHTML.details
 import react.dom.html.ReactHTML.div
+import react.dom.html.ReactHTML.h2
 import react.dom.html.ReactHTML.p
 import react.dom.html.ReactHTML.summary
 import react.useEffect
@@ -54,6 +58,7 @@ val ArticleEditorPage =
         val (loading, setLoading) = useState(true)
         val (busy, setBusy) = useState(false)
         val (needsRefresh, setNeedsRefresh) = useState(false)
+        val (movedToTrashTitle, setMovedToTrashTitle) = useState<String?>(null)
         val (pending, setPending) = useState<PublishArticleRevisionRequest?>(null)
         val (save, setSave) = useState<((String, Boolean, (String?) -> Unit) -> Unit)?>(null)
         val onSaveReady =
@@ -71,6 +76,7 @@ val ArticleEditorPage =
             setBusy(false)
             setPending(null)
             setNeedsRefresh(false)
+            setMovedToTrashTitle(null)
             inFlight.current = false
             try {
                 if (review != null) {
@@ -218,6 +224,42 @@ val ArticleEditorPage =
             }
         } else if (loading) {
             div { className = ClassName("loading-spinner") }
+        } else if (movedToTrashTitle != null) {
+            div {
+                className = ClassName("editor-page")
+                div {
+                    className = ClassName("trash-result-card")
+                    role = AriaRole.status
+                    ariaLive = AriaLive.polite
+                    h2 { +trashText("Article moved to Trash") }
+                    p {
+                        +(
+                            "“$movedToTrashTitle” — " +
+                                trashText(
+                                    "It will be permanently deleted automatically after 30 days. You can restore it from Trash before then.",
+                                )
+                        )
+                    }
+                    p {
+                        +trashText(
+                            "Public links stop working immediately, and collaboration proposals are unavailable until the article is restored.",
+                        )
+                    }
+                    div {
+                        className = ClassName("trash-result-actions")
+                        button {
+                            className = ClassName("btn btn-primary")
+                            onClick = { Router.replace("/my/articles/trash") }
+                            +trashText("View Trash")
+                        }
+                        button {
+                            className = ClassName("btn")
+                            onClick = { Router.replace("/my/articles") }
+                            +trashText("Back to My articles")
+                        }
+                    }
+                }
+            }
         } else {
             div {
                 className = ClassName("editor-page")
@@ -287,20 +329,39 @@ val ArticleEditorPage =
                                 className = ClassName("btn btn-danger")
                                 disabled = busy
                                 onClick = {
-                                    if (kotlinx.browser.window.confirm(articleText("Delete this article?") + " «${article.title}»")) {
-                                        scope.current?.launch {
-                                            try {
-                                                ArticleRepository.delete(article.id)
-                                                Router.replace("/")
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } catch (_: Exception) {
-                                                setError(articleText("Could not delete the article."))
+                                    val displayTitle = article.title.ifBlank { articleText("Untitled") }
+                                    val confirmMessage =
+                                        trashText("Move this article to Trash?") + " “$displayTitle”\n\n" +
+                                            trashText(
+                                                "Public links stop working immediately, and collaboration proposals are unavailable until the article is restored.",
+                                            ) +
+                                            " " +
+                                            trashText("The article will be permanently deleted automatically after 30 days.")
+                                    if (kotlinx.browser.window.confirm(confirmMessage)) {
+                                        setBusy(true)
+                                        setError(null)
+                                        val activeScope = scope.current
+                                        if (activeScope == null) {
+                                            setBusy(false)
+                                        } else {
+                                            activeScope.launch {
+                                                try {
+                                                    ArticleRepository.delete(article.id)
+                                                    setMovedToTrashTitle(displayTitle)
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (_: Exception) {
+                                                    setError(
+                                                        trashText("Could not move the article to Trash. Try again."),
+                                                    )
+                                                } finally {
+                                                    setBusy(false)
+                                                }
                                             }
                                         }
                                     }
                                 }
-                                +articleText("Delete")
+                                +trashText("Move to Trash")
                             }
                         }
                     }

@@ -10,12 +10,14 @@ import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.model.ArticleStatus
 import com.github.woodsmarshes.chat.core.model.error.ArticleError
 import com.github.woodsmarshes.chat.repository.ArticleRepository
+import com.github.woodsmarshes.chat.repository.ArticleTrashRepository
 import com.github.woodsmarshes.chat.utils.ExcerptUtils
 import kotlinx.serialization.json.JsonElement
 import kotlin.uuid.Uuid
 
 class ArticleService(
     private val articleRepository: ArticleRepository,
+    private val articleTrashService: ArticleTrashService = ArticleTrashService(ArticleTrashRepository()),
 ) {
     suspend fun createBlank(userId: Uuid): Article = articleRepository.createBlank(userId)
 
@@ -49,6 +51,10 @@ class ArticleService(
             val existing =
                 articleRepository.getById(id)
                     ?: Err(ArticleError.NotFound).bind<Article>()
+
+            if (existing.deletedAt != null) {
+                Err(ArticleError.NotFound).bind<Article>()
+            }
 
             if (existing.author.id != userId) {
                 Err(ArticleError.PermissionDenied).bind<Article>()
@@ -165,19 +171,5 @@ class ArticleService(
     suspend fun deleteArticle(
         userId: Uuid,
         id: Uuid,
-    ): Result<Unit, ArticleError> =
-        coroutineBinding {
-            val existing =
-                articleRepository.getById(id)
-                    ?: Err(ArticleError.NotFound).bind<Article>()
-
-            if (existing.author.id != userId) {
-                Err(ArticleError.PermissionDenied).bind<Unit>()
-            }
-
-            val deleted = articleRepository.delete(id)
-            if (!deleted) {
-                Err(ArticleError.OperationFailed).bind()
-            }
-        }
+    ): Result<Unit, ArticleError> = articleTrashService.moveToTrash(userId, id)
 }

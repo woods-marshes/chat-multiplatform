@@ -1,15 +1,12 @@
 import { Server } from '@hocuspocus/server';
-import { TiptapTransformer } from "@hocuspocus/transformer";
 import pg from 'pg';
 import dotenv from 'dotenv';
 
 import * as Y from 'yjs';
 import { IncomingMessage, MessageType } from '@hocuspocus/server';
 import { articleHistory, historyPrefix, persistRoomUpdate } from './article-history.js';
-import { schemaExtensions } from './article-document.js';
-import { checkpointPrefix, persistCheckpoint, readCheckpointRequest, storeDraftRoom, uuidPattern } from './article-checkpoint.js';
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { checkpointPrefix, persistCheckpoint, readCheckpointRequest, storeDraftRoom } from './article-checkpoint.js';
+import { accessError, articleDraftRoomName, authenticate, loadArticleDocument, reviewRoomName, storeLegacyDocument } from './article-access.js';
 
 dotenv.config();
 
@@ -22,60 +19,6 @@ const authorizationIntervalMs = 15_000;
 const heartbeatPingPrefix = 'article-ping:';
 const heartbeatPongPrefix = 'article-pong:';
 const hocuspocusAuthTokenType = 0;
-
-function articleDraftRoomName(documentName) {
-  const name = documentName.startsWith('draft:') ? documentName.slice(6) : null;
-  return name && uuidPattern.test(name) ? name : null;
-}
-
-function reviewRoomName(name) {
-  const revision = name.startsWith('review:') ? name.slice(7) : '';
-  return uuidPattern.test(revision) ? revision : null;
-}
-
-function accessError(reason = 'article-access-revoked') {
-  return Object.assign(new Error(reason), { reason });
-}
-
-async function authenticate(token, documentName) {
-  try {
-    return await verifyAccess(token, documentName);
-  } catch (error) {
-    throw accessError(error.reason === 'article-access-revoked' ? error.reason : 'article-auth-unavailable');
-  }
-}
-
-async function verifyAccess(token, documentName) {
-  const review = reviewRoomName(documentName);
-  const draftRoom = articleDraftRoomName(documentName);
-  if (!token) throw accessError('article-auth-unavailable');
-  if (!review && !draftRoom && !UUID_REGEX.test(documentName)) throw accessError();
-  const authUrl = process.env.KTOR_AUTH_URL || 'http://localhost:9051/v1/auth/verify';
-  const response = await fetch(authUrl, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-    redirect: 'error',
-    signal: AbortSignal.timeout(3000),
-  });
-  // A rejected/expired access token is recoverable by refreshing it; it does not prove that
-  // article access itself was revoked (only the permission query below can establish that).
-  if (response.status === 401 || response.status === 403) throw accessError('article-auth-unavailable');
-  if (!response.ok) throw accessError('article-auth-unavailable');
-  const { userId } = await response.json();
-  const result = await dbPool.query(
-    review
-      ? `SELECT false AS writable FROM article_branches b JOIN articles a ON a.id=b.article_id
-         WHERE b.review_revision_id=$1 AND b.reviewer_id=$2 AND a.deleted_at IS NULL`
-      : draftRoom
-      ? `SELECT true AS writable FROM article_draft_rooms r JOIN articles a ON a.id = r.article_id
-         WHERE r.id = $1::uuid AND r.retired_at IS NULL AND a.deleted_at IS NULL
-         AND (a.author_id = $2::uuid OR EXISTS (SELECT 1 FROM article_branches b WHERE b.room_id=r.id AND b.editor_id=$2::uuid))`
-      : `SELECT 1 FROM articles a WHERE a.id = $1::uuid AND a.author_id = $2::uuid AND a.deleted_at IS NULL
-         AND NOT EXISTS (SELECT 1 FROM article_draft_rooms r WHERE r.article_id = a.id)`,
-    [review ?? draftRoom ?? documentName, userId],
-  );
-  if (!result.rowCount) throw accessError();
-  return { userId, writable: !review && (!draftRoom || result.rows[0].writable) };
-}
 
 function editorTiming(phase, started) {
   if (process.env.ARTICLE_EDITOR_METRICS === '1') {
@@ -92,7 +35,7 @@ const server = new Server({
 
   async onAuthenticate({ token, documentName, connectionConfig }) {
     const started = performance.now();
-    const access = await authenticate(token, documentName);
+    const access = await authenticate(dbPool, token, documentName);
     connectionConfig.readOnly = !access.writable;
     editorTiming("authenticate", started);
     return { ...access, token, timer: null };
@@ -104,7 +47,7 @@ const server = new Server({
       if (checking) return;
       checking = true;
       try {
-        if ((await authenticate(context.token, documentName)).userId !== context.userId) throw accessError();
+        if ((await authenticate(dbPool, context.token, documentName)).userId !== context.userId) throw accessError();
       } catch (error) {
         clearInterval(context.timer);
         connection.close({ reason: error.reason ?? 'article-auth-unavailable' });
@@ -125,7 +68,7 @@ const server = new Server({
       const authType = frame.readVarUint();
       if (authType !== hocuspocusAuthTokenType) return;
       const token = frame.readVarString();
-      if ((await authenticate(token, documentName)).userId !== context.userId) throw accessError();
+      if ((await authenticate(dbPool, token, documentName)).userId !== context.userId) throw accessError();
       context.token = token;
       return;
     }
@@ -137,7 +80,7 @@ const server = new Server({
         connection.sendStateless(heartbeatPongPrefix + payload.slice(heartbeatPingPrefix.length));
         return;
       }
-      if ((await authenticate(context.token, documentName)).userId !== context.userId) throw accessError();
+      if ((await authenticate(dbPool, context.token, documentName)).userId !== context.userId) throw accessError();
       const roomId = articleDraftRoomName(documentName);
       const reviewId = reviewRoomName(documentName);
       if (!roomId && !reviewId) return;
@@ -167,7 +110,7 @@ const server = new Server({
       }
       return;
     }
-    if ((await authenticate(context.token, documentName)).userId !== context.userId) throw accessError();
+    if ((await authenticate(dbPool, context.token, documentName)).userId !== context.userId) throw accessError();
   },
 
   async beforeSync({ documentName, connection, context, type, payload }) {
@@ -189,53 +132,9 @@ const server = new Server({
 
   async onLoadDocument({ documentName }) {
     const started = performance.now();
-    const review = reviewRoomName(documentName);
-    if (review) {
-      const { rows: [row] } = await dbPool.query('SELECT checkpoint_state FROM article_revisions WHERE id=$1', [review]);
-      if (!row?.checkpoint_state) throw new Error('Review snapshot unavailable');
-      return row.checkpoint_state;
-    }
-    const roomId = articleDraftRoomName(documentName);
-    if (roomId) {
-      const { rows: [room] } = await dbPool.query(`
-        SELECT r.state FROM article_draft_rooms r JOIN articles a ON a.id = r.article_id
-        WHERE r.id = $1 AND r.retired_at IS NULL AND a.deleted_at IS NULL`, [roomId]);
-      if (!room) throw new Error('Document unavailable');
-      editorTiming('room-load', started);
-      return room.state;
-    }
-
-    if (!UUID_REGEX.test(documentName)) {
-      console.warn(`[onLoadDocument] Invalid UUID room name: "${documentName}". Skipping DB fetch.`);
-      return null;
-    }
-
-    try {
-      const res = await dbPool.query(
-        'SELECT state FROM yjs_documents WHERE article_id = $1::uuid',
-        [documentName]
-      );
-      if (res.rows[0]?.state) {
-          return res.rows[0].state; 
-      }
-  
-      const articleRes = await dbPool.query(
-          'SELECT content FROM articles WHERE id = $1::uuid',
-          [documentName]
-      );
-  
-      const contentJson = articleRes.rows[0]?.content;
-  
-      if (contentJson && Object.keys(contentJson).length > 0) {
-          const ydoc = TiptapTransformer.toYdoc(contentJson, 'default', schemaExtensions);
-          return ydoc; 
-      }
-    } catch (e) {
-      console.error('[onLoadDocument] Database query failed');
-      throw new Error('Document unavailable', { cause: e });
-    }
-
-    return null;
+    const state = await loadArticleDocument(dbPool, documentName);
+    if (articleDraftRoomName(documentName)) editorTiming('room-load', started);
+    return state;
   },
 
   // 存储文档 Hook
@@ -244,13 +143,7 @@ const server = new Server({
     const roomId = articleDraftRoomName(documentName);
     if (roomId) return storeDraftRoom(dbPool, roomId, document);
     const state = Y.encodeStateAsUpdate(document);
-    await dbPool.query(
-      `INSERT INTO yjs_documents (article_id, state, updated_at)
-       SELECT a.id, $2, NOW() FROM articles a WHERE a.id = $1::uuid AND a.deleted_at IS NULL
-         AND NOT EXISTS (SELECT 1 FROM article_draft_rooms r WHERE r.article_id = a.id)
-       ON CONFLICT (article_id) DO UPDATE SET state = $2, updated_at = NOW()`,
-      [documentName, state]
-    );
+    await storeLegacyDocument(dbPool, documentName, state);
   }
 });
 

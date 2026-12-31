@@ -87,6 +87,7 @@ class ErrorMappingTest {
     fun `article errors map to their documented status codes`() {
         assertStatus(HttpStatusCode.NotFound, ArticleError.NotFound)
         assertStatus(HttpStatusCode.Forbidden, ArticleError.PermissionDenied)
+        assertStatus(HttpStatusCode.Gone, ArticleError.TrashExpired)
         assertStatus(HttpStatusCode.InternalServerError, ArticleError.OperationFailed)
         assertStatus(HttpStatusCode.InternalServerError, ArticleError.Unknown("a"))
     }

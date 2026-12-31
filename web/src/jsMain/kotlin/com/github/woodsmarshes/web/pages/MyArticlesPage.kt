@@ -4,6 +4,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleListRespons
 import com.github.woodsmarshes.web.Router
 import com.github.woodsmarshes.web.components.ArticleCard
 import com.github.woodsmarshes.web.components.Sidebar
+import com.github.woodsmarshes.web.i18n.trashText
 import com.github.woodsmarshes.web.state.useCurrentContext
 import com.github.woodsmarshes.web.storage.ArticleRepository
 import com.github.woodsmarshes.web.wrapper.tiptap.articleText
@@ -137,6 +138,11 @@ val MyArticlesPage =
                     className = ClassName("toolbar")
                     h2 { +articleText("My articles") }
                     div { className = ClassName("toolbar-spacer") }
+                    button {
+                        className = ClassName("btn")
+                        onClick = { Router.navigate("/my/articles/trash") }
+                        +trashText("Trash")
+                    }
                     button {
                         className = ClassName("btn btn-primary")
                         onClick = { Router.navigate("/articles/new") }

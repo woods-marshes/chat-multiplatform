@@ -7,6 +7,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.SpaceMode
 import com.github.woodsmarshes.chat.feature.article.ui.ArticleDetailScreen
 import com.github.woodsmarshes.chat.feature.article.ui.ArticleListScreen
 import com.github.woodsmarshes.chat.feature.article.ui.ArticleSpaceScreen
+import com.github.woodsmarshes.chat.feature.article.ui.ArticleTrashScreen
 import kotlinx.serialization.Serializable
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -23,12 +24,17 @@ data class ArticleDetailNavKey(
     val authorPreview: Boolean = false,
 ) : NavKey
 
+@Serializable
+data object ArticleTrashNavKey : NavKey
+
 fun EntryProviderScope<NavKey>.articleListEntry(
     onArticleClick: (id: Uuid, authorId: Uuid, authorPreview: Boolean) -> Unit,
     onCreateClick: () -> Unit,
     onReviewClick: (String) -> Unit,
     onSpacesClick: () -> Unit,
+    onTrashClick: () -> Unit,
     selectedArticleId: () -> Uuid? = { null },
+    refreshVersion: Int = 0,
     metadata: Map<String, Any> = emptyMap(),
 ) {
     entry<ArticleListNavKey>(metadata = metadata) {
@@ -37,7 +43,9 @@ fun EntryProviderScope<NavKey>.articleListEntry(
             onCreateClick = onCreateClick,
             onReviewClick = onReviewClick,
             onSpacesClick = onSpacesClick,
+            onTrashClick = onTrashClick,
             selectedArticleId = selectedArticleId(),
+            refreshVersion = refreshVersion,
         )
     }
 }
@@ -57,6 +65,20 @@ fun EntryProviderScope<NavKey>.articleDetailEntry(
                 ),
             onBack = onBack,
             onEditClick = onEditClick,
+        )
+    }
+}
+
+fun EntryProviderScope<NavKey>.articleTrashEntry(
+    onBack: () -> Unit,
+    onListChanged: () -> Unit,
+    metadata: Map<String, Any> = emptyMap(),
+) {
+    entry<ArticleTrashNavKey>(metadata = metadata) {
+        ArticleTrashScreen(
+            onBack = onBack,
+            onListChanged = onListChanged,
+            viewModel = koinViewModel(),
         )
     }
 }

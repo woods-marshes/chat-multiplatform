@@ -8,6 +8,9 @@ sealed interface ArticleError : DomainError {
 
     @Serializable data object PermissionDenied : ArticleError
 
+    /** The article stayed in trash past its retention window and can no longer be restored. */
+    @Serializable data object TrashExpired : ArticleError
+
     @Serializable data object AnnotationRateLimit : ArticleError
 
     @Serializable data object InvalidAnnotation : ArticleError

@@ -95,3 +95,37 @@ internal suspend fun ArticleQueries.softDeleteArticleIfChanged(
     }
     softDeleteArticle(deleted_at = deletedAt.storedInstant(), id = id)
 }
+
+internal suspend fun ArticleQueries.restoreArticleIfChanged(id: Uuid) {
+    if (inDaoTransaction()) {
+        restoreArticle(id)
+        return
+    }
+    val existing = getArticlesByIds(listOf(id)).executeAsList()
+    if (existing.isEmpty() || existing.none { it.deleted_at != null }) {
+        return
+    }
+    restoreArticle(id)
+}
+
+internal suspend fun ArticleQueries.deleteArticlesByIdIfChanged(id: Uuid) {
+    if (inDaoTransaction()) {
+        deleteArticleById(id)
+        return
+    }
+    if (getArticlesByIds(listOf(id)).executeAsList().isEmpty()) {
+        return
+    }
+    deleteArticleById(id)
+}
+
+internal suspend fun ArticleQueries.deleteSoftDeletedArticlesIfChanged() {
+    if (inDaoTransaction()) {
+        deleteSoftDeletedArticles()
+        return
+    }
+    if (countSoftDeletedArticles().executeAsOne() == 0L) {
+        return
+    }
+    deleteSoftDeletedArticles()
+}

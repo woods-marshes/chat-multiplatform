@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -36,30 +37,42 @@ class ArticleListViewModel(
     private val _uiState = MutableStateFlow(ArticleListUiState())
     val uiState: StateFlow<ArticleListUiState> = _uiState.asStateFlow()
 
+    // Bumping this re-creates both pagers so restored articles are fetched again.
+    private val refreshTrigger = MutableStateFlow(0)
+
     /** All published articles */
+    @OptIn(ExperimentalCoroutinesApi::class)
     val allArticles: Flow<PagingData<ArticleListUiModel>> =
-        articleRepository
-            .getArticles(getMyArticle = false)
+        refreshTrigger
+            .flatMapLatest { articleRepository.getArticles(getMyArticle = false) }
             .cachedIn(viewModelScope)
 
     /** Articles by the currently signed-in user */
     @OptIn(ExperimentalCoroutinesApi::class)
     val myArticles: Flow<PagingData<ArticleListUiModel>> =
-        userRepository
-            .getMeFlow()
-            .distinctUntilChanged() // Trigger only when the user identity changes
-            .map { user -> user?.id } // Extract the id (nullable)
-            .flatMapLatest { authorId ->
-                if (authorId != null) {
-                    articleRepository.getArticles(
-                        getMyArticle = true,
-                        authorId = authorId,
-                    )
-                } else {
-                    // User is signed out; return an empty stream
-                    emptyFlow()
-                }
-            }.cachedIn(viewModelScope)
+        combine(
+            userRepository
+                .getMeFlow()
+                .distinctUntilChanged() // Trigger only when the user identity changes
+                .map { user -> user?.id }, // Extract the id (nullable)
+            refreshTrigger,
+        ) { authorId, _ ->
+            authorId
+        }.flatMapLatest { authorId ->
+            if (authorId != null) {
+                articleRepository.getArticles(
+                    getMyArticle = true,
+                    authorId = authorId,
+                )
+            } else {
+                // User is signed out; return an empty stream
+                emptyFlow()
+            }
+        }.cachedIn(viewModelScope)
+
+    fun refreshArticles() {
+        refreshTrigger.update { it + 1 }
+    }
 
     fun selectTab(index: Int) {
         val state = _uiState.value

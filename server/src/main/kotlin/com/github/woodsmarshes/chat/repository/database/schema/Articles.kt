@@ -34,6 +34,7 @@ object Articles : UuidTable(name = "articles", uuidVersion = UuidVersion.V7) {
         index(false, authorId)
         index(false, status, createdAt)
         uniqueIndex(slug)
+        index("idx_articles_author_deleted_at", false, authorId, deletedAt)
     }
 }
 

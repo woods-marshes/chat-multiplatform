@@ -4,6 +4,8 @@ import androidx.paging.PagingData
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleTrashPage
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleTrashPurgeResult
 import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.data.repository.ArticleRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
@@ -20,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -107,7 +110,7 @@ class ArticleListViewModelTest {
             assertEquals(setOf(secondId), state.selectedArticleIds)
             assertFalse(state.isDeleting)
             assertEquals(getLocaleStrings().articleDeletePartialFailed, assertNotNull(state.notice).message)
-            assertTrue(state.notice?.isError == true)
+            assertTrue(assertNotNull(state.notice).isError)
 
             // Retry succeeds and exits selection mode with a count snackbar.
             val retryRepository = FakeArticleRepository()
@@ -124,6 +127,40 @@ class ArticleListViewModelTest {
         }
 
     @Test
+    fun singleDeleteShowsMoveToTrashNoticeWithRetentionWindow() =
+        runTest {
+            val viewModel = ArticleListViewModel(FakeArticleRepository(), FakeUserRepository())
+            viewModel.selectTab(1)
+            viewModel.requestDelete(setOf(firstId))
+
+            viewModel.confirmDelete()
+
+            val state = viewModel.uiState.value
+            val notice = assertNotNull(state.notice)
+            assertFalse(notice.isError)
+            assertEquals("已移入回收站，30 天后自动删除", notice.message)
+            assertEquals(getLocaleStrings().articleDeleted, notice.message)
+            assertFalse(state.selectionMode)
+            assertTrue(state.selectedArticleIds.isEmpty())
+        }
+
+    @Test
+    fun deleteCopyExplainsTrashRetentionAndImmediateEffects() {
+        val strings = getLocaleStrings()
+        assertEquals("移入回收站", strings.articleDelete)
+        assertEquals("移入回收站", strings.articleDeleteAction)
+        val confirm = strings.articleDeleteConfirmMsg
+        assertTrue("30 天" in confirm)
+        assertTrue("自动永久删除" in confirm)
+        assertTrue("公开链接立即失效" in confirm)
+        assertTrue("协作提案暂时不可访问" in confirm)
+        assertEquals("移入回收站失败，请稍后重试", strings.articleDeleteFailed)
+        assertEquals("部分文章移入回收站失败，请重试", strings.articleDeletePartialFailed)
+        assertEquals("已将 %s 篇移入回收站，30 天后自动删除".replace("%s", "2"), strings.articleDeletedCountFmt("2"))
+        assertTrue("移入回收站" in strings.articleDeleting)
+    }
+
+    @Test
     fun singleDeleteFailureShowsErrorAndConsumesNotice() =
         runTest {
             val repository = FakeArticleRepository { Err(ArticleError.Unknown("offline")) }
@@ -135,16 +172,33 @@ class ArticleListViewModelTest {
 
             val state = viewModel.uiState.value
             assertFalse(state.selectionMode)
-            assertEquals(getLocaleStrings().articleDeleteFailed, state.notice?.message)
+            assertEquals("移入回收站失败，请稍后重试", state.notice?.message)
             assertTrue(state.notice?.isError == true)
 
             viewModel.consumeNotice()
             assertEquals(null, viewModel.uiState.value.notice)
         }
 
+    @Test
+    fun refreshArticlesRecreatesPagersForRestoredContent() =
+        runTest {
+            val repository = FakeArticleRepository()
+            val viewModel = ArticleListViewModel(repository, FakeUserRepository())
+
+            assertNotNull(viewModel.allArticles.first())
+            assertEquals(1, repository.articleStreamRequests)
+
+            viewModel.refreshArticles()
+            assertNotNull(viewModel.allArticles.first())
+            assertEquals(2, repository.articleStreamRequests)
+        }
+
     private class FakeArticleRepository(
         private val deleteHandler: suspend (Uuid) -> Result<Unit, ArticleError> = { Ok(Unit) },
     ) : ArticleRepository {
+        var articleStreamRequests = 0
+            private set
+
         override suspend fun getArticle(
             getMyArticle: Boolean,
             articleId: Uuid,
@@ -154,7 +208,10 @@ class ArticleListViewModelTest {
             getMyArticle: Boolean,
             limit: Int,
             authorId: Uuid?,
-        ): Flow<PagingData<ArticleListUiModel>> = emptyFlow()
+        ): Flow<PagingData<ArticleListUiModel>> {
+            articleStreamRequests++
+            return flowOf(PagingData.empty())
+        }
 
         override suspend fun publish(
             id: Uuid,
@@ -166,6 +223,18 @@ class ArticleListViewModelTest {
         override suspend fun createBlankArticle(): Result<Article, ArticleError> = error("Not used")
 
         override suspend fun deleteArticle(id: Uuid): Result<Unit, ArticleError> = deleteHandler(id)
+
+        override suspend fun listTrash(
+            beforeDeletedAt: String?,
+            beforeId: Uuid?,
+            limit: Int,
+        ): Result<ArticleTrashPage, ArticleError> = error("Not used")
+
+        override suspend fun restoreArticle(id: Uuid): Result<Article, ArticleError> = error("Not used")
+
+        override suspend fun permanentlyDeleteArticle(id: Uuid): Result<Unit, ArticleError> = error("Not used")
+
+        override suspend fun emptyTrash(): Result<ArticleTrashPurgeResult, ArticleError> = error("Not used")
     }
 
     private class FakeUserRepository : UserRepository {

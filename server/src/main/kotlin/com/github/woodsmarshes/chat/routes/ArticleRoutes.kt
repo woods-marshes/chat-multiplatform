@@ -8,6 +8,7 @@ import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevi
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.exceptions.getOrThrow
 import com.github.woodsmarshes.chat.service.ArticleService
+import com.github.woodsmarshes.chat.service.ArticleTrashService
 import com.github.woodsmarshes.chat.utils.MAX_PAGE_SIZE
 import com.github.woodsmarshes.chat.utils.extractUserId
 import io.ktor.http.HttpStatusCode
@@ -22,6 +23,7 @@ import org.koin.ktor.ext.inject
 
 fun Route.articleRoutes() {
     val articleService by inject<ArticleService>()
+    val articleTrashService by inject<ArticleTrashService>()
 
     // Public: list and view articles
     get<V1.Articles> { params ->
@@ -63,6 +65,31 @@ fun Route.articleRoutes() {
             call.respond(articleService.createBlank(call.extractUserId()))
         }
 
+        get<V1.Articles.Trash> { params ->
+            call.respond(
+                articleTrashService
+                    .listTrash(
+                        userId = call.extractUserId(),
+                        beforeDeletedAt = params.beforeDeletedAt,
+                        beforeId = params.beforeId,
+                        limit = params.limit.coerceIn(1, MAX_PAGE_SIZE),
+                    ).getOrThrow(),
+            )
+        }
+
+        delete<V1.Articles.Trash> {
+            call.respond(articleTrashService.emptyTrash(call.extractUserId()).getOrThrow())
+        }
+
+        delete<V1.Articles.Trash.Id> { params ->
+            articleTrashService.permanentlyDelete(call.extractUserId(), params.id).getOrThrow()
+            call.respond(HttpStatusCode.NoContent)
+        }
+
+        post<V1.Articles.Trash.Id.Restore> { params ->
+            call.respond(articleTrashService.restore(call.extractUserId(), params.parent.id).getOrThrow())
+        }
+
         get<V1.Articles.Branches> { params ->
             call.respond(articleService.listBranches(params.id, call.extractUserId()).getOrThrow())
         }
@@ -87,7 +114,7 @@ fun Route.articleRoutes() {
 
         delete<V1.Articles.Id> { params ->
             val userId = call.extractUserId()
-            articleService.deleteArticle(userId = userId, id = params.id).getOrThrow()
+            articleTrashService.moveToTrash(userId = userId, id = params.id).getOrThrow()
             call.respond(HttpStatusCode.NoContent)
         }
     }

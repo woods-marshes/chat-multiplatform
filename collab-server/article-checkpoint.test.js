@@ -92,3 +92,72 @@ test('durable revisions survive reconnect, include deletions and exclude newer b
     }
   }
 });
+
+function normalized(sql) {
+  return sql.replace(/\s+/g, ' ').trim();
+}
+
+function fakePool(handler) {
+  const calls = [];
+  let releases = 0;
+  return {
+    calls,
+    releases: () => releases,
+    pool: {
+      async connect() {
+        return {
+          async query(sql, params = []) {
+            calls.push({ sql: normalized(sql), params });
+            return handler(sql, params);
+          },
+          release() { releases++; },
+        };
+      },
+    },
+  };
+}
+
+test('checkpoint rejects trashed or purged articles before writing', async () => {
+  const roomId = randomUUID();
+  const userId = randomUUID();
+  const document = new Y.Doc();
+  const { pool, calls, releases } = fakePool((sql) => {
+    if (sql === 'BEGIN' || sql === 'ROLLBACK') return {};
+    if (sql.includes('FROM article_draft_rooms r JOIN articles a')) return { rows: [] };
+    throw new Error(`Unexpected query: ${normalized(sql)}`);
+  });
+  try {
+    await assert.rejects(
+      persistCheckpoint(pool, { roomId, userId, requestId: randomUUID(), document }),
+      /Inactive article draft/,
+    );
+  } finally {
+    document.destroy();
+  }
+  assert.equal(releases(), 1);
+  assert.equal(calls.filter(call => /^(UPDATE|INSERT)\b/i.test(call.sql)).length, 0);
+  assert.match(calls[1].sql, /WHERE r\.id = \$1 AND r\.retired_at IS NULL AND a\.deleted_at IS NULL AND \(a\.author_id = \$2 OR EXISTS/);
+  assert.match(calls[1].sql, /FOR UPDATE OF a, r/);
+  assert.deepEqual(calls[1].params, [roomId, userId]);
+  assert.equal(calls[2].sql, 'ROLLBACK');
+});
+
+test('background draft store skips trashed, purged or retired rooms', async () => {
+  const roomId = randomUUID();
+  const document = new Y.Doc();
+  const { pool, calls, releases } = fakePool((sql) => {
+    if (sql === 'BEGIN' || sql === 'COMMIT') return {};
+    if (sql.includes('FROM article_draft_rooms r JOIN articles a')) return { rows: [] };
+    throw new Error(`Unexpected query: ${normalized(sql)}`);
+  });
+  try {
+    await storeDraftRoom(pool, roomId, document);
+  } finally {
+    document.destroy();
+  }
+  assert.equal(releases(), 1);
+  assert.equal(calls.filter(call => /^UPDATE\b/i.test(call.sql)).length, 0);
+  assert.match(calls[1].sql, /WHERE r\.id = \$1 AND r\.retired_at IS NULL AND a\.deleted_at IS NULL FOR UPDATE OF a, r/);
+  assert.deepEqual(calls[1].params, [roomId]);
+  assert.equal(calls.at(-1).sql, 'COMMIT');
+});

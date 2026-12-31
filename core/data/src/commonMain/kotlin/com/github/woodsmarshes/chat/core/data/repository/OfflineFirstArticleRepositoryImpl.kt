@@ -9,6 +9,9 @@ import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
 import com.github.michaelbull.result.coroutines.coroutineBinding
+import com.github.michaelbull.result.getError
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleTrashPage
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleTrashPurgeResult
 import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.data.model.toArticleListUiModel
 import com.github.woodsmarshes.chat.core.data.model.toDBArticle
@@ -45,6 +48,33 @@ class OfflineFirstArticleRepositoryImpl(
         )
 
     private fun <T> sessionFlow(factory: suspend () -> Flow<T>): Flow<T> = databaseHolder.sessionGate.observeSession(factory)
+
+    private suspend fun <T> trashCall(block: suspend () -> T): Result<T, ArticleError> =
+        try {
+            Ok(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Err(e.toTrashError())
+        }
+
+    private fun Throwable.toTrashError(): ArticleError =
+        when {
+            this is ResponseException -> {
+                val status = response.status.value
+                when {
+                    status == 410 -> ArticleError.TrashExpired
+                    status == 401 || status == 403 -> ArticleError.PermissionDenied
+                    status == 404 -> ArticleError.NotFound
+                    isRetryableArticleRead(status) -> ArticleError.Unknown("Article request unavailable")
+                    else -> ArticleError.OperationFailed
+                }
+            }
+
+            else -> {
+                ArticleError.Unknown("Article request unavailable")
+            }
+        }
 
     private val log = KotlinLogging.logger {}
 
@@ -164,6 +194,48 @@ class OfflineFirstArticleRepositoryImpl(
                     id = id,
                     deletedAt = Clock.System.now(),
                 )
+            }
+        }
+
+    override suspend fun listTrash(
+        beforeDeletedAt: String?,
+        beforeId: Uuid?,
+        limit: Int,
+    ): Result<ArticleTrashPage, ArticleError> =
+        sessionOperation {
+            // Trash is online-only; local tombstones must never masquerade as a trash listing.
+            trashCall { articleApi.listTrash(beforeDeletedAt, beforeId, limit) }
+        }
+
+    override suspend fun restoreArticle(id: Uuid): Result<Article, ArticleError> =
+        sessionOperation {
+            coroutineBinding {
+                val restored = trashCall { articleApi.restoreArticle(id) }.bind()
+                // upsertArticle skips soft-deleted rows, so clear the tombstone first.
+                articleDao.restoreArticle(id)
+                articleDao.upsertAll(listOf(restored.toDBArticle(isAuthorCopy = true)))
+                restored
+            }
+        }
+
+    override suspend fun permanentlyDeleteArticle(id: Uuid): Result<Unit, ArticleError> =
+        sessionOperation {
+            coroutineBinding {
+                val failure = trashCall { articleApi.permanentlyDeleteArticle(id) }.getError()
+                // A missing trash entry is already permanently gone; purge the stale cache row.
+                if (failure != null && failure != ArticleError.NotFound) {
+                    Err(failure).bind()
+                }
+                articleDao.deleteArticle(id)
+            }
+        }
+
+    override suspend fun emptyTrash(): Result<ArticleTrashPurgeResult, ArticleError> =
+        sessionOperation {
+            coroutineBinding {
+                val result = trashCall { articleApi.emptyTrash() }.bind()
+                articleDao.deleteSoftDeletedArticles()
+                result
             }
         }
 }

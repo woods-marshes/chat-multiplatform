@@ -848,10 +848,25 @@ class ArticleSpaceRepository {
     ) {
         val previous = space[ArticleSpaces.draft].entries.mapNotNull { it.articleId }.toSet()
         val chapters = manifest.entries.filter { it.articleId != null }
+        // Lock chapter articles in a stable order. Trash locks spaces first and
+        // then the article before detaching, so a stale save that started before
+        // the trash either commits first (and gets detached) or blocks here and
+        // observes deletedAt once the trash commits instead of writing the entry
+        // back into the manifest.
+        val articleIds = chapters.mapNotNull { it.articleId }.distinct().sortedBy { it.toString() }
+        if (articleIds.isNotEmpty()) {
+            Articles
+                .select(Articles.id)
+                .where { Articles.id inList articleIds }
+                .orderBy(Articles.id)
+                .forUpdate()
+                .toList()
+        }
         val versions = available(space[ArticleSpaces.ownerId].value, chapters.mapNotNull { it.articleId }.toSet())
         for (entry in chapters) {
-            if (role == SpaceRole.EDITOR && entry.articleId !in previous) fail(ArticleError.PermissionDenied)
-            if (entry.revisionId !in versions[entry.articleId].orEmpty()) fail(ArticleError.InvalidSpace)
+            val articleId = checkNotNull(entry.articleId)
+            if (role == SpaceRole.EDITOR && articleId !in previous) fail(ArticleError.PermissionDenied)
+            if (articleId !in versions || entry.revisionId !in versions[articleId].orEmpty()) fail(ArticleError.InvalidSpace)
         }
     }
 

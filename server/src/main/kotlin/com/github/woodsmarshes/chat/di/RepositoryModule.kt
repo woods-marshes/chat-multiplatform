@@ -4,8 +4,10 @@ import com.github.woodsmarshes.chat.repository.AdminAuditLogDataSourceImpl
 import com.github.woodsmarshes.chat.repository.AdminAuditLogRepository
 import com.github.woodsmarshes.chat.repository.ArticleAnnotationRepository
 import com.github.woodsmarshes.chat.repository.ArticleDataSourceImpl
+import com.github.woodsmarshes.chat.repository.ArticleImageReferenceRepository
 import com.github.woodsmarshes.chat.repository.ArticleRepository
 import com.github.woodsmarshes.chat.repository.ArticleSpaceRepository
+import com.github.woodsmarshes.chat.repository.ArticleTrashRepository
 import com.github.woodsmarshes.chat.repository.AuthSessionRepository
 import com.github.woodsmarshes.chat.repository.AuthSessionSourceImpl
 import com.github.woodsmarshes.chat.repository.ContactRepository
@@ -76,6 +78,8 @@ val repositoryModule =
 
         singleOf(::ArticleSpaceRepository)
         singleOf(::ArticleAnnotationRepository)
+        singleOf(::ArticleImageReferenceRepository)
+        singleOf(::ArticleTrashRepository)
         singleOf(::ArticleDataSourceImpl) {
             bind<ArticleRepository>()
         }

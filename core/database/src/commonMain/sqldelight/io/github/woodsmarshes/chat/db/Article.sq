@@ -46,6 +46,22 @@ WHERE Article.deleted_at IS NULL AND excluded.updated_at >= Article.updated_at;
 softDeleteArticle:
 UPDATE Article SET deleted_at = ? WHERE id = ?;
 
+-- Restore local tombstones for both the author and public cache copies.
+restoreArticle:
+UPDATE Article SET deleted_at = NULL WHERE id = :id;
+
+-- Remove both cached copies of an article.
+deleteArticleById:
+DELETE FROM Article WHERE id = :id;
+
+-- Clear local tombstones once the remote trash has been emptied.
+deleteSoftDeletedArticles:
+DELETE FROM Article WHERE deleted_at IS NOT NULL;
+
+-- Write-side no-op check for clearing local tombstones.
+countSoftDeletedArticles:
+SELECT count(*) FROM Article WHERE deleted_at IS NOT NULL;
+
 -- Raw lookups for write-side no-op checks.
 getArticleForWrite:
 SELECT * FROM Article WHERE id = :id AND is_author_copy = :isAuthorCopy;
@@ -111,4 +127,3 @@ WHERE A.id <= :beginInclusive
   AND (A.is_author_copy = 1 OR A.status = 'PUBLISHED')
   AND A.deleted_at IS NULL
 ORDER BY A.id DESC;
-

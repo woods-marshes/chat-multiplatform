@@ -11,6 +11,8 @@ import com.github.woodsmarshes.chat.repository.AuthSessionRepository
 import com.github.woodsmarshes.chat.repository.SyncRepository
 import com.github.woodsmarshes.chat.repository.UserRepository
 import com.github.woodsmarshes.chat.repository.database.schema.migrateSchema
+import com.github.woodsmarshes.chat.service.ArticleImageLifecycle
+import com.github.woodsmarshes.chat.service.ArticleTrashService
 import com.github.woodsmarshes.chat.service.AttachmentLifecycle
 import com.github.woodsmarshes.chat.service.FileService
 import com.github.woodsmarshes.chat.service.RealtimeService
@@ -46,6 +48,7 @@ import java.security.MessageDigest
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 private const val DEFAULT_JWT_EXPIRY_MS = 1L * 60 * 60 * 1000 // 1 hour access token
 private const val SESSION_SWEEP_MINUTES = 60L
@@ -54,6 +57,8 @@ private const val JOURNAL_SWEEP_MINUTES = 360L
 private const val JOURNAL_SWEEP_INITIAL_DELAY_MINUTES = 5L
 private const val JOURNAL_RETENTION_DAYS = 14L
 private const val AUDIT_RETENTION_DAYS = 365L
+private const val ARTICLE_TRASH_SWEEP_INITIAL_DELAY_MINUTES = 3L
+private const val ARTICLE_TRASH_SWEEP_INTERVAL_MINUTES = 15L
 
 // A thumbnail/cover/avatar is only swept when this much older than the last
 // change AND unreferenced — keeps artifacts of in-flight uploads safe.
@@ -81,6 +86,7 @@ fun Application.configureFrameworks() {
     configureFileCleanup()
     configureArtifactSweep()
     configureJournalSweep()
+    configureArticleTrashCleanup()
 }
 
 /**
@@ -270,6 +276,7 @@ private fun Application.configureArtifactSweep() {
     launch(Dispatchers.IO) {
         val fileService = getKoin().get<FileService>()
         val userRepository = getKoin().get<UserRepository>()
+        val articleImages = getKoin().get<ArticleImageLifecycle>()
         while (isActive) {
             try {
                 val referencedAvatars = userRepository.listReferencedAvatarFileNames()
@@ -283,6 +290,14 @@ private fun Application.configureArtifactSweep() {
                 throw e
             } catch (e: Exception) {
                 log.error("Artifact sweep failed; retrying next cycle", e)
+            }
+            try {
+                val sweptImages = articleImages.sweepOrphanArticleImages()
+                if (sweptImages > 0) log.info("Article image sweep removed {} orphan image(s)", sweptImages)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.error("Article image sweep failed; retrying next cycle", e)
             }
             delay(ARTIFACT_SWEEP_MINUTES.minutes)
         }
@@ -307,6 +322,29 @@ private fun Application.configureJournalSweep() {
         }
     }
 }
+
+private fun Application.configureArticleTrashCleanup() {
+    launch(Dispatchers.IO) {
+        val trash = getKoin().get<ArticleTrashService>()
+        delay(ARTICLE_TRASH_SWEEP_INITIAL_DELAY_MINUTES.minutes)
+        while (isActive) {
+            try {
+                val purged = sweepExpiredArticleTrash(trash, Clock.System.now())
+                if (purged > 0) log.info("Article trash sweep purged {} expired article(s)", purged)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.error("Article trash sweep failed; retrying next cycle", e)
+            }
+            delay(ARTICLE_TRASH_SWEEP_INTERVAL_MINUTES.minutes)
+        }
+    }
+}
+
+internal suspend fun sweepExpiredArticleTrash(
+    trash: ArticleTrashService,
+    now: Instant,
+): Int = trash.purgeExpired(now)
 
 private fun Application.extractServerConfig(): ServerConfig {
     val config = environment.config

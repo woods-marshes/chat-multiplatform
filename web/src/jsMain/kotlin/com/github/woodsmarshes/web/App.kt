@@ -10,6 +10,7 @@ import com.github.woodsmarshes.web.pages.HomePage
 import com.github.woodsmarshes.web.pages.MyArticlesPage
 import com.github.woodsmarshes.web.pages.ProfilePage
 import com.github.woodsmarshes.web.pages.SettingsPage
+import com.github.woodsmarshes.web.pages.TrashPage
 import com.github.woodsmarshes.web.pages.admin.AdminAuditLogsPage
 import com.github.woodsmarshes.web.pages.admin.AdminConversationDetailPage
 import com.github.woodsmarshes.web.pages.admin.AdminConversationsPage
@@ -59,6 +60,7 @@ val App =
                 routePath.startsWith("/admin/conversations/") -> AdminConversationDetailRoute
                 routePath == "/admin/logs" -> AdminLogsRoute
                 routePath == "/admin/audit-logs" -> AdminAuditLogsRoute
+                routePath == "/my/articles/trash" -> TrashPage
                 routePath == "/my/articles" -> MyArticlesPage
                 Router.isArticleEditorPath(routePath) -> ArticleEditorPage
                 routePath.startsWith("/articles/") -> ArticleViewPage

@@ -19,7 +19,10 @@ import com.github.woodsmarshes.chat.core.model.ImageContent
 import com.github.woodsmarshes.chat.core.model.MediaContent
 import com.github.woodsmarshes.chat.core.model.VideoContent
 import com.github.woodsmarshes.chat.core.model.error.FileError
+import com.github.woodsmarshes.chat.repository.ARTICLE_IMAGE_DIRECTORY
+import com.github.woodsmarshes.chat.repository.MANAGED_ARTICLE_IMAGE_EXTENSIONS
 import com.github.woodsmarshes.chat.repository.PrivateFileRepository
+import com.github.woodsmarshes.chat.repository.isManagedArticleImageFileName
 import com.github.woodsmarshes.chat.storage.AttachmentStorage
 import com.github.woodsmarshes.chat.storage.LocalAttachmentStorage
 import com.github.woodsmarshes.chat.utils.BlurHashEncoder
@@ -50,6 +53,8 @@ import org.slf4j.LoggerFactory
 import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import kotlin.time.Duration
@@ -70,8 +75,6 @@ private const val FFMPEG_COVER_TIMEOUT_MS = 10_000L
 /** Per-stage caps for the managed ffmpeg image fallback (probe then decode). */
 private const val FFMPEG_IMAGE_PROBE_TIMEOUT_MS = 10_000L
 private const val FFMPEG_IMAGE_DECODE_TIMEOUT_MS = 30_000L
-
-private val ARTICLE_IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp", "avif", "heic", "heif")
 
 /** Per-stage cap for the managed metadata probe. */
 private const val PROBE_STAGE_CAP_MS = 10_000L
@@ -158,7 +161,7 @@ class FileService(
         val dirs = FileType.entries.map { it.name.lowercase() }.toMutableList()
         dirs.add("thumbnails")
         dirs.add("covers")
-        dirs.add("article")
+        dirs.add(ARTICLE_IMAGE_DIRECTORY)
 
         dirs.forEach {
             val dir = File("$uploadDir/$it")
@@ -223,6 +226,120 @@ class FileService(
             }
         }
         return deleted
+    }
+
+    /**
+     * Lists managed article images (`article/{uuid}.{ext}`) as canonical
+     * regular files. Symlinks, directories, and non-conforming names are never
+     * returned, so callers cannot be tricked into acting on files outside the
+     * article directory.
+     */
+    fun listArticleImages(): List<File> {
+        val directory = articleImageDirectory() ?: return emptyList()
+        val entries =
+            try {
+                directory.listFiles()
+            } catch (e: SecurityException) {
+                logger.warn("Cannot list article images in {}", directory, e)
+                null
+            } ?: return emptyList()
+        return entries
+            .filter { isManagedArticleImageFileName(it.name) }
+            .mapNotNull { resolveArticleImage(it.name) }
+            .sortedBy { it.name }
+    }
+
+    /**
+     * Deletes one managed article image after validating its strict name and
+     * canonical location. Returns false when the name is not a managed article
+     * image, the file is absent, it is younger than [minAgeMillis], or deletion
+     * failed (a later sweep retries).
+     */
+    fun deleteArticleImage(
+        fileName: String,
+        minAgeMillis: Long = 0,
+    ): Boolean {
+        val file = resolveArticleImage(fileName) ?: return false
+        if (minAgeMillis > 0 && System.currentTimeMillis() - file.lastModified() <= minAgeMillis) return false
+        // shortcut: validation and delete are not one atomic operation; use
+        // SecureDirectoryStream if untrusted local writers can swap directories.
+        return try {
+            if (Files.deleteIfExists(file.toPath())) {
+                logger.debug("Deleted unreferenced article image {}", file.name)
+                true
+            } else {
+                false
+            }
+        } catch (e: java.io.IOException) {
+            logger.warn("Failed to delete unreferenced article image {}; a later sweep will retry", file.name, e)
+            false
+        } catch (e: SecurityException) {
+            logger.warn("Refused to delete article image {}: {}", file.name, e.message)
+            false
+        }
+    }
+
+    /**
+     * Deletes stale managed article images that [referencedFileNames] does not
+     * mention. Only files strictly inside the article directory with a managed
+     * name are considered; the age guard keeps uploads whose referencing
+     * transaction has not committed yet. One failed delete never aborts the
+     * sweep.
+     */
+    fun sweepOrphanArticleImages(
+        referencedFileNames: Set<String>,
+        minAgeMillis: Long,
+    ): Int {
+        val minAge = minAgeMillis.coerceAtLeast(0)
+        val now = System.currentTimeMillis()
+        var deleted = 0
+        for (image in listArticleImages()) {
+            if (image.name in referencedFileNames) continue
+            if (minAge > 0 && now - image.lastModified() <= minAge) continue
+            if (deleteArticleImage(image.name, minAge)) deleted++
+        }
+        return deleted
+    }
+
+    /** Resolves the canonical article directory, refusing a symlinked directory. */
+    private fun articleImageDirectory(): File? {
+        val configured = File(uploadDir, ARTICLE_IMAGE_DIRECTORY)
+        if (!configured.isDirectory || Files.isSymbolicLink(configured.toPath())) return null
+        return try {
+            val canonicalRoot = File(uploadDir).canonicalFile
+            val canonicalDirectory = configured.canonicalFile
+            canonicalDirectory.takeIf {
+                it.parentFile == canonicalRoot && it.name == ARTICLE_IMAGE_DIRECTORY
+            }
+        } catch (e: java.io.IOException) {
+            logger.warn("Cannot resolve article image directory {}", configured, e)
+            null
+        }
+    }
+
+    /**
+     * Resolves one managed article image by strict name and verifies the result
+     * is a regular, non-symlink file whose canonical parent is the article
+     * directory.
+     */
+    private fun resolveArticleImage(fileName: String): File? {
+        if (!isManagedArticleImageFileName(fileName)) return null
+        val directory = articleImageDirectory() ?: return null
+        val candidate = File(directory, fileName)
+        val attributes =
+            try {
+                Files.readAttributes(candidate.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            } catch (_: java.io.IOException) {
+                return null
+            } catch (_: SecurityException) {
+                return null
+            }
+        if (!attributes.isRegularFile || attributes.isSymbolicLink) return null
+        return try {
+            candidate.canonicalFile.takeIf { it.parentFile == directory }
+        } catch (_: java.io.IOException) {
+            null
+        }
     }
 
     suspend fun privateFileExists(fileName: String): Boolean = isPrivateAttachmentKey(fileName) && storage.exists(fileName)
@@ -372,7 +489,7 @@ class FileService(
         val uniqueName = "${Uuid.random()}.$extension"
         return Ok(
             StagedArticleImage(
-                file = File("$uploadDir/article", uniqueName),
+                file = File("$uploadDir/$ARTICLE_IMAGE_DIRECTORY", uniqueName),
                 fileName = sanitized,
                 uniqueName = uniqueName,
             ),
@@ -446,7 +563,7 @@ class FileService(
         mimeType: String?,
     ): String? {
         val fromName = fileName.substringAfterLast('.', "").lowercase()
-        if (fromName in ARTICLE_IMAGE_EXTENSIONS) return fromName
+        if (fromName in MANAGED_ARTICLE_IMAGE_EXTENSIONS) return fromName
         return when (mimeType?.substringBefore(';')?.trim()?.lowercase()) {
             "image/png" -> "png"
             "image/jpeg", "image/jpg" -> "jpg"

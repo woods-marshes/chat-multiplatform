@@ -21,4 +21,13 @@ interface ArticleDao {
         id: Uuid,
         deletedAt: Instant,
     )
+
+    /** Clears local tombstones for both cache copies of [id]. */
+    suspend fun restoreArticle(id: Uuid)
+
+    /** Removes both cache copies of [id]. */
+    suspend fun deleteArticle(id: Uuid)
+
+    /** Removes every locally soft-deleted article row. */
+    suspend fun deleteSoftDeletedArticles()
 }

@@ -4,6 +4,8 @@ import androidx.paging.PagingData
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleTrashPage
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleTrashPurgeResult
 import com.github.woodsmarshes.chat.core.contract.dto.article.PublishArticleRevisionRequest
 import com.github.woodsmarshes.chat.core.data.repository.ArticleRepository
 import com.github.woodsmarshes.chat.core.data.repository.UserRepository
@@ -122,6 +124,18 @@ class ArticleDetailViewModelTest {
         override suspend fun createBlankArticle(): Result<Article, ArticleError> = error("not used")
 
         override suspend fun deleteArticle(id: Uuid): Result<Unit, ArticleError> = Ok(Unit)
+
+        override suspend fun listTrash(
+            beforeDeletedAt: String?,
+            beforeId: Uuid?,
+            limit: Int,
+        ): Result<ArticleTrashPage, ArticleError> = error("not used")
+
+        override suspend fun restoreArticle(id: Uuid): Result<Article, ArticleError> = error("not used")
+
+        override suspend fun permanentlyDeleteArticle(id: Uuid): Result<Unit, ArticleError> = error("not used")
+
+        override suspend fun emptyTrash(): Result<ArticleTrashPurgeResult, ArticleError> = error("not used")
     }
 
     private class FakeUserRepository : UserRepository {

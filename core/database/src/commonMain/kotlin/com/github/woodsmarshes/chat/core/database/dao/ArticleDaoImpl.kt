@@ -2,6 +2,9 @@ package com.github.woodsmarshes.chat.core.database.dao
 
 import androidx.paging.PagingSource
 import app.cash.sqldelight.paging3.QueryPagingSource
+import com.github.woodsmarshes.chat.core.database.dao.write.deleteArticlesByIdIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.deleteSoftDeletedArticlesIfChanged
+import com.github.woodsmarshes.chat.core.database.dao.write.restoreArticleIfChanged
 import com.github.woodsmarshes.chat.core.database.dao.write.softDeleteArticleIfChanged
 import com.github.woodsmarshes.chat.core.database.dao.write.upsertArticleIfChanged
 import com.github.woodsmarshes.chat.core.database.dao.write.upsertArticlesIfChanged
@@ -81,5 +84,17 @@ class ArticleDaoImpl(
         deletedAt: Instant,
     ) {
         writeQueries().softDeleteArticleIfChanged(id, deletedAt)
+    }
+
+    override suspend fun restoreArticle(id: Uuid) {
+        writeQueries().restoreArticleIfChanged(id)
+    }
+
+    override suspend fun deleteArticle(id: Uuid) {
+        writeQueries().deleteArticlesByIdIfChanged(id)
+    }
+
+    override suspend fun deleteSoftDeletedArticles() {
+        writeQueries().deleteSoftDeletedArticlesIfChanged()
     }
 }

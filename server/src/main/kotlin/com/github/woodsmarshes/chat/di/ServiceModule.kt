@@ -1,7 +1,9 @@
 package com.github.woodsmarshes.chat.di
 
 import com.github.woodsmarshes.chat.service.AdminService
+import com.github.woodsmarshes.chat.service.ArticleImageLifecycle
 import com.github.woodsmarshes.chat.service.ArticleService
+import com.github.woodsmarshes.chat.service.ArticleTrashService
 import com.github.woodsmarshes.chat.service.AttachmentLifecycle
 import com.github.woodsmarshes.chat.service.AuthService
 import com.github.woodsmarshes.chat.service.ContactService
@@ -46,7 +48,9 @@ val serviceModule =
         singleOf(::AttachmentLifecycle)
         singleOf(::MessageService)
         singleOf(::UserService)
-        singleOf(::ArticleService)
+        single { ArticleImageLifecycle(fileService = get(), referenceRepository = get()) }
+        single { ArticleTrashService(repository = get(), imageReferences = get(), imageLifecycle = get()) }
+        single { ArticleService(articleRepository = get(), articleTrashService = get()) }
 
         // Reflective singleOf would also try to resolve typingDebounceMs — a
         // Long with a Kotlin default value, which Koin's constructor injection

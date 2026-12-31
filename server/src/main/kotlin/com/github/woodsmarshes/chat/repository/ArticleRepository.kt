@@ -486,8 +486,19 @@ class ArticleDataSourceImpl : ArticleRepository {
 
     override suspend fun delete(id: Uuid): Boolean =
         dbQuery {
-            Articles.update(where = { Articles.id eq id }) {
-                it[this.deletedAt] = Clock.System.now()
-            } > 0
+            val existing =
+                Articles
+                    .selectAll()
+                    .where { Articles.id eq id }
+                    .forUpdate()
+                    .singleOrNull()
+                    ?: return@dbQuery false
+            // Idempotent legacy entry point: never move the retention deadline forward.
+            if (existing[Articles.deletedAt] == null) {
+                Articles.update(where = { Articles.id eq id }) {
+                    it[this.deletedAt] = Clock.System.now()
+                }
+            }
+            true
         }
 }

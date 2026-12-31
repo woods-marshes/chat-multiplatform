@@ -1,6 +1,8 @@
 package com.github.woodsmarshes.web.storage
 
 import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleListResponse
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleTrashPage
+import com.github.woodsmarshes.chat.core.contract.dto.article.ArticleTrashPurgeResult
 import com.github.woodsmarshes.chat.core.model.Article
 import com.github.woodsmarshes.chat.core.network.api.rest.ArticleApi
 import com.github.woodsmarshes.web.koinInject
@@ -66,6 +68,26 @@ object ArticleRepository {
     suspend fun delete(id: Uuid) {
         koinInject<ArticleApi>().deleteArticle(id)
     }
+
+    /** Lists the signed-in user's trashed articles, newest deletion first. */
+    suspend fun listTrash(
+        beforeDeletedAt: String? = null,
+        beforeId: Uuid? = null,
+        limit: Int = 20,
+    ): ArticleTrashPage =
+        koinInject<ArticleApi>().listTrash(
+            beforeDeletedAt = beforeDeletedAt,
+            beforeId = beforeId,
+            limit = limit,
+        )
+
+    suspend fun restore(id: Uuid): Article = koinInject<ArticleApi>().restoreArticle(id)
+
+    suspend fun permanentlyDelete(id: Uuid) {
+        koinInject<ArticleApi>().permanentlyDeleteArticle(id)
+    }
+
+    suspend fun emptyTrash(): ArticleTrashPurgeResult = koinInject<ArticleApi>().emptyTrash()
 }
 
 private fun ResponseException.isMissing(): Boolean =

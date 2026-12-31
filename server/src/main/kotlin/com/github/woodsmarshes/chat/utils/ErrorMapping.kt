@@ -132,6 +132,7 @@ fun ArticleError.mapToStatus(): HttpStatusCode =
     when (this) {
         ArticleError.NotFound -> HttpStatusCode.NotFound
         ArticleError.PermissionDenied -> HttpStatusCode.Forbidden
+        ArticleError.TrashExpired -> HttpStatusCode.Gone
         ArticleError.AnnotationRateLimit -> HttpStatusCode.TooManyRequests
         ArticleError.InvalidAnnotation, ArticleError.InvalidSpace, ArticleError.InvalidBranchName -> HttpStatusCode.BadRequest
         ArticleError.RevisionConflict -> HttpStatusCode.Conflict

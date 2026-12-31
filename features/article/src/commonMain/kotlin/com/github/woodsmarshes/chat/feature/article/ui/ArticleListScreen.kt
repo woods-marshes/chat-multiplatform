@@ -94,8 +94,10 @@ fun ArticleListScreen(
     onCreateClick: () -> Unit,
     onReviewClick: (String) -> Unit,
     onSpacesClick: () -> Unit,
+    onTrashClick: () -> Unit,
     modifier: Modifier = Modifier,
     selectedArticleId: Uuid? = null,
+    refreshVersion: Int = 0,
     viewModel: ArticleListViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -121,6 +123,13 @@ fun ArticleListScreen(
         val type = if (notice.isError) SnackbarType.ERROR else SnackbarType.SUCCESS
         viewModel.consumeNotice()
         scope.launch { snackbarState.show(message = notice.message, type = type) }
+    }
+
+    // Reload both tabs after trash operations so restored articles reappear immediately.
+    LaunchedEffect(refreshVersion) {
+        if (refreshVersion > 0) {
+            viewModel.refreshArticles()
+        }
     }
 
     // Sync tab -> pager
@@ -198,6 +207,14 @@ fun ArticleListScreen(
                                     onClick = {
                                         more = false
                                         showReviewCode = true
+                                    },
+                                )
+                                AppDropdownMenuItem(
+                                    text = strings.articleTrashTitle,
+                                    leadingIcon = Icons.Outlined.Delete,
+                                    onClick = {
+                                        more = false
+                                        onTrashClick()
                                     },
                                 )
                             }

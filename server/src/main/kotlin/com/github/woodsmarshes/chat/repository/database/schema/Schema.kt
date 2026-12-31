@@ -33,6 +33,7 @@ val ALL_SCHEMA_TABLES: List<Table> =
         ArticleSpaceMembers,
         ArticleSpaceReleases,
         ArticleSpaceFeed,
+        ArticleSpaceDetachedEntries,
         ArticleAnnotations,
         ArticleAnnotationMessages,
         ArticleAnnotationRequests,

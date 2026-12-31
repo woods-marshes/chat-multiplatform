@@ -41,8 +41,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -71,9 +73,11 @@ import com.github.woodsmarshes.chat.core.ui.theme.isMiuixTheme
 import com.github.woodsmarshes.chat.feature.article.navigation.ArticleDetailNavKey
 import com.github.woodsmarshes.chat.feature.article.navigation.ArticleListNavKey
 import com.github.woodsmarshes.chat.feature.article.navigation.ArticleSpaceNavKey
+import com.github.woodsmarshes.chat.feature.article.navigation.ArticleTrashNavKey
 import com.github.woodsmarshes.chat.feature.article.navigation.articleDetailEntry
 import com.github.woodsmarshes.chat.feature.article.navigation.articleListEntry
 import com.github.woodsmarshes.chat.feature.article.navigation.articleSpaceEntry
+import com.github.woodsmarshes.chat.feature.article.navigation.articleTrashEntry
 import com.github.woodsmarshes.chat.feature.articleeditor.navigation.ArticleEditorNavKey
 import com.github.woodsmarshes.chat.feature.articleeditor.navigation.editorEntry
 import com.github.woodsmarshes.chat.feature.auth.ui.AuthScreen
@@ -207,6 +211,9 @@ private fun MainContent(
     val navigator = remember(navigationState) { Navigator(navigationState) }
 
     val currentUser by sessionManager.currentUser.collectAsStateWithLifecycle()
+
+    // Bumped by the trash screen after restore/delete/empty so the cached list pagers reload.
+    var articleListRefreshVersion by remember { mutableStateOf(0) }
 
     val strings = LocalStrings.current
 
@@ -348,6 +355,7 @@ private fun MainContent(
                 },
                 onReviewClick = { id -> openDetailFromList(ArticleEditorNavKey(invitedRoom = id)) },
                 onSpacesClick = { openDetailFromList(ArticleSpaceNavKey()) },
+                onTrashClick = { openDetailFromList(ArticleTrashNavKey) },
                 selectedArticleId = {
                     val stack = navigationState.subStacks[ArticleListNavKey]
                     stack?.lastOrNull { it is ArticleDetailNavKey || it is ArticleEditorNavKey }?.let {
@@ -358,6 +366,7 @@ private fun MainContent(
                         }
                     }
                 },
+                refreshVersion = articleListRefreshVersion,
                 metadata = listPaneMeta,
             )
             articleSpaceEntry(
@@ -368,6 +377,11 @@ private fun MainContent(
             articleDetailEntry(
                 onBack = { navigator.goBack() },
                 onEditClick = { id -> navigator.navigate(ArticleEditorNavKey(id)) },
+                metadata = detailPaneMeta,
+            )
+            articleTrashEntry(
+                onBack = { navigator.goBack() },
+                onListChanged = { articleListRefreshVersion++ },
                 metadata = detailPaneMeta,
             )
             editorEntry(

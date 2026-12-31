@@ -479,6 +479,25 @@ class V1 {
             val parent: Articles = Articles(),
         )
 
+        @Resource("/trash")
+        class Trash(
+            val parent: Articles = Articles(),
+            val beforeDeletedAt: String? = null,
+            val beforeId: Uuid? = null,
+            val limit: Int = 50,
+        ) {
+            @Resource("/{id}")
+            class Id(
+                val parent: Trash = Trash(),
+                val id: Uuid,
+            ) {
+                @Resource("/restore")
+                class Restore(
+                    val parent: Id,
+                )
+            }
+        }
+
         @Resource("/my")
         class My(
             val parent: Articles = Articles(),

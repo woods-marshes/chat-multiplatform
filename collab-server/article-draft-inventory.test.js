@@ -69,3 +69,47 @@ test('inventory is read-only and preserves exact inputs with atomic, idempotent 
     }
   }
 });
+
+function inventoryFakePool(scanRows) {
+  const calls = [];
+  let scans = 0;
+  return {
+    calls,
+    async connect() {
+      return {
+        async query(sql, params = []) {
+          const clean = sql.replace(/\s+/g, ' ').trim();
+          calls.push({ sql: clean, params });
+          if (clean.startsWith('BEGIN') || clean.startsWith('LOCK TABLE') || clean === 'COMMIT') return {};
+          if (clean.startsWith('SELECT a.id, a.content, y.state')) {
+            scans++;
+            return { rows: scans === 1 ? scanRows : [] };
+          }
+          if (clean.startsWith('INSERT INTO article_draft_migration_candidates')) return { rowCount: 1 };
+          throw new Error(`Unexpected query: ${clean}`);
+        },
+        release() {},
+      };
+    },
+  };
+}
+
+test('inventory scan and preservation queries exclude trashed articles', async () => {
+  const dry = inventoryFakePool([]);
+  assert.deepEqual(await inventoryArticleDrafts(dry), { scanned: 0, preserved: 0, alreadyPreserved: 0, byStatus: {} });
+  const scan = dry.calls.find(call => call.sql.startsWith('SELECT a.id, a.content, y.state'));
+  assert.match(scan.sql, /WHERE a\.deleted_at IS NULL AND \(\$1::uuid IS NULL OR a\.id > \$1\)/);
+  assert.deepEqual(scan.params, [null]);
+
+  const articleId = randomUUID();
+  const preserve = inventoryFakePool([{ id: articleId, content: {}, state: null }]);
+  assert.deepEqual(await inventoryArticleDrafts(preserve, { preserve: true }), {
+    scanned: 1,
+    preserved: 1,
+    alreadyPreserved: 0,
+    byStatus: { rest_only: 1 },
+  });
+  const insert = preserve.calls.find(call => call.sql.startsWith('INSERT INTO article_draft_migration_candidates'));
+  assert.match(insert.sql, /WHERE a\.id = \$1 AND a\.deleted_at IS NULL ON CONFLICT \(article_id\) DO NOTHING/);
+  assert.deepEqual(insert.params, [articleId, 'rest_only']);
+});
