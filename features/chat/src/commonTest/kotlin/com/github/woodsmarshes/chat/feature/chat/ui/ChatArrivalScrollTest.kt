@@ -13,4 +13,12 @@ class ChatArrivalScrollTest {
         assertFalse(shouldFollowChatArrival(4, 80))
         assertFalse(shouldFollowChatArrival(40, 120))
     }
+
+    @Test
+    fun animatesOnlyShortReturnsToLatest() {
+        assertTrue(shouldAnimateChatJumpToLatest(0))
+        assertTrue(shouldAnimateChatJumpToLatest(4))
+        assertFalse(shouldAnimateChatJumpToLatest(5))
+        assertFalse(shouldAnimateChatJumpToLatest(40))
+    }
 }

@@ -219,10 +219,23 @@ private fun ChatScreenContent(
     // scrollToItem instead of letting two runs fight over the scroll position.
     var scrollToTopJob by remember { mutableStateOf<Job?>(null) }
 
-    fun animateScrollToLatest() {
+    fun scrollToLatest(animated: Boolean) {
         scrollToTopJob?.cancel()
-        scrollToTopJob = coroutineScope.launch { listState.animateScrollToItem(0) }
+        scrollToTopJob =
+            coroutineScope.launch {
+                if (animated && shouldAnimateChatJumpToLatest(listState.firstVisibleItemIndex)) {
+                    listState.animateScrollToItem(0)
+                } else {
+                    // Long animated scrolls traverse every intermediate media row and stall on their
+                    // async image work. A direct snap reaches the newest messages without that hitch.
+                    listState.scrollToItem(0)
+                }
+            }
     }
+
+    fun animateScrollToLatest() = scrollToLatest(animated = true)
+
+    fun jumpToLatest() = scrollToLatest(animated = false)
 
     // Own uploads insert a local placeholder at index 0; bring it into view.
     LaunchedEffect(pendingMediaUploads.map { it.id }) {
@@ -729,7 +742,7 @@ private fun ChatScreenContent(
                 ) {
                     Surface(
                         onClick = {
-                            animateScrollToLatest()
+                            jumpToLatest()
                         },
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -977,6 +990,12 @@ internal fun shouldFollowChatArrival(
     firstVisibleItemIndex: Int,
     firstVisibleItemScrollOffset: Int,
 ): Boolean = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
+
+private const val CHAT_LATEST_ANIMATION_MAX_ITEMS = 4
+
+/** Short returns animate smoothly; longer jumps snap instead of composing every intermediate row. */
+internal fun shouldAnimateChatJumpToLatest(firstVisibleItemIndex: Int): Boolean =
+    firstVisibleItemIndex in 0..CHAT_LATEST_ANIMATION_MAX_ITEMS
 
 /** Maps a visible LazyColumn item index to the paging index after pending upload placeholders. */
 internal fun pagingIndexForVisibleMessage(
