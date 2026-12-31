@@ -1,12 +1,12 @@
 # =============================================================
 # Stage 1: 缓存 Gradle 依赖（加速后续构建）
 # =============================================================
-FROM gradle:9.8.2-jdk25 AS build
+FROM gradle:9.9.4-jdk25 AS build
 
 USER root
 RUN apt update && \
     apt install -y --no-install-recommends curl ca-certificates && \
-    curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && \
+    curl -fsSL https://deb.nodesource.com/setup_26.x | bash - && \
     apt install -y --no-install-recommends nodejs && \
     rm -rf /var/lib/apt/lists/*
 USER gradle

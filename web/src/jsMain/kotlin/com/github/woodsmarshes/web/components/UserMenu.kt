@@ -14,8 +14,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.promise
 import react.FC
 import react.Props
-import react.dom.aria.AriaHasPopup
-import react.dom.aria.AriaRole
 import react.dom.html.ReactHTML.a
 import react.dom.html.ReactHTML.button
 import react.dom.html.ReactHTML.div
@@ -23,6 +21,10 @@ import react.dom.html.ReactHTML.span
 import react.useEffect
 import react.useRef
 import react.useState
+import web.aria.AriaHasPopup
+import web.aria.AriaRole
+import web.aria.menu
+import web.aria.menuitem
 import web.cssom.ClassName
 
 val UserMenu =

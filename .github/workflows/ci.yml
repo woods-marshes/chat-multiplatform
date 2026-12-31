@@ -49,8 +49,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          # Keep in sync with the Dockerfile (Node 24).
-          node-version: '24'
+          # Keep in sync with the Dockerfile (Node 26).
+          node-version: '26'
           cache: 'npm'
           cache-dependency-path: 'tiptap-bridge/package-lock.json'
 
@@ -128,8 +128,8 @@ jobs:
       # tiptap-bridge node_modules must exist even on a "pure JVM" test run.
       - uses: actions/setup-node@v7
         with:
-          # Keep in sync with the other jobs (Node 24).
-          node-version: '24'
+          # Keep in sync with the other jobs (Node 26).
+          node-version: '26'
           cache: 'npm'
           cache-dependency-path: 'tiptap-bridge/package-lock.json'
 
@@ -169,7 +169,7 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres-test-only
@@ -187,7 +187,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
           cache: 'npm'
           cache-dependency-path: |
             collab-server/package-lock.json
@@ -220,7 +220,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_DB: chat_test
           POSTGRES_USER: postgres
@@ -239,7 +239,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
           cache: 'npm'
           cache-dependency-path: 'tiptap-bridge/package-lock.json'
 
@@ -267,9 +267,9 @@ jobs:
           set -euo pipefail
           jar="$RUNNER_TEMP/s3proxy.jar"
           curl --fail --silent --show-error --location --retry 3 --max-time 120 \
-            https://repo.maven.apache.org/maven2/org/gaul/s3proxy/2.8.0/s3proxy-2.8.0-jar-with-dependencies.jar \
+            https://repo.maven.apache.org/maven2/org/gaul/s3proxy/4.4.0/s3proxy-4.4.0-jar-with-dependencies.jar \
             --output "$jar"
-          echo "d2eb97d8bae7673d554bde003553032295f3858f02b0e27b1747e7c8fc7cbdcf  $jar" | sha256sum --check
+          echo "8ae4ca5be967839de51fc43ce0062846909b27d347596f61c6ba451096ef852a  $jar" | sha256sum --check
           cat > "$RUNNER_TEMP/s3proxy.properties" <<'EOF'
           s3proxy.endpoint=http://127.0.0.1:19079
           s3proxy.authorization=aws-v4
@@ -321,8 +321,8 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          # Keep in sync with the other jobs (Node 24).
-          node-version: '24'
+          # Keep in sync with the other jobs (Node 26).
+          node-version: '26'
           cache: 'npm'
           cache-dependency-path: |
             tiptap-bridge/package-lock.json
@@ -368,7 +368,7 @@ jobs:
 
       - name: Upload diagnostics on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-smoke-diagnostics
           path: |
@@ -378,7 +378,7 @@ jobs:
 
       - name: Upload server log on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-smoke-server-log
           path: ${{ runner.temp }}/server.log

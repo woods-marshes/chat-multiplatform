@@ -22,8 +22,6 @@ import kotlinx.coroutines.launch
 import react.FC
 import react.Key
 import react.Props
-import react.dom.aria.AriaLive
-import react.dom.aria.AriaRole
 import react.dom.html.ReactHTML.a
 import react.dom.html.ReactHTML.button
 import react.dom.html.ReactHTML.details
@@ -35,6 +33,10 @@ import react.useEffect
 import react.useMemo
 import react.useRef
 import react.useState
+import web.aria.AriaLive
+import web.aria.AriaRole
+import web.aria.polite
+import web.aria.status
 import web.cssom.ClassName
 import kotlin.uuid.Uuid
 

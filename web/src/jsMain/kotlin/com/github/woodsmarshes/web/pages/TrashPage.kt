@@ -24,8 +24,6 @@ import kotlinx.datetime.toLocalDateTime
 import react.FC
 import react.Key
 import react.Props
-import react.dom.aria.AriaLive
-import react.dom.aria.AriaRole
 import react.dom.html.ReactHTML.button
 import react.dom.html.ReactHTML.div
 import react.dom.html.ReactHTML.h2
@@ -37,6 +35,15 @@ import react.dom.html.ReactHTML.span
 import react.useEffect
 import react.useRef
 import react.useState
+import web.aria.AriaLive
+import web.aria.AriaRole
+import web.aria.alert
+import web.aria.alertdialog
+import web.aria.assertive
+import web.aria.list
+import web.aria.listitem
+import web.aria.polite
+import web.aria.status
 import web.cssom.ClassName
 import web.dom.ElementId
 import kotlin.time.Instant
