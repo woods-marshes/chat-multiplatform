@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuDropdownProvider
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
@@ -515,6 +519,10 @@ internal fun NativeTiptapArticleReader(
     val anchorQueries = if (interactive) anchorQueriesState.value else emptyList()
     val anchorsByBlock = remember(anchorQueries) { anchorQueries.groupBy { it.blockIndex } }
     val toolbar = if (interactive) SuppressedReaderTextToolbar else LocalTextToolbar.current
+    val contextMenuToolbar =
+        if (interactive) SuppressedReaderContextMenuProvider else LocalTextContextMenuToolbarProvider.current
+    val contextMenuDropdown =
+        if (interactive) SuppressedReaderContextMenuProvider else LocalTextContextMenuDropdownProvider.current
     Box(
         modifier =
             modifier
@@ -553,7 +561,11 @@ internal fun NativeTiptapArticleReader(
                     }
                 },
     ) {
-        CompositionLocalProvider(LocalTextToolbar provides toolbar) {
+        CompositionLocalProvider(
+            LocalTextToolbar provides toolbar,
+            LocalTextContextMenuToolbarProvider provides contextMenuToolbar,
+            LocalTextContextMenuDropdownProvider provides contextMenuDropdown,
+        ) {
             SelectionContainer(
                 state = selectionState,
                 modifier = Modifier.fillMaxSize(),
@@ -788,4 +800,9 @@ private object SuppressedReaderTextToolbar : TextToolbar {
     override fun hide() = Unit
 
     override val status: TextToolbarStatus = TextToolbarStatus.Hidden
+}
+
+/** Blocks the platform text context menu while leaving selection handles and custom tools intact. */
+private object SuppressedReaderContextMenuProvider : TextContextMenuProvider {
+    override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) = Unit
 }
